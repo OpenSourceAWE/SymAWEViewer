@@ -92,9 +92,21 @@ export function Trail({ path, from, to, color }: {
 
 /**
  * Orbit controls round `centre`, where `orbit` allows them, and, given `follow`, the
- * camera carried along with the kite at that point so it stays in view at the same
- * offset while the user orbits round it.
+ * camera and its target carried along with the kite at that point, so it stays in view
+ * at the offset the user orbited or panned to.
  */
+/**
+ * How far to move the camera and its target as the followed kite moves from `last` to
+ * `kite`: by the kite's own step, or onto the kite where following has just started.
+ */
+export function followShift(
+  target: THREE.Vector3,
+  kite: THREE.Vector3,
+  last: THREE.Vector3 | null,
+): THREE.Vector3 {
+  return kite.clone().sub(last ?? target);
+}
+
 export function CameraRig({ centre, follow, orbit }: {
   centre: THREE.Vector3;
   follow: THREE.Vector3 | null;
@@ -103,13 +115,16 @@ export function CameraRig({ centre, follow, orbit }: {
   const camera = useThree((state) => state.camera);
   const controls = useThree((state) => state.controls) as { target: THREE.Vector3 } | null;
   const target = useRef(centre.clone());
+  const followed = useRef<THREE.Vector3 | null>(null);
 
   useEffect(() => {
     const aim = controls?.target ?? target.current;
     if (follow) {
-      camera.position.add(follow.clone().sub(aim));
-      aim.copy(follow);
+      const shift = followShift(aim, follow, followed.current);
+      camera.position.add(shift);
+      aim.add(shift);
     }
+    followed.current = follow;
     camera.lookAt(aim);
   }, [follow?.x, follow?.y, follow?.z, camera, controls]);
 

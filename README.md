@@ -125,7 +125,7 @@ A run of more than one frame starts playing as soon as it loads, at real time, a
 
 Behind the kite runs a trail of the last 3 s of its path, the mean of its wing and body points. A seek clears it, and it grows again from there.
 
-The camera opens on the ground station and the kite together and orbits round the system. "follow kite" carries the camera along with the kite at the same offset, so it stays in view while you still orbit round it. On a touch screen the canvas passes vertical swipes to the page so it never traps scrolling, and orbits only where the pointer is fine, such as a mouse.
+The camera opens on the ground station and the kite together and orbits round the system. "follow kite" centres on the kite, then carries the camera and its target along by the kite's every step, so it stays in view where you orbited or panned to. On a touch screen the canvas passes vertical swipes to the page so it never traps scrolling, and orbits only where the pointer is fine, such as a mouse.
 
 A readout in the corner gives kite speed [m/s], height [m], winch force [kN] and time at the cursor, each only where the run carries it. Height, the kite's mean z, is also a quantity the panels can show.
 

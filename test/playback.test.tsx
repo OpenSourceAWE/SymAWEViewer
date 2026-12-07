@@ -13,7 +13,8 @@ import { ForceControls, NO_FORCES_SHOWN } from "../src/ForceControls";
 import { Inspector } from "../src/Inspector";
 import { FlightReadout, readoutValues } from "../src/Readout";
 import { resolvePalette } from "../src/Structure";
-import { resolveScene } from "../src/Scene";
+import * as THREE from "three";
+import { followShift, resolveScene } from "../src/Scene";
 import { RunPanels, type PanelsMode } from "../src/TimePanel";
 import { decodeRun } from "../src/topology";
 import { fixture, V3_RUN } from "./fixtures";
@@ -169,5 +170,20 @@ describe("the boxes over the scene", () => {
     expect(html).toContain("color-mix(in srgb, #d6d6e4");
     expect(html).toContain("color:#8f95b8");
     expect(html).toContain("color:#505880");
+  });
+});
+
+describe("the follow camera", () => {
+  const target = new THREE.Vector3(5, 0, 2);
+
+  it("moves its target onto the kite when following starts", () => {
+    const kite = new THREE.Vector3(10, 4, 100);
+    expect(target.clone().add(followShift(target, kite, null))).toEqual(kite);
+  });
+
+  it("keeps the target where the user put it beside the kite, moving it by the kite's step", () => {
+    const last = new THREE.Vector3(10, 4, 100);
+    const kite = new THREE.Vector3(12, 3, 101);
+    expect(followShift(target, kite, last)).toEqual(new THREE.Vector3(2, -1, 1));
   });
 });
