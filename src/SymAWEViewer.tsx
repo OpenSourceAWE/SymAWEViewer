@@ -37,7 +37,7 @@ import {
   runForces,
   runQuantities,
 } from "./quantities";
-import { decodeRun, loadRun, type Run } from "./topology";
+import { decodeRun, isRecord, loadRun, type Run, type RunProvenance } from "./topology";
 
 export interface SymAWEViewerProps {
   /** URL of an exported `.arrow` run. Ignored when `data` is given. */
@@ -86,6 +86,53 @@ const overlayStyle: CSSProperties = {
   font: monospace(12, 1.7),
 };
 
+const infoStyle: CSSProperties = {
+  ...overlayStyle,
+  left: "auto",
+  right: "1.5rem",
+  maxWidth: "min(24rem, calc(100% - 3rem))",
+  maxHeight: "calc(100% - 3rem)",
+  overflowY: "auto",
+  textAlign: "right",
+  pointerEvents: "auto",
+};
+
+const infoBesideInspectorStyle: CSSProperties = {
+  ...infoStyle,
+  right: `calc(${INSPECTOR_WIDTH} + 1.5rem)`,
+  maxWidth: `min(24rem, calc(100% - ${INSPECTOR_WIDTH} - 3rem))`,
+};
+
+const infoContentStyle: CSSProperties = {
+  marginTop: "0.4rem",
+  padding: "0.4rem 0.6rem",
+  background: CHROME.backdrop,
+};
+
+const infoButtonStyle: CSSProperties = {
+  display: "inline-block",
+  width: "1.5em",
+  lineHeight: "1.5em",
+  textAlign: "center",
+  border: `1px solid ${CHROME.muted}`,
+  borderRadius: "50%",
+  color: CHROME.ink,
+  cursor: "pointer",
+};
+
+const nameCellStyle: CSSProperties = {
+  fontWeight: 400,
+  padding: "0 0.75rem 0 1ch",
+  overflowWrap: "anywhere",
+  verticalAlign: "top",
+};
+
+const infoTableStyle: CSSProperties = {
+  marginLeft: "auto",
+  textAlign: "left",
+  borderCollapse: "collapse",
+};
+
 interface SwatchProps {
   color: string;
   glyph?: string;
@@ -97,6 +144,76 @@ function Swatch({ color, glyph = "━━", label }: SwatchProps) {
     <p style={{ margin: 0 }}>
       <span style={{ color }}>{glyph}</span> {label}
     </p>
+  );
+}
+
+/** A value as written: a string as it is, anything else as JSON. */
+function formatSetting(value: unknown): string {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/** The entries of `settings` with a nested object's entries named by their path in it. */
+function flatEntries(settings: Record<string, unknown>, prefix = ""): [string, unknown][] {
+  return Object.entries(settings).flatMap(([name, value]): [string, unknown][] =>
+    isRecord(value) ? flatEntries(value, `${prefix}${name}/`) : [[`${prefix}${name}`, value]],
+  );
+}
+
+/** A group of name–value rows under `title`, if given; nothing where `settings` is empty. */
+function SettingsRows({ title, settings }: {
+  title?: string;
+  settings: Record<string, unknown>;
+}) {
+  const rows = flatEntries(settings);
+  if (rows.length === 0) return null;
+  return (
+    <tbody>
+      {title && (
+        <tr>
+          <th colSpan={2} scope="colgroup" style={{ fontWeight: 400, paddingTop: "0.6rem" }}>
+            {title}
+          </th>
+        </tr>
+      )}
+      {rows.map(([name, value]) => (
+        <tr key={name}>
+          <th scope="row" style={nameCellStyle}>{name}</th>
+          <td style={{ color: CHROME.ink, verticalAlign: "top" }}>{formatSetting(value)}</td>
+        </tr>
+      ))}
+    </tbody>
+  );
+}
+
+/**
+ * An info button over the scene's top-right corner, or left of the inspector open there,
+ * opening what produced the run: its kind, its other plain entries, and a titled group
+ * for each object, such as its parameters.
+ */
+export function RunInfo({ provenance, besideInspector = false }: {
+  provenance: RunProvenance;
+  besideInspector?: boolean;
+}) {
+  const { kind, ...entries } = provenance;
+  const plain = Object.entries(entries).filter(([, value]) => !isRecord(value));
+  const groups = Object.entries(entries).flatMap(([title, value]) =>
+    isRecord(value) ? [{ title, settings: value }] : [],
+  );
+  return (
+    <details style={besideInspector ? infoBesideInspectorStyle : infoStyle}>
+      <summary aria-label="how this run was made" style={infoButtonStyle}>
+        i
+      </summary>
+      <div style={infoContentStyle}>
+        {kind && <p style={{ color: CHROME.ink, margin: 0 }}>{kind}</p>}
+        <table style={infoTableStyle}>
+          <SettingsRows settings={Object.fromEntries(plain)} />
+          {groups.map(({ title, settings }) => (
+            <SettingsRows key={title} title={title} settings={settings} />
+          ))}
+        </table>
+      </div>
+    </details>
   );
 }
 
@@ -362,18 +479,19 @@ export function SymAWEViewer({
             onClose={() => setSelected(null)}
           />
         )}
+        {run.provenance && (
+          <RunInfo provenance={run.provenance} besideInspector={selected !== null} />
+        )}
         {children}
       </div>
-      {lastFrame > 0 && (
-        <RunPanels
-          run={run}
-          quantities={quantities}
-          frame={current}
-          onSeek={seek}
-          panels={panels}
-          onPanelsChange={setPanels}
-        />
-      )}
+      <RunPanels
+        run={run}
+        quantities={quantities}
+        frame={current}
+        onSeek={seek}
+        panels={panels}
+        onPanelsChange={setPanels}
+      />
     </div>
   );
 }
