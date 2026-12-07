@@ -1,4 +1,5 @@
-// Screenshots of the built documentation page (`pnpm site`), written to site/dist/images/.
+// Screenshots of the built documentation site (`pnpm site`), written to site/dist/images/,
+// after checking that the guide and each of its examples run without an error.
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 import { preview } from "vite";
@@ -44,6 +45,26 @@ const SHOTS = [
   },
 ];
 
+/** Each page of the site that runs code, and what it shows once it has run. */
+const PAGES = [
+  { path: "guide.html", shows: "#guide pre" },
+  { path: "examples/react.html", shows: "canvas" },
+  { path: "examples/bytes.html", shows: "canvas" },
+  { path: "examples/plain.html", shows: "canvas" },
+  { path: "examples/three.html", shows: "#viewer canvas" },
+];
+
+/** Opens each of `PAGES` and throws on any that errors or never shows its content. */
+async function checkPages(page, site) {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  for (const { path, shows } of PAGES) {
+    await page.goto(new URL(path, site).href);
+    await page.locator(shows).first().waitFor({ timeout: 10_000 });
+    if (errors.length) throw new Error(`${path}: ${errors.join("; ")}`);
+  }
+}
+
 async function drag(page, from, to, button) {
   await page.mouse.move(...from);
   await page.mouse.down({ button });
@@ -76,9 +97,11 @@ const server = await preview({
 const browser = await chromium.launch();
 try {
   mkdirSync(OUTPUT, { recursive: true });
+  const site = server.resolvedUrls.local[0];
+  await checkPages(await browser.newPage({ viewport: VIEWPORT }), site);
   const page = await browser.newPage({ viewport: VIEWPORT });
   for (const shot of SHOTS) {
-    await page.goto(new URL(`?run=${shot.run}`, server.resolvedUrls.local[0]).href);
+    await page.goto(new URL(`?run=${shot.run}`, site).href);
     const viewer = page.locator(".viewer");
     await viewer.getByText("click a point").waitFor();
     // The orbit controls ignore drags until the canvas has settled.

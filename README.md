@@ -25,14 +25,11 @@ import { SymAWEViewer } from "@symawe/viewer";
 </div>;
 ```
 
-**Size the parent, not the viewer.** The component sets `height: 100%` inline,
-which a `className` cannot override — so `<SymAWEViewer className="h-dvh" />`
-collapses to nothing. Give the wrapper the height, or pass `style`, which does
-win. It warns on the console when it lands in a zero-height box.
-
-It brings its own canvas and camera framing, and depends on no CSS framework.
-Pass `data` instead of `src` when the host has already fetched the bytes behind
-authentication, or `fetchOptions` to let the component send credentials itself.
+Size the parent: the viewer fills it. [Using SymAWEViewer from your own
+software](https://opensourceawe.github.io/SymAWEViewer/guide.html) covers
+installing it, loading a run by URL, as bytes or behind a login, its callbacks,
+and hosts that are not React, such as a plain HTML page or a three.js app, with
+examples that run live.
 
 ## What it draws
 
@@ -63,13 +60,6 @@ and `onPick` for the groups:
 import { framing, loadRun, Structure } from "@symawe/viewer";
 ```
 
-## Peer dependencies
-
-`react`, `react-dom`, `three`, `@react-three/fiber` and `@react-three/drei` are
-peer dependencies on purpose. A consumer that bundles its own copy of three.js
-alongside one from here gets two `THREE` namespaces, and every `instanceof`
-check silently fails. Hosts should `resolve.dedupe` all five.
-
 ## Run format
 
 A run is one Arrow IPC file, uncompressed. `decodeRun` refuses a compressed one
@@ -94,12 +84,12 @@ and an absent optional column as absent, and refuses a document whose
 pnpm install
 pnpm test        # generates the types, then runs vitest
 pnpm typecheck
-pnpm site        # builds the documentation page into site/dist
+pnpm site        # builds the documentation site and its examples into site/dist
 pnpm screenshots # writes the README's images into site/dist/images
 ```
 
 `pnpm exec playwright install chromium` fetches the browser the screenshots
-need. Every push to `main` builds the page and its images and publishes them
+need. Every push to `main` builds the site and its images and publishes them
 with GitHub Pages.
 
 ## Versioning

@@ -13,7 +13,11 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "allowSyntheticDefaultImports": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@symawe/viewer": ["./src/index.ts"],
+      "@symawe/viewer/standalone": ["./src/index.ts"]
+    }
   },
-  "include": ["src", "test", "site", "vite.config.ts"]
+  "include": ["src", "test", "site", "vite.config.ts", "vite.standalone.config.ts"]
 }

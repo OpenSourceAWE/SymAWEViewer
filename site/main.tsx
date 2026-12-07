@@ -80,6 +80,10 @@ function Page() {
           drag to orbit, scroll to zoom, click a point to highlight its body and
           again for its stations.
         </p>
+        <p>
+          To put it in your own application, React or not, read{" "}
+          <a href="guide.html">using SymAWEViewer from your own software</a>.
+        </p>
         <label>
           run{" "}
           <select value={run} onChange={(event) => choose(event.target.value)}>

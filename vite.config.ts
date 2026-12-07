@@ -18,6 +18,7 @@ export default defineConfig({
       external: [
         "react",
         "react-dom",
+        "react-dom/client",
         "react/jsx-runtime",
         "three",
         "@react-three/fiber",

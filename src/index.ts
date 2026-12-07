@@ -1,4 +1,5 @@
 export { SymAWEViewer, type SymAWEViewerProps } from "./SymAWEViewer";
+export { mount, type MountedViewer } from "./mount";
 export {
   DEFAULT_PALETTE,
   Structure,

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SymAWEViewer on a plain page</title>
+  </head>
+  <body style="margin: 0; background: #07070b">
+    <div id="viewer" style="height: 100dvh"></div>
+    <script type="module">
+      import { mount } from "../symawe-viewer.js";
+
+      mount(document.getElementById("viewer"), {
+        src: "../runs/v3_beam_structure.arrow",
+        onLoad: (run) => console.log(`${run.frames.length} frames`),
+      });
+    </script>
+  </body>
+</html>
