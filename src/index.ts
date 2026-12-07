@@ -67,6 +67,16 @@ export {
 export { DEFAULT_SCENE, resolveScene, type SceneTheme } from "./Scene";
 export { advanceTime, SPEEDS, TRAIL_SECONDS, trailStart } from "./playback";
 export {
+  axisCurves,
+  sweepAxes,
+  sweepQuantities,
+  SweepView,
+  type SweepCurve,
+  type SweepPoint,
+  type SweepQuantity,
+  type SweepViewProps,
+} from "./SweepView";
+export {
   AWESIO_VERSION,
   canopyPositions,
   column,
