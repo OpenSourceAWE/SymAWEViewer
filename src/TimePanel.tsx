@@ -9,8 +9,10 @@ import {
 } from "react";
 import {
   defaultPanels,
+  findQuantity,
   nearestFrame,
-  runQuantities,
+  quantitiesCsv,
+  quantityLabel,
   runTimes,
   type Quantity,
 } from "./quantities";
@@ -39,7 +41,7 @@ const gridStyle: CSSProperties = {
 };
 
 /** A borderless button in the text colour around it. */
-export const plainButton: CSSProperties = {
+export const buttonStyle: CSSProperties = {
   background: "none",
   border: 0,
   padding: 0,
@@ -125,7 +127,8 @@ function valueRange(quantities: Quantity[]): [number, number] {
   return [min - margin, max + margin];
 }
 
-function formatValue(value: number): string {
+/** `value` to four significant digits, or a dash where it is not finite. */
+export function formatValue(value: number): string {
   return Number.isFinite(value) ? String(Number(value.toPrecision(4))) : "–";
 }
 
@@ -157,7 +160,7 @@ function PanelReadout({ quantities, read, ink, onRemove }: {
         {quantities.map((quantity, line) => (
           <span key={quantity.id} style={{ marginRight: "0.75rem", whiteSpace: "nowrap" }}>
             {quantities.length > 1 && <span style={{ color: seriesColor(line) }}>━ </span>}
-            <span style={{ color: ink }}>{quantity.label}</span>{" "}
+            <span style={{ color: ink }}>{quantityLabel(quantity)}</span>{" "}
             {formatValue(quantity.values[read])}
           </span>
         ))}
@@ -166,9 +169,9 @@ function PanelReadout({ quantities, read, ink, onRemove }: {
       {onRemove && (
         <button
           type="button"
-          aria-label={`remove ${quantities.map(({ label }) => label).join(", ")}`}
+          aria-label={`remove ${quantities.map(quantityLabel).join(", ")}`}
           onClick={onRemove}
-          style={plainButton}
+          style={buttonStyle}
         >
           ×
         </button>
@@ -331,17 +334,23 @@ export type PanelsMode = "open" | "collapsed" | "hidden";
 
 export interface RunPanelsProps {
   run: Run;
+  /** The quantities of the whole run, as `runQuantities` gives them. */
+  quantities: Quantity[];
   frame: number;
   onSeek: (frame: number) => void;
+  /** The panels to draw, each a list of quantity ids sharing an axis. */
+  panels: string[][];
+  onPanelsChange: (panels: string[][]) => void;
   /** Controls drawn before the scrubber, such as play and pause. */
   controls?: ReactNode;
-  panels?: PanelsMode;
+  /** Whether the panels show, start collapsed behind a toggle, or are left out. */
+  mode?: PanelsMode;
   /** Colours of the text and the axes. */
   theme?: Ink;
 }
 
 /** The panels someone chose on `run`, each a list of quantity ids sharing an axis. */
-interface PanelChoice {
+export interface PanelChoice {
   run: Run;
   panels: string[][];
 }
@@ -355,27 +364,44 @@ export function panelsOfRun(
   return choice?.run === run ? choice.panels : defaultPanels(quantities);
 }
 
-/** The scrubber and the 2D panels of a run, chosen from the columns it carries. */
+/** Hand the browser `text` to save as `filename`. */
+function download(filename: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  const link = Object.assign(document.createElement("a"), { href: url, download: filename });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url));
+}
+
+/**
+ * The scrubber and the 2D panels of a run, with a list adding a quantity of the run as
+ * a panel and a button saving every panel's quantities over time as CSV.
+ */
 export function RunPanels({
   run,
+  quantities,
   frame,
   onSeek,
+  panels,
+  onPanelsChange,
   controls,
-  panels: mode = "open",
+  mode = "open",
   theme = DEFAULT_SCENE,
 }: RunPanelsProps) {
-  const quantities = useMemo(() => runQuantities(run), [run]);
   const times = useMemo(() => runTimes(run), [run]);
-  const [choice, setChoice] = useState<PanelChoice | null>(null);
   const [open, setOpen] = useState(mode === "open");
-  const panels = useMemo(() => panelsOfRun(choice, run, quantities), [choice, run, quantities]);
-  const lines = useMemo(() => {
-    const byId = new Map(quantities.map((quantity) => [quantity.id, quantity]));
-    return panels.map((panel) => panel.map((id) => byId.get(id)!));
-  }, [panels, quantities]);
+  const lines = useMemo(
+    () => panels.map((panel) => panel.flatMap((id) => findQuantity(run, quantities, id) ?? [])),
+    [run, panels, quantities],
+  );
   const cursor = Math.min(frame, times.length - 1);
   const shown = new Set(panels.flat());
   const showPanels = mode !== "hidden" && open;
+  const timed = Boolean(run.table.getChild("time"));
+  const saveCsv = () =>
+    download(
+      `${run.topology.metadata.name}.csv`,
+      quantitiesCsv(times, timed ? "time [s]" : "frame", lines.flat()),
+    );
 
   return (
     <div style={{ ...stripStyle, color: theme.muted }}>
@@ -391,53 +417,70 @@ export function RunPanels({
           style={{ flex: "1 1 8rem", minWidth: 0, accentColor: theme.ink }}
         />
         <span style={{ color: theme.ink, whiteSpace: "nowrap" }}>
-          {run.table.getChild("time") ? `${times[cursor].toFixed(2)} s` : `frame ${cursor}`}
+          {timed ? `${times[cursor].toFixed(2)} s` : `frame ${cursor}`}
         </span>
         {mode !== "hidden" && (
           <button
             type="button"
             aria-expanded={open}
             onClick={() => setOpen(!open)}
-            style={plainButton}
+            style={buttonStyle}
           >
             {open ? "▾" : "▸"} panels
           </button>
         )}
         {showPanels && (
-          <select
-            aria-label="add a panel"
-            value=""
-            onChange={(event) => setChoice({ run, panels: [...panels, [event.target.value]] })}
-            style={{ ...plainSelect, maxWidth: "9rem" }}
-          >
-            <option value="" disabled>
-              add a panel…
-            </option>
-            {quantities
-              .filter(({ id }) => !shown.has(id))
-              .map(({ id, label, unit }) => (
-                <option key={id} value={id}>
-                  {label} [{unit}]
-                </option>
-              ))}
-          </select>
+          <>
+            <select
+              aria-label="add a panel"
+              value=""
+              onChange={(event) => onPanelsChange([...panels, [event.target.value]])}
+              style={{ ...plainSelect, maxWidth: "9rem" }}
+            >
+              <option value="" disabled>
+                add a panel…
+              </option>
+              {quantities
+                .filter(({ id }) => !shown.has(id))
+                .map(({ id, label, unit }) => (
+                  <option key={id} value={id}>
+                    {label} [{unit}]
+                  </option>
+                ))}
+            </select>
+            <button
+              type="button"
+              title="save the panels' quantities over time as CSV"
+              disabled={lines.flat().length === 0}
+              onClick={saveCsv}
+              style={{
+                ...buttonStyle,
+                padding: "0 0.3em",
+                border: `1px solid ${theme.muted}`,
+                borderRadius: 3,
+              }}
+            >
+              CSV
+            </button>
+          </>
         )}
       </div>
       {showPanels && (
         <div style={{ ...gridStyle, marginTop: "0.5rem" }}>
-          {panels.map((panel, i) => (
-            <TimePanel
-              key={panel.join()}
-              quantities={lines[i]}
-              times={times}
-              frame={cursor}
-              onSeek={onSeek}
-              onRemove={() =>
-                setChoice({ run, panels: panels.filter((other) => other !== panel) })
-              }
-              theme={theme}
-            />
-          ))}
+          {panels.map(
+            (panel, i) =>
+              lines[i].length > 0 && (
+                <TimePanel
+                  key={panel.join()}
+                  quantities={lines[i]}
+                  times={times}
+                  frame={cursor}
+                  onSeek={onSeek}
+                  onRemove={() => onPanelsChange(panels.filter((_, other) => other !== i))}
+                  theme={theme}
+                />
+              ),
+          )}
         </div>
       )}
     </div>

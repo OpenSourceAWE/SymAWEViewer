@@ -7,9 +7,25 @@ import {
   type ReactNode,
 } from "react";
 import { Canvas } from "@react-three/fiber";
-import { framing, resolvePalette, Structure, type Palette } from "./Structure";
+import { ForceControls, NO_FORCES_SHOWN, type ForcesShown } from "./ForceControls";
+import {
+  ForceArrowsView,
+  forceColors,
+  framing,
+  resolvePalette,
+  Structure,
+  type Palette,
+} from "./Structure";
 import { CHROME, monospace } from "./chrome";
-import { plainButton, plainSelect, RunPanels, type PanelsMode } from "./TimePanel";
+import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
+import {
+  buttonStyle,
+  panelsOfRun,
+  plainSelect,
+  RunPanels,
+  type PanelChoice,
+  type PanelsMode,
+} from "./TimePanel";
 import { FlightReadout } from "./Readout";
 import {
   CameraRig,
@@ -27,12 +43,21 @@ import {
   usePlayback,
   useSpaceToggle,
 } from "./playback";
-import { runQuantities, runTimes } from "./quantities";
+import {
+  arrowEnds,
+  arrowScale,
+  partQuantities,
+  runForces,
+  runQuantities,
+  runTimes,
+} from "./quantities";
 import {
   anchorPoints,
   kitePath,
   nextGroup,
+  ROLE_LABELS,
   segmentRoles,
+  type Part,
   type PointGroup,
   type PointPick,
   type SegmentRole,
@@ -89,13 +114,6 @@ const overlayStyle: CSSProperties = {
   font: monospace(12, 1.7),
 };
 
-const ROLE_LABELS: Record<SegmentRole, string> = {
-  power: "tether, reeled by a winch",
-  tether: "tether",
-  pulley: "bridle over a pulley",
-  bridle: "fixed bridle",
-};
-
 interface SwatchProps {
   color: string;
   glyph?: string;
@@ -111,12 +129,16 @@ function Swatch({ color, glyph = "━━", label }: SwatchProps) {
 }
 
 /** Name, counts, connectivity hash and a legend of `run`, and what is highlighted. */
-function RunOverlay({ run, palette, ink, muted, highlight }: {
+function RunOverlay({ run, palette, ink, muted, highlight, forceColoured, inspecting }: {
   run: Run;
   palette?: Partial<Palette>;
   ink: string;
   muted: string;
   highlight: PointGroup | null;
+  /** Whether segments are coloured by force, which leaves their roles out of the legend. */
+  forceColoured: boolean;
+  /** Whether the inspector is open, whose width the overlay leaves free. */
+  inspecting: boolean;
 }) {
   const meta = run.topology.metadata;
   const colors = resolvePalette(palette);
@@ -129,7 +151,13 @@ function RunOverlay({ run, palette, ink, muted, highlight }: {
       ? "1 fixed point, the ground anchor"
       : `${anchorCount} fixed points, the ground anchors`;
   return (
-    <div style={{ ...overlayStyle, color: muted }}>
+    <div
+      style={{
+        ...overlayStyle,
+        color: muted,
+        maxWidth: inspecting ? `max(50%, calc(100% - ${INSPECTOR_WIDTH} - 3.5rem))` : undefined,
+      }}
+    >
       <p style={{ color: ink, margin: 0 }}>{meta.name}</p>
       <p style={{ margin: 0 }}>{meta.note}</p>
       <p style={{ margin: "0.6rem 0 0" }}>
@@ -143,7 +171,7 @@ function RunOverlay({ run, palette, ink, muted, highlight }: {
       </p>
       <div style={{ margin: "0.6rem 0 0" }}>
         {(Object.keys(ROLE_LABELS) as SegmentRole[])
-          .filter((role) => roles.has(role))
+          .filter((role) => roles.has(role) && !forceColoured)
           .map((role) => (
             <Swatch key={role} color={colors[role]} label={ROLE_LABELS[role]} />
           ))}
@@ -158,7 +186,7 @@ function RunOverlay({ run, palette, ink, muted, highlight }: {
       <p style={{ margin: "0.6rem 0 0", color: colors.highlight }}>
         {highlight
           ? `${highlight.block === "bodies" ? "body" : "station"} ${highlight.name}`
-          : "click a point to highlight its body or station"}
+          : "click a point, segment, anchor or wing to inspect it"}
       </p>
     </div>
   );
@@ -181,7 +209,7 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, ink }
         type="button"
         aria-label={playing ? "pause" : "play"}
         onClick={() => onPlaying(!playing)}
-        style={{ ...plainButton, color: ink, width: "1.5em" }}
+        style={{ ...buttonStyle, color: ink, width: "1.5em" }}
       >
         {playing ? "❚❚" : "▶"}
       </button>
@@ -202,7 +230,7 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, ink }
           type="button"
           aria-pressed={follow}
           onClick={() => onFollow(!follow)}
-          style={{ ...plainButton, color: follow ? ink : "inherit" }}
+          style={{ ...buttonStyle, color: follow ? ink : "inherit" }}
         >
           {follow ? "◉" : "○"} follow kite
         </button>
@@ -214,6 +242,21 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, ink }
 /** Whether the primary pointer is a mouse or pen, which may orbit the camera. */
 function finePointer(): boolean {
   return typeof matchMedia !== "function" || matchMedia("(pointer: fine)").matches;
+}
+
+/** What drawing `run` needs that stays the same over its frames. */
+function fixedOf(run: Run) {
+  const forces = runForces(run);
+  const { centre, span } = framing(run.frames[0]);
+  return {
+    forces,
+    centre,
+    span,
+    metresPerNewton: arrowScale(forces, span),
+    quantities: runQuantities(run),
+    times: runTimes(run),
+    path: kitePath(run),
+  };
 }
 
 type LoadedRunProps = Pick<
@@ -229,18 +272,22 @@ function LoadedRun({
   background,
   palette,
   theme,
-  panels = "open",
+  panels: panelsMode = "open",
   showOverlay = true,
   children,
 }: LoadedRunProps) {
   const scene = resolveScene(theme);
-  const times = useMemo(() => runTimes(run), [run]);
-  const quantities = useMemo(() => runQuantities(run), [run]);
-  const path = useMemo(() => kitePath(run), [run]);
-  const { centre, span } = useMemo(() => framing(run.frames[0]), [run]);
+  const boxColours = { background, ink: scene.ink, muted: scene.muted };
+  const { forces, centre, span, metresPerNewton, quantities, times, path } = useMemo(
+    () => fixedOf(run),
+    [run],
+  );
   const lastFrame = run.frames.length - 1;
 
   const [highlight, setHighlight] = useState<PointGroup | null>(null);
+  const [selected, setSelected] = useState<Part | null>(null);
+  const [shownForces, setShownForces] = useState<ForcesShown>(NO_FORCES_SHOWN);
+  const [panelChoice, setPanelChoice] = useState<PanelChoice | null>(null);
   const [cursor, setCursor] = useState(frame);
   const [cleared, setCleared] = useState(frame);
   const [playing, setPlaying] = useState(() => lastFrame > 0 && !prefersReducedMotion());
@@ -257,6 +304,29 @@ function LoadedRun({
   };
   usePlayback({ times, frame: current, playing, speed, onFrame: moveTo });
   useSpaceToggle(() => setPlaying((was) => !was && lastFrame > 0));
+
+  const panels = panelsOfRun(panelChoice, run, quantities);
+  const setPanels = (next: string[][]) => setPanelChoice({ run, panels: next });
+  const selectedQuantities = useMemo(
+    () => (selected ? partQuantities(run, selected) : []),
+    [run, selected],
+  );
+  const colors = resolvePalette(palette);
+  const { compression, unloaded, tension } = colors;
+  const spring = shownForces.spring ? forces.spring : undefined;
+  const segmentColors = useMemo(
+    () =>
+      spring &&
+      forceColors(spring.rows[current], spring.limit, { compression, unloaded, tension }),
+    [spring, current, compression, unloaded, tension],
+  );
+  const arrows = useMemo(
+    () =>
+      forces.arrows
+        .filter(({ key }) => shownForces[key])
+        .map((force) => ({ key: force.key, ends: arrowEnds(force, current, metresPerNewton) })),
+    [forces, shownForces, current, metresPerNewton],
+  );
 
   const kite = path.length > 0;
   const followed = useMemo(
@@ -275,7 +345,10 @@ function LoadedRun({
             far: sceneDepth(scene, span),
           }}
           style={orbit ? undefined : { touchAction: "pan-y" }}
-          onPointerMissed={() => setHighlight(null)}
+          onPointerMissed={() => {
+            setHighlight(null);
+            setSelected(null);
+          }}
         >
           <color attach="background" args={[background]} />
           {scene.fog && <fog attach="fog" args={[background, ...scene.fog]} />}
@@ -288,7 +361,13 @@ function LoadedRun({
             highlight={highlight}
             unlit={scene.unlit}
             onPick={(pick: PointPick) => setHighlight((group) => nextGroup(pick, group))}
+            segmentColors={segmentColors}
+            selected={selected}
+            onSelect={setSelected}
           />
+          {arrows.map(({ key, ends }) => (
+            <ForceArrowsView key={key} ends={ends} color={colors[key]} span={span} />
+          ))}
           {kite && (
             <Trail
               path={path}
@@ -307,6 +386,28 @@ function LoadedRun({
             ink={scene.ink}
             muted={scene.muted}
             highlight={highlight}
+            forceColoured={Boolean(spring)}
+            inspecting={selected !== null}
+          />
+        )}
+        <ForceControls
+          forces={forces}
+          shown={shownForces}
+          palette={colors}
+          colours={boxColours}
+          onChange={setShownForces}
+        />
+        {selected && (
+          <Inspector
+            run={run}
+            part={selected}
+            quantities={selectedQuantities}
+            frame={current}
+            pinned={new Set(panels.flat())}
+            onPin={lastFrame > 0 ? (id) => setPanels([...panels, [id]]) : undefined}
+            onSelect={setSelected}
+            onClose={() => setSelected(null)}
+            colours={boxColours}
           />
         )}
         {lastFrame > 0 && (
@@ -324,9 +425,12 @@ function LoadedRun({
       {lastFrame > 0 && (
         <RunPanels
           run={run}
+          quantities={quantities}
           frame={current}
           onSeek={(next) => moveTo(next, true)}
           panels={panels}
+          onPanelsChange={setPanels}
+          mode={panelsMode}
           theme={scene}
           controls={
             <Transport

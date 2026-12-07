@@ -2,10 +2,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { kitePath, kitePoints } from "../src/parts";
 import { advanceTime, TRAIL_SECONDS, trailStart } from "../src/playback";
-import { runQuantities, runTimes } from "../src/quantities";
+import {
+  defaultPanels,
+  partQuantities,
+  runForces,
+  runQuantities,
+  runTimes,
+} from "../src/quantities";
+import { ForceControls, NO_FORCES_SHOWN } from "../src/ForceControls";
+import { Inspector } from "../src/Inspector";
 import { FlightReadout, readoutValues } from "../src/Readout";
+import { resolvePalette } from "../src/Structure";
 import { resolveScene } from "../src/Scene";
-import { RunPanels } from "../src/TimePanel";
+import { RunPanels, type PanelsMode } from "../src/TimePanel";
 import { decodeRun } from "../src/topology";
 import { fixture, V3_RUN } from "./fixtures";
 
@@ -94,13 +103,17 @@ describe("FlightReadout", () => {
 });
 
 describe("RunPanels' modes", () => {
-  const render = (panels: "open" | "collapsed" | "hidden") =>
+  const quantities = runQuantities(run);
+  const render = (mode: PanelsMode) =>
     renderToStaticMarkup(
       <RunPanels
         run={run}
+        quantities={quantities}
         frame={0}
         onSeek={() => {}}
-        panels={panels}
+        panels={defaultPanels(quantities)}
+        onPanelsChange={() => {}}
+        mode={mode}
         controls={<button type="button">play</button>}
         theme={resolveScene({ ink: "#505880" })}
       />,
@@ -121,5 +134,40 @@ describe("RunPanels' modes", () => {
     expect(hidden).toContain(">play</button>");
     expect(hidden).toContain('aria-label="time"');
     expect(hidden).toContain("accent-color:#505880");
+  });
+});
+
+describe("the boxes over the scene", () => {
+  const colours = { background: "#d6d6e4", ink: "#505880", muted: "#8f95b8" };
+  const part = { kind: "segment", name: "1_seg_6" } as const;
+  const boxes = {
+    forces: (
+      <ForceControls
+        forces={runForces(run)}
+        shown={{ ...NO_FORCES_SHOWN, spring: true }}
+        palette={resolvePalette()}
+        colours={colours}
+        onChange={() => {}}
+      />
+    ),
+    inspector: (
+      <Inspector
+        run={run}
+        part={part}
+        quantities={partQuantities(run, part)}
+        frame={0}
+        pinned={new Set()}
+        onSelect={() => {}}
+        onClose={() => {}}
+        colours={colours}
+      />
+    ),
+  };
+
+  it.each(Object.entries(boxes))("draw the %s in the host's colours", (_, box) => {
+    const html = renderToStaticMarkup(box);
+    expect(html).toContain("color-mix(in srgb, #d6d6e4");
+    expect(html).toContain("color:#8f95b8");
+    expect(html).toContain("color:#505880");
   });
 });
