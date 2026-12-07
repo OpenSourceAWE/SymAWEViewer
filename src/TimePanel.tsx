@@ -67,6 +67,8 @@ const barStyle: CSSProperties = {
 /** The colours of text and axes. */
 type Ink = Pick<SceneTheme, "ink" | "muted">;
 
+const cellStyle: CSSProperties = { padding: "0 0.75rem 0 0", textAlign: "left", fontWeight: 400 };
+
 /** Round axis ticks inside `min..max`, at most about `count + 1` of them. */
 export function niceTicks(min: number, max: number, count: number): number[] {
   const rough = (max - min) / count || 1;
@@ -329,6 +331,23 @@ export function TimePanel({
   );
 }
 
+/** Each quantity's value in a run's only frame, one row each. */
+function FrameTable({ quantities, ink }: { quantities: Quantity[]; ink: string }) {
+  return (
+    <table style={{ borderCollapse: "collapse" }}>
+      <tbody>
+        {quantities.map(({ id, label, unit, values }) => (
+          <tr key={id}>
+            <th scope="row" style={{ ...cellStyle, color: ink }}>{label}</th>
+            <td style={{ ...cellStyle, textAlign: "right" }}>{formatValue(values[0])}</td>
+            <td style={cellStyle}>{unit}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /** Whether the 2D panels show, start folded away behind a toggle, or are left out. */
 export type PanelsMode = "open" | "collapsed" | "hidden";
 
@@ -374,7 +393,8 @@ function download(filename: string, text: string) {
 
 /**
  * The scrubber and the 2D panels of a run, with a list adding a quantity of the run as
- * a panel and a button saving every panel's quantities over time as CSV.
+ * a panel and a button saving every panel's quantities over time as CSV; for a run of
+ * one frame, a table of its quantities instead.
  */
 export function RunPanels({
   run,
@@ -403,6 +423,26 @@ export function RunPanels({
       quantitiesCsv(times, timed ? "time [s]" : "frame", lines.flat()),
     );
 
+  const toggle = mode !== "hidden" && (
+    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} style={buttonStyle}>
+      {open ? "▾" : "▸"} {times.length === 1 ? "quantities" : "panels"}
+    </button>
+  );
+
+  if (times.length === 1) {
+    if (quantities.length === 0 || mode === "hidden") return null;
+    return (
+      <div style={{ ...stripStyle, color: theme.muted }}>
+        {mode === "collapsed" && toggle}
+        {open && (
+          <div style={{ columns: "18rem" }}>
+            <FrameTable quantities={quantities} ink={theme.ink} />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div style={{ ...stripStyle, color: theme.muted }}>
       <div style={barStyle}>
@@ -419,16 +459,7 @@ export function RunPanels({
         <span style={{ color: theme.ink, whiteSpace: "nowrap" }}>
           {timed ? `${times[cursor].toFixed(2)} s` : `frame ${cursor}`}
         </span>
-        {mode !== "hidden" && (
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={() => setOpen(!open)}
-            style={buttonStyle}
-          >
-            {open ? "▾" : "▸"} panels
-          </button>
-        )}
+        {toggle}
         {showPanels && (
           <>
             <select

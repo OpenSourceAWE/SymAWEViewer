@@ -65,6 +65,8 @@ Toggles over the 3D view draw the forces a run carries, at the time cursor, and 
 
 A run of more than one frame gets a scrubber and 2D panels under the 3D view, all on one time cursor: drag the scrubber, or click or drag in a panel, to seek. `frame` moves the cursor from the host and `onFrameChange` reports where it went. A run with no `time` column runs its cursor in frame numbers.
 
+A run of one frame, such as a steady state, has no timeline: the same quantities are listed under the 3D view as a table of name, value and unit.
+
 The panels open on winch force, apparent wind, AoA, heading/course, tether length and depower/steering, and the list above them adds the run's other named scalar and vector columns and generic variables. Angles are shown in degrees. The list leaves out a column holding only zeros or NaN, unless a default panel opens on it.
 
 Three kinds of quantity are computed rather than read:
@@ -95,7 +97,8 @@ The same data is yours to draw in your own layout:
 | `nearestFrame(times, time)` | the frame nearest a time |
 | `kiteAttitude(w, x, y, z)` | roll, pitch and yaw [rad] of a quaternion |
 | `run.table` | the run's Arrow table, for any column not listed |
-| `RunPanels`, `TimePanel` | the scrubber and the panels you hand it, and one panel |
+| `RunPanels`, `TimePanel` | the scrubber and the panels you hand it, or the table of a one-frame run, and one panel |
+| `run.provenance` | the run's `run` metadata key, decoded |
 | `panelsOfRun(choice, run, quantities)` | the panels chosen on a run, or its defaults |
 | `partQuantities(run, part)` | the state over time of a point, segment, wing, winch or tether |
 | `partFacts(run, part)` | what the structure document says about a part |
@@ -126,7 +129,7 @@ The camera opens on the ground station and the kite together and orbits round th
 
 A readout in the corner gives kite speed [m/s], height [m], winch force [kN] and time at the cursor, each only where the run carries it. Height, the kite's mean z, is also a quantity the panels can show.
 
-`panels` sets how the 2D panels start: `"open"` (the default), `"collapsed"` behind a toggle above the scrubber, or `"hidden"` for the scrubber and play controls alone, which leaves a phone screen to the 3D view.
+`panels` sets how the 2D panels start: `"open"` (the default), `"collapsed"` behind a toggle above the scrubber, or `"hidden"` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `"hidden"` leaves it out.
 
 `theme` sets the scene around the structure, over the dark default; `background` is also the fog colour. Each field is optional:
 
@@ -177,6 +180,7 @@ registers none.
 - `spring_force` holds one force per row of the `segments` block, tension positive.
 - `aero_force_*` and `drag_force_*` hold one force per slot of `X`, `Y` and `Z`.
 - Any other `KiteUtils` `sysstate.yaml` column feeds the panels.
+- Schema metadata key `run`, optional, says how the run was made, as a JSON object: its `kind` of job, and whatever else the producer records, such as the SymbolicAWEModels job runner's kite, parameters, job key, runner version with its commits, and wall time. The viewer shows it under an info button over the scene's top-right corner, left of the inspector while one is open: the kind, then each plain entry, then a titled group for each object, its nested entries named by their path.
 
 The document is read against `schema/structure_schema.yml`, vendored from
 1-Bart-1/awesIO@99a36e2, awesIO 0.1.0; `pnpm generate` writes its TypeScript

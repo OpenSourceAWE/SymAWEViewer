@@ -16,7 +16,7 @@ import {
   Structure,
   type Palette,
 } from "./Structure";
-import { CHROME, monospace } from "./chrome";
+import { boxOverScene, CHROME, monospace, type BoxColours } from "./chrome";
 import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
 import {
   buttonStyle,
@@ -62,7 +62,7 @@ import {
   type PointPick,
   type SegmentRole,
 } from "./parts";
-import { decodeRun, loadRun, type Run } from "./topology";
+import { decodeRun, isRecord, loadRun, type Run, type RunProvenance } from "./topology";
 
 export interface SymAWEViewerProps {
   /** URL of an exported `.arrow` run. Ignored when `data` is given. */
@@ -112,6 +112,45 @@ const overlayStyle: CSSProperties = {
   left: "1.5rem",
   pointerEvents: "none",
   font: monospace(12, 1.7),
+};
+
+const infoStyle: CSSProperties = {
+  ...overlayStyle,
+  left: "auto",
+  right: "1.5rem",
+  maxWidth: "min(24rem, calc(100% - 3rem))",
+  maxHeight: "calc(100% - 3rem)",
+  overflowY: "auto",
+  textAlign: "right",
+  pointerEvents: "auto",
+};
+
+const infoBesideInspectorStyle: CSSProperties = {
+  ...infoStyle,
+  right: `calc(${INSPECTOR_WIDTH} + 1.5rem)`,
+  maxWidth: `min(24rem, calc(100% - ${INSPECTOR_WIDTH} - 3rem))`,
+};
+
+const infoButtonStyle: CSSProperties = {
+  display: "inline-block",
+  width: "1.5em",
+  lineHeight: "1.5em",
+  textAlign: "center",
+  borderRadius: "50%",
+  cursor: "pointer",
+};
+
+const nameCellStyle: CSSProperties = {
+  fontWeight: 400,
+  padding: "0 0.75rem 0 1ch",
+  overflowWrap: "anywhere",
+  verticalAlign: "top",
+};
+
+const infoTableStyle: CSSProperties = {
+  marginLeft: "auto",
+  textAlign: "left",
+  borderCollapse: "collapse",
 };
 
 interface SwatchProps {
@@ -242,6 +281,83 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, ink }
 /** Whether the primary pointer is a mouse or pen, which may orbit the camera. */
 function finePointer(): boolean {
   return typeof matchMedia !== "function" || matchMedia("(pointer: fine)").matches;
+}
+
+/** A value as written: a string as it is, anything else as JSON. */
+function formatSetting(value: unknown): string {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/** The entries of `settings` with a nested object's entries named by their path in it. */
+function flatEntries(settings: Record<string, unknown>, prefix = ""): [string, unknown][] {
+  return Object.entries(settings).flatMap(([name, value]): [string, unknown][] =>
+    isRecord(value) ? flatEntries(value, `${prefix}${name}/`) : [[`${prefix}${name}`, value]],
+  );
+}
+
+/** A group of name–value rows under `title`, if given; nothing where `settings` is empty. */
+function SettingsRows({ title, settings, ink }: {
+  title?: string;
+  settings: Record<string, unknown>;
+  ink: string;
+}) {
+  const rows = flatEntries(settings);
+  if (rows.length === 0) return null;
+  return (
+    <tbody>
+      {title && (
+        <tr>
+          <th colSpan={2} scope="colgroup" style={{ fontWeight: 400, paddingTop: "0.6rem" }}>
+            {title}
+          </th>
+        </tr>
+      )}
+      {rows.map(([name, value]) => (
+        <tr key={name}>
+          <th scope="row" style={nameCellStyle}>{name}</th>
+          <td style={{ color: ink, verticalAlign: "top" }}>{formatSetting(value)}</td>
+        </tr>
+      ))}
+    </tbody>
+  );
+}
+
+/**
+ * An info button over the scene's top-right corner, or left of the inspector open there,
+ * opening what produced the run: its kind, its other plain entries, and a titled group
+ * for each object, such as its parameters.
+ */
+export function RunInfo({ provenance, besideInspector = false, colours = CHROME }: {
+  provenance: RunProvenance;
+  besideInspector?: boolean;
+  /** The colours of the button, the box and its text. */
+  colours?: BoxColours;
+}) {
+  const { ink, muted } = colours;
+  const { kind, ...entries } = provenance;
+  const plain = Object.entries(entries).filter(([, value]) => !isRecord(value));
+  const groups = Object.entries(entries).flatMap(([title, value]) =>
+    isRecord(value) ? [{ title, settings: value }] : [],
+  );
+  return (
+    <details style={{ ...(besideInspector ? infoBesideInspectorStyle : infoStyle), color: muted }}>
+      <summary
+        aria-label="how this run was made"
+        style={{ ...infoButtonStyle, border: `1px solid ${muted}`, color: ink }}
+      >
+        i
+      </summary>
+      <div style={{ ...boxOverScene(colours, 0.85), marginTop: "0.4rem" }}>
+        {kind && <p style={{ color: ink, margin: 0 }}>{kind}</p>}
+        <table style={infoTableStyle}>
+          <SettingsRows settings={Object.fromEntries(plain)} ink={ink} />
+          {groups.map(({ title, settings }) => (
+            <SettingsRows key={title} title={title} settings={settings} ink={ink} />
+          ))}
+        </table>
+      </div>
+    </details>
+  );
 }
 
 /** What drawing `run` needs that stays the same over its frames. */
@@ -410,6 +526,13 @@ function LoadedRun({
             colours={boxColours}
           />
         )}
+        {run.provenance && (
+          <RunInfo
+            provenance={run.provenance}
+            besideInspector={selected !== null}
+            colours={boxColours}
+          />
+        )}
         {lastFrame > 0 && (
           <FlightReadout
             quantities={quantities}
@@ -422,29 +545,27 @@ function LoadedRun({
         )}
         {children}
       </div>
-      {lastFrame > 0 && (
-        <RunPanels
-          run={run}
-          quantities={quantities}
-          frame={current}
-          onSeek={(next) => moveTo(next, true)}
-          panels={panels}
-          onPanelsChange={setPanels}
-          mode={panelsMode}
-          theme={scene}
-          controls={
-            <Transport
-              playing={playing}
-              onPlaying={setPlaying}
-              speed={speed}
-              onSpeed={setSpeed}
-              follow={kite ? follow : undefined}
-              onFollow={setFollow}
-              ink={scene.ink}
-            />
-          }
-        />
-      )}
+      <RunPanels
+        run={run}
+        quantities={quantities}
+        frame={current}
+        onSeek={(next) => moveTo(next, true)}
+        panels={panels}
+        onPanelsChange={setPanels}
+        mode={panelsMode}
+        theme={scene}
+        controls={
+          <Transport
+            playing={playing}
+            onPlaying={setPlaying}
+            speed={speed}
+            onSpeed={setSpeed}
+            follow={kite ? follow : undefined}
+            onFollow={setFollow}
+            ink={scene.ink}
+          />
+        }
+      />
     </>
   );
 }
