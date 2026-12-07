@@ -4,6 +4,7 @@
 
 ### Added
 
+- `SweepView` draws a chosen quantity at the last frame of each run of a sweep against each parameter that varies: one panel per parameter, with a curve for each combination of the others. Clicking a point calls `onOpen` with it. `sweepQuantities`, `sweepAxes` and `axisCurves` give the same data.
 - A run of one frame lists its quantities as a table of name, value and unit under the 3D view, where a longer run gets the timeline and panels.
 - A run's optional `run` metadata key, how it was made, shows under an info button over the scene: its kind, its parameters, the commits it ran from and whatever else it records. It is decoded as `run.provenance`, and `decodeRun` refuses one that is not a JSON object.
 - Click a point, segment, winch anchor or wing marker to inspect it: its name and role from the structure document, and its state at the time cursor with units. A pin adds any of these quantities as a 2D panel, and CSV saves the panels' quantities over time.
