@@ -1,6 +1,7 @@
 import { tableFromIPC, tableToIPC } from "apache-arrow";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { INSPECTOR_WIDTH } from "../src/Inspector";
 import { RunInfo } from "../src/SymAWEViewer";
 import { decodeRun } from "../src/topology";
 import { fixture, V3_RUN } from "./fixtures";
@@ -68,6 +69,13 @@ describe("RunInfo", () => {
     expect(html).toContain(">runner_version</th>");
     expect(html).toContain(row("commits/OpenSourceAWE/SymbolicAWEModels.jl", "1356f45e0c2b"));
     expect(html).toContain(row("packages/SymbolicAWEModels", "0.9.1"));
+  });
+
+  it("sits left of an open inspector rather than over its header", () => {
+    const right = (markup: string) => markup.match(/^<details style="[^"]*right:([^;"]*)/)![1];
+    const beside = renderToStaticMarkup(<RunInfo provenance={PROVENANCE} besideInspector />);
+    expect(right(html)).toBe("1.5rem");
+    expect(right(beside)).toBe(`calc(${INSPECTOR_WIDTH} + 1.5rem)`);
   });
 
   it("shows only the kind of a run key that gives nothing else", () => {

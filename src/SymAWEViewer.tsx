@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -7,17 +8,35 @@ import {
 } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Grid, OrbitControls } from "@react-three/drei";
-import { framing, resolvePalette, Structure, type Palette } from "./Structure";
+import { ForceControls, NO_FORCES_SHOWN, type ForcesShown } from "./ForceControls";
+import {
+  ForceArrowsView,
+  forceColors,
+  framing,
+  resolvePalette,
+  Structure,
+  type Palette,
+} from "./Structure";
 import { CHROME, monospace } from "./chrome";
-import { RunPanels } from "./TimePanel";
+import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
+import { panelsOfRun, RunPanels, type PanelChoice } from "./TimePanel";
 import {
   anchorPoints,
   nextGroup,
+  ROLE_LABELS,
   segmentRoles,
+  type Part,
   type PointGroup,
   type PointPick,
   type SegmentRole,
 } from "./parts";
+import {
+  arrowEnds,
+  arrowScale,
+  partQuantities,
+  runForces,
+  runQuantities,
+} from "./quantities";
 import { decodeRun, isRecord, loadRun, type Run, type RunProvenance } from "./topology";
 
 export interface SymAWEViewerProps {
@@ -61,6 +80,7 @@ const overlayStyle: CSSProperties = {
   position: "absolute",
   top: "1.5rem",
   left: "1.5rem",
+  maxWidth: `calc(100% - ${INSPECTOR_WIDTH} - 3.5rem)`,
   pointerEvents: "none",
   color: CHROME.muted,
   font: monospace(12, 1.7),
@@ -75,6 +95,12 @@ const infoStyle: CSSProperties = {
   overflowY: "auto",
   textAlign: "right",
   pointerEvents: "auto",
+};
+
+const infoBesideInspectorStyle: CSSProperties = {
+  ...infoStyle,
+  right: `calc(${INSPECTOR_WIDTH} + 1.5rem)`,
+  maxWidth: `min(24rem, calc(100% - ${INSPECTOR_WIDTH} - 3rem))`,
 };
 
 const infoContentStyle: CSSProperties = {
@@ -105,13 +131,6 @@ const infoTableStyle: CSSProperties = {
   marginLeft: "auto",
   textAlign: "left",
   borderCollapse: "collapse",
-};
-
-const ROLE_LABELS: Record<SegmentRole, string> = {
-  power: "tether, reeled by a winch",
-  tether: "tether",
-  pulley: "bridle over a pulley",
-  bridle: "fixed bridle",
 };
 
 interface SwatchProps {
@@ -167,17 +186,21 @@ function SettingsRows({ title, settings }: {
 }
 
 /**
- * An info button over the scene's top-right corner opening what produced the run: its
- * kind, its other plain entries, and a titled group for each object, such as its parameters.
+ * An info button over the scene's top-right corner, or left of the inspector open there,
+ * opening what produced the run: its kind, its other plain entries, and a titled group
+ * for each object, such as its parameters.
  */
-export function RunInfo({ provenance }: { provenance: RunProvenance }) {
+export function RunInfo({ provenance, besideInspector = false }: {
+  provenance: RunProvenance;
+  besideInspector?: boolean;
+}) {
   const { kind, ...entries } = provenance;
   const plain = Object.entries(entries).filter(([, value]) => !isRecord(value));
   const groups = Object.entries(entries).flatMap(([title, value]) =>
     isRecord(value) ? [{ title, settings: value }] : [],
   );
   return (
-    <details style={infoStyle}>
+    <details style={besideInspector ? infoBesideInspectorStyle : infoStyle}>
       <summary aria-label="how this run was made" style={infoButtonStyle}>
         i
       </summary>
@@ -192,6 +215,19 @@ export function RunInfo({ provenance }: { provenance: RunProvenance }) {
       </div>
     </details>
   );
+}
+
+/** What drawing `run` needs that stays the same over its frames. */
+function sceneOf(run: Run) {
+  const forces = runForces(run);
+  const { centre, span } = framing(run.frames[0]);
+  return {
+    forces,
+    centre,
+    span,
+    metresPerNewton: arrowScale(forces, span),
+    quantities: runQuantities(run),
+  };
 }
 
 /**
@@ -218,6 +254,35 @@ export function SymAWEViewer({
   const [highlight, setHighlight] = useState<PointGroup | null>(null);
   const [cursor, setCursor] = useState(frame);
   useEffect(() => setCursor(frame), [frame]);
+  const [shownForces, setShownForces] = useState<ForcesShown>(NO_FORCES_SHOWN);
+  const [selected, setSelected] = useState<Part | null>(null);
+  const [panelChoice, setPanelChoice] = useState<PanelChoice | null>(null);
+  const scene = useMemo(() => run && sceneOf(run), [run]);
+  const selectedQuantities = useMemo(
+    () => (run && selected ? partQuantities(run, selected) : []),
+    [run, selected],
+  );
+  const lastFrame = run ? run.frames.length - 1 : 0;
+  const current = Math.min(cursor, lastFrame);
+  const colors = resolvePalette(palette);
+  const { compression, unloaded, tension } = colors;
+  const spring = shownForces.spring ? scene?.forces.spring : undefined;
+  const segmentColors = useMemo(
+    () =>
+      spring &&
+      forceColors(spring.rows[current], spring.limit, { compression, unloaded, tension }),
+    [spring, current, compression, unloaded, tension],
+  );
+  const arrows = useMemo(
+    () =>
+      scene?.forces.arrows
+        .filter(({ key }) => shownForces[key])
+        .map((force) => ({
+          key: force.key,
+          ends: arrowEnds(force, current, scene.metresPerNewton),
+        })) ?? [],
+    [scene, shownForces, current],
+  );
 
   const latest = useRef({ fetchOptions, onLoad, onError });
   latest.current = { fetchOptions, onLoad, onError };
@@ -250,7 +315,9 @@ export function SymAWEViewer({
     setRun(null);
     setError(null);
     setHighlight(null);
+    setSelected(null);
     setCursor(frame);
+    setShownForces(NO_FORCES_SHOWN);
 
     if (data) {
       try {
@@ -280,7 +347,7 @@ export function SymAWEViewer({
     );
   }
 
-  if (!run) {
+  if (!run || !scene) {
     return (
       <div ref={box} className={className} style={{ ...centred, ...style }}>
         <p style={{ color: CHROME.muted, margin: 0 }}>loading…</p>
@@ -288,11 +355,10 @@ export function SymAWEViewer({
     );
   }
 
-  const lastFrame = run.frames.length - 1;
-  const current = Math.min(cursor, lastFrame);
-  const { centre, span } = framing(run.frames[0]);
+  const { forces, centre, span, quantities } = scene;
+  const panels = panelsOfRun(panelChoice, run, quantities);
+  const setPanels = (next: string[][]) => setPanelChoice({ run, panels: next });
   const meta = run.topology.metadata;
-  const colors = resolvePalette(palette);
   const roles = new Set(segmentRoles(run.topology));
   const tubeCount = run.topology.tubes.data.length;
   const faceCount = run.topology.canopy_faces.data.length;
@@ -318,7 +384,10 @@ export function SymAWEViewer({
             near: 0.1,
             far: span * 40,
           }}
-          onPointerMissed={() => setHighlight(null)}
+          onPointerMissed={() => {
+            setHighlight(null);
+            setSelected(null);
+          }}
         >
           <color attach="background" args={[background]} />
           <ambientLight intensity={0.9} />
@@ -329,7 +398,13 @@ export function SymAWEViewer({
             palette={palette}
             highlight={highlight}
             onPick={pickNext}
+            segmentColors={segmentColors}
+            selected={selected}
+            onSelect={setSelected}
           />
+          {arrows.map(({ key, ends }) => (
+            <ForceArrowsView key={key} ends={ends} color={colors[key]} span={span} />
+          ))}
           <Grid
             args={[span * 4, span * 4]}
             cellSize={10}
@@ -357,7 +432,7 @@ export function SymAWEViewer({
             </p>
             <div style={{ margin: "0.6rem 0 0" }}>
               {(Object.keys(ROLE_LABELS) as SegmentRole[])
-                .filter((role) => roles.has(role))
+                .filter((role) => roles.has(role) && !spring)
                 .map((role) => (
                   <Swatch key={role} color={colors[role]} label={ROLE_LABELS[role]} />
                 ))}
@@ -382,14 +457,41 @@ export function SymAWEViewer({
             <p style={{ margin: "0.6rem 0 0", color: colors.highlight }}>
               {highlight
                 ? `${highlight.block === "bodies" ? "body" : "station"} ${highlight.name}`
-                : "click a point to highlight its body or station"}
+                : "click a point, segment, anchor or wing to inspect it"}
             </p>
           </div>
         )}
-        {run.provenance && <RunInfo provenance={run.provenance} />}
+        <ForceControls
+          forces={forces}
+          shown={shownForces}
+          palette={colors}
+          onChange={setShownForces}
+        />
+        {selected && (
+          <Inspector
+            run={run}
+            part={selected}
+            quantities={selectedQuantities}
+            frame={current}
+            pinned={new Set(panels.flat())}
+            onPin={lastFrame > 0 ? (id) => setPanels([...panels, [id]]) : undefined}
+            onSelect={setSelected}
+            onClose={() => setSelected(null)}
+          />
+        )}
+        {run.provenance && (
+          <RunInfo provenance={run.provenance} besideInspector={selected !== null} />
+        )}
         {children}
       </div>
-      <RunPanels run={run} frame={current} onSeek={seek} />
+      <RunPanels
+        run={run}
+        quantities={quantities}
+        frame={current}
+        onSeek={seek}
+        panels={panels}
+        onPanelsChange={setPanels}
+      />
     </div>
   );
 }
