@@ -8,7 +8,12 @@ Browser viewer for SymbolicAWEModels runs. Reads the `.arrow` files SymAWE
 exports: frame columns plus an awesIO structure topology carried in the schema
 metadata.
 
-Consumed by `symawe.com`.
+Consumed by `symawe.com`. See it run live on the test fixtures at
+[opensourceawe.github.io/SymAWEViewer](https://opensourceawe.github.io/SymAWEViewer/).
+
+| V3 kite, beam model | V3 kite, point-mass model |
+| --- | --- |
+| ![The V3 kite's beam model: wing tubes, canopy and bridle above the tether](https://opensourceawe.github.io/SymAWEViewer/images/v3_beam_kite.png) | ![The V3 kite's point-mass model: wing points, canopy and bridle above the tether](https://opensourceawe.github.io/SymAWEViewer/images/v3_psm_kite.png) |
 
 ## Use
 
@@ -49,6 +54,8 @@ names:
 `palette` recolors any of these; the overlay carries a legend of the roles the
 run has.
 
+![The V3 beam model's bridle up close, pulley lines and fixed bridle in their role colours beside the legend](https://opensourceawe.github.io/SymAWEViewer/images/v3_beam_bridle.png)
+
 For custom chrome, drop `Structure` into your own `Canvas`, with `highlight`
 and `onPick` for the groups:
 
@@ -87,7 +94,13 @@ and an absent optional column as absent, and refuses a document whose
 pnpm install
 pnpm test        # generates the types, then runs vitest
 pnpm typecheck
+pnpm site        # builds the documentation page into site/dist
+pnpm screenshots # writes the README's images into site/dist/images
 ```
+
+`pnpm exec playwright install chromium` fetches the browser the screenshots
+need. Every push to `main` builds the page and its images and publishes them
+with GitHub Pages.
 
 ## Versioning
 
