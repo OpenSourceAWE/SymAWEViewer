@@ -9,7 +9,7 @@ import {
   type Quantity,
 } from "../src/quantities";
 import { decodeRun, type Run } from "../src/topology";
-import { example, fixture, runOf, V3_RUN } from "./fixtures";
+import { example, fixture, loopingV3Run, runOf, V3_RUN } from "./fixtures";
 
 const run = decodeRun(fixture(V3_RUN));
 const quantities = runQuantities(run);
@@ -42,6 +42,18 @@ describe("runQuantities", () => {
     expect(heading.values[60]).toBeCloseTo((raw("heading").get(60) * 180) / Math.PI, 3);
     expect(quantity("v_app").unit).toBe("m/s");
     expect(quantity("v_app").values[60]).toBeCloseTo(raw("v_app").get(60), 5);
+  });
+
+  it("holds heading and course within one turn on a flight that loops", () => {
+    const looped = runQuantities(loopingV3Run(-6222, 1906));
+    const [heading, course] = ["heading", "course"].map(
+      (id) => looped.find((candidate) => candidate.id === id)!.values,
+    );
+    for (const values of [heading, course]) {
+      expect(values.every((value) => value >= -180 && value <= 180)).toBe(true);
+    }
+    expect(heading[60]).toBeCloseTo(-6222 + 17 * 360, 6);
+    expect(course[60]).toBeCloseTo(1906 - 5 * 360, 6);
   });
 
   it("gives a column of one element one quantity, and a vector one per element", () => {

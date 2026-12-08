@@ -34,15 +34,18 @@ export interface SweepQuantity {
   unit: string;
   /** One value per point, in `unit`; NaN where that point's run lacks the quantity. */
   values: Float64Array;
+  /** An angle held within one turn, so a jump of a turn between points is not a change. */
+  periodic: boolean;
 }
 
 /** Every quantity any point's run carries, read at the last frame of each run. */
 export function sweepQuantities(points: SweepPoint[]): SweepQuantity[] {
   const byId = new Map<string, SweepQuantity>();
   points.forEach(({ run }, point) => {
-    for (const { id, label, unit, values } of runQuantities(run)) {
+    for (const { id, label, unit, values, periodic } of runQuantities(run)) {
       if (!byId.has(id)) {
-        byId.set(id, { id, label, unit, values: new Float64Array(points.length).fill(NaN) });
+        const empty = new Float64Array(points.length).fill(NaN);
+        byId.set(id, { id, label, unit, values: empty, periodic });
       }
       byId.get(id)!.values[point] = values[values.length - 1];
     }
@@ -125,7 +128,7 @@ function SweepPanel({ quantity, points, axis, onOpen, theme }: SweepPanelProps) 
       xTicks: niceTicks(left, right, 4),
       valueTicks: niceTicks(min, max, 2),
       paths: curves.map(({ indices }) =>
-        seriesPath(valuesOf(indices), along(indices), x, y, false),
+        seriesPath(valuesOf(indices), along(indices), x, y, quantity.periodic),
       ),
     };
   }, [quantity, points, axis, width]);

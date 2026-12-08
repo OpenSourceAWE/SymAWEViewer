@@ -22,7 +22,7 @@ export interface Quantity {
   unit: string;
   /** One value per frame, in `unit`. */
   values: Float64Array;
-  /** An angle that wraps at ±180°, so a jump in it is not a change in it. */
+  /** An angle held within one turn, -180 to 180°, so a jump of a turn in it is not a change. */
   periodic: boolean;
   /** The part it belongs to, as `segment 1_seg_6`; absent for a quantity of the whole run. */
   of?: string;
@@ -42,6 +42,11 @@ interface ColumnSpec {
 
 const DEGREES = 180 / Math.PI;
 const XYZ = ["x", "y", "z"];
+
+/** The angle `degrees` brought within one turn, into -180..180 [deg]. */
+function withinTurn(degrees: number): number {
+  return degrees - 360 * Math.round(degrees / 360);
+}
 
 function angle(label: string, names: string | string[], periodic = false): ColumnSpec {
   return { names: [names].flat(), label, unit: "deg", scale: DEGREES, periodic };
@@ -185,6 +190,9 @@ function fromColumn(run: Run, spec: ColumnSpec): Quantity[] {
   if (!name) return [];
   const series = columnSeries(run, name);
   const scale = spec.scale ?? 1;
+  const convert = spec.periodic
+    ? (value: number) => withinTurn(value * scale)
+    : (value: number) => value * scale;
   return series.map((values, element) => {
     const suffix = series.length > 1 ? (spec.elements?.[element] ?? `${element + 1}`) : "";
     return {
@@ -192,7 +200,7 @@ function fromColumn(run: Run, spec: ColumnSpec): Quantity[] {
       column: spec.names[0],
       label: suffix ? `${spec.label} ${suffix}` : spec.label,
       unit: spec.unit,
-      values: values.map((value) => value * scale),
+      values: values.map(convert),
       periodic: spec.periodic ?? false,
     };
   });
