@@ -153,7 +153,8 @@ any other page falls back to its system monospace.
 corner, drawn in the viewer's theme. Each has a label, an optional icon as SVG path data
 in a 24 × 24 box, and a callback that receives where the viewer stands: the run, the
 frame and time at the cursor, and the part the inspector is open on. On a viewer
-narrower than 560 px a button with an icon shows the icon alone, its label as its tooltip.
+narrower than 720 px a button with an icon shows the icon alone, its label as its tooltip,
+and the legend over the scene keeps only the run's name and colours.
 
 ```tsx
 <SymAWEViewer

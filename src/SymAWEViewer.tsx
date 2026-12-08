@@ -88,8 +88,8 @@ export interface SymAWEViewerProps {
   onError?: (error: Error) => void;
 }
 
-/** Below this width [px] an action with an icon shows the icon alone. */
-const NARROW = 560;
+/** Below this scene width [px] an action shows its icon alone and the legend its colours. */
+const NARROW = 720;
 
 const fill: CSSProperties = { position: "relative", width: "100%", height: "100%" };
 
@@ -166,8 +166,30 @@ function Swatch({ color, glyph = "━━", label }: SwatchProps) {
   );
 }
 
-/** Name, counts, connectivity hash and a legend of `run`, and what is highlighted. */
-function RunOverlay({ run, theme, highlight, forceColoured, inspecting }: {
+/** A run's note and how many points, segments, line runs and frames it holds. */
+function RunCounts({ run }: { run: Run }) {
+  const meta = run.topology.metadata;
+  return (
+    <>
+      <p style={{ margin: 0 }}>{meta.note}</p>
+      <p style={{ margin: "0.6rem 0 0" }}>
+        {run.topology.points.data.length} points
+        · {run.topology.segments.data.length} segments
+        · {run.topology.tethers.data.length} line runs
+      </p>
+      <p style={{ margin: 0 }}>
+        {run.frames.length} frame{run.frames.length === 1 ? "" : "s"} · sha{" "}
+        {meta.connectivity_sha.slice(0, 12)}
+      </p>
+    </>
+  );
+}
+
+/**
+ * Name, counts, connectivity hash and a legend of `run`, and what is highlighted; on a
+ * narrow viewer only the name, the legend and a highlight.
+ */
+export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, narrow }: {
   run: Run;
   theme: Theme;
   highlight: PointGroup | null;
@@ -175,6 +197,8 @@ function RunOverlay({ run, theme, highlight, forceColoured, inspecting }: {
   forceColoured: boolean;
   /** Whether the inspector is open, whose width the overlay leaves free. */
   inspecting: boolean;
+  /** Whether the viewer is narrow, as on a phone, where only the name and colours show. */
+  narrow: boolean;
 }) {
   const meta = run.topology.metadata;
   const { ink, muted } = theme.text;
@@ -197,16 +221,7 @@ function RunOverlay({ run, theme, highlight, forceColoured, inspecting }: {
       }}
     >
       <p style={{ color: ink, margin: 0 }}>{meta.name}</p>
-      <p style={{ margin: 0 }}>{meta.note}</p>
-      <p style={{ margin: "0.6rem 0 0" }}>
-        {run.topology.points.data.length} points
-        · {run.topology.segments.data.length} segments
-        · {run.topology.tethers.data.length} line runs
-      </p>
-      <p style={{ margin: 0 }}>
-        {run.frames.length} frame{run.frames.length === 1 ? "" : "s"} · sha{" "}
-        {meta.connectivity_sha.slice(0, 12)}
-      </p>
+      {!narrow && <RunCounts run={run} />}
       <div style={{ margin: "0.6rem 0 0" }}>
         {(Object.keys(ROLE_LABELS) as SegmentRole[])
           .filter((role) => roles.has(role) && !forceColoured)
@@ -221,11 +236,13 @@ function RunOverlay({ run, theme, highlight, forceColoured, inspecting }: {
         )}
         {anchorCount > 0 && <Swatch color={colors.anchor} glyph="▲" label={anchorLabel} />}
       </div>
-      <p style={{ margin: "0.6rem 0 0", color: colors.highlight }}>
-        {highlight
-          ? `${highlight.block === "bodies" ? "body" : "station"} ${highlight.name}`
-          : "click a point, segment, anchor or wing to inspect it"}
-      </p>
+      {(highlight || !narrow) && (
+        <p style={{ margin: "0.6rem 0 0", color: colors.highlight }}>
+          {highlight
+            ? `${highlight.block === "bodies" ? "body" : "station"} ${highlight.name}`
+            : "click a point, segment, anchor or wing to inspect it"}
+        </p>
+      )}
     </div>
   );
 }
@@ -562,6 +579,7 @@ function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: Lo
             highlight={highlight}
             forceColoured={Boolean(spring)}
             inspecting={selected !== null}
+            narrow={sceneWidth < NARROW}
           />
         )}
         {controls.forces && (

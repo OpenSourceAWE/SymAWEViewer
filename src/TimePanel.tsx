@@ -1,5 +1,5 @@
 import {
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -153,8 +153,9 @@ export function formatValue(value: number): string {
 export function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(DEFAULT_WIDTH);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!ref.current) return;
+    if (ref.current.clientWidth > 0) setWidth(ref.current.clientWidth);
     const observer = new ResizeObserver(([entry]) => {
       if (entry.contentRect.width > 0) setWidth(entry.contentRect.width);
     });

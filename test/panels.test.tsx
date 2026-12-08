@@ -1,6 +1,9 @@
+// @vitest-environment happy-dom
 import { tableToIPC } from "apache-arrow";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   niceTicks,
   panelsOfRun,
@@ -174,5 +177,23 @@ describe("niceTicks", () => {
   it("lands on round numbers inside the range", () => {
     expect(niceTicks(472, 1000, 3)).toEqual([600, 800, 1000]);
     expect(niceTicks(0, 3, 4)).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe("a panel's first paint", () => {
+  it("draws at the width of its box rather than a guess", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <TimePanel quantities={[quantities[0]]} times={times} frame={0} onSeek={() => {}} />,
+      ),
+    );
+    expect(container.querySelector("svg")!.getAttribute("width")).toBe("300");
+    await act(async () => root.unmount());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 });

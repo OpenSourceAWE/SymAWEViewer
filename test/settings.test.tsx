@@ -15,7 +15,13 @@ import {
 } from "../src/settings";
 import { defaultPanels, runQuantities } from "../src/quantities";
 import { gridLines } from "../src/Scene";
-import { SymAWEViewer, Toolbar, type ViewerAction, type ViewerState } from "../src/SymAWEViewer";
+import {
+  RunOverlay,
+  SymAWEViewer,
+  Toolbar,
+  type ViewerAction,
+  type ViewerState,
+} from "../src/SymAWEViewer";
 import { decodeRun } from "../src/topology";
 import { fixture, V3_RUN } from "./fixtures";
 
@@ -164,6 +170,30 @@ describe("the toolbar", () => {
 
   it("is left out with no action and no info to show", () => {
     expect(renderToStaticMarkup(toolbar([]))).toBe("");
+  });
+});
+
+describe("the legend over the scene", () => {
+  const run = decodeRun(fixture(V3_RUN));
+  const legend = (narrow: boolean) =>
+    renderToStaticMarkup(
+      <RunOverlay
+        run={run}
+        theme={DEFAULT_SETTINGS.theme}
+        highlight={null}
+        forceColoured={false}
+        inspecting={false}
+        narrow={narrow}
+      />,
+    );
+
+  it("leaves the scene free on a phone, keeping the run's name and colours", () => {
+    expect(legend(false)).toContain("segments");
+    expect(legend(false)).toContain("click a point");
+    expect(legend(true)).toContain(run.topology.metadata.name);
+    expect(legend(true)).toContain("tether, reeled by a winch");
+    expect(legend(true)).not.toContain("segments");
+    expect(legend(true)).not.toContain("click a point");
   });
 });
 
