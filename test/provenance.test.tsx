@@ -84,3 +84,12 @@ describe("RunInfo", () => {
     expect(bare).not.toContain("<tbody");
   });
 });
+
+describe("RunInfo over a themed scene", () => {
+  it("writes its entries in the host's ink", () => {
+    const colours = { background: "#d6d6e4", ink: "#505880", muted: "#8f95b8" };
+    const html = renderToStaticMarkup(<RunInfo provenance={PROVENANCE} colours={colours} />);
+    expect(html).toContain('>kite</th><td style="color:#505880;vertical-align:top">v3<');
+    expect(html).not.toContain("#d7dae1");
+  });
+});

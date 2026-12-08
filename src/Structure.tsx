@@ -73,6 +73,8 @@ export interface StructureProps {
   pointSize?: number;
   /** The group whose points are drawn in the highlight color. */
   highlight?: PointGroup | null;
+  /** Draw tubes and anchors flat in their color, without lights. */
+  unlit?: boolean;
   onPick?: (pick: PointPick) => void;
   /** Flat `[r, g, b, ...]` for each segment's two ends, in place of its role's color. */
   segmentColors?: Float32Array;
@@ -205,6 +207,12 @@ function useBufferAttribute(values: Float32Array) {
   return useMemo(() => new THREE.BufferAttribute(values, 3), [values]);
 }
 
+/** A solid's material in `color`, flat or lit. */
+function SolidMaterial({ color, unlit }: { color: string; unlit: boolean }) {
+  if (unlit) return <meshBasicMaterial color={color} />;
+  return <meshStandardMaterial color={color} roughness={0.6} />;
+}
+
 /** One instance of the geometry and material in `children` per matrix. */
 function Instances({ matrices, children }: { matrices: THREE.Matrix4[]; children: ReactNode }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
@@ -226,7 +234,12 @@ function Instances({ matrices, children }: { matrices: THREE.Matrix4[]; children
 }
 
 /** Tubes as cylinders at their diameter, or as lines where they carry none. */
-function Tubes({ run, frame, color }: { run: Run; frame: Frame; color: string }) {
+function Tubes({ run, frame, color, unlit }: {
+  run: Run;
+  frame: Frame;
+  color: string;
+  unlit: boolean;
+}) {
   const ends = useMemo(() => tubeEnds(run, frame), [run, frame]);
   const matrices = useMemo(() => tubeMatrices(run, ends), [run, ends]);
   const axes = useBufferAttribute(ends);
@@ -244,7 +257,7 @@ function Tubes({ run, frame, color }: { run: Run; frame: Frame; color: string })
   return (
     <Instances matrices={matrices}>
       <cylinderGeometry args={[0.5, 0.5, 1, 16]} />
-      <meshStandardMaterial color={color} roughness={0.6} />
+      <SolidMaterial color={color} unlit={unlit} />
     </Instances>
   );
 }
@@ -290,6 +303,7 @@ export function Structure({
   palette,
   pointSize = 1.2,
   highlight,
+  unlit = false,
   onPick,
   segmentColors,
   selected,
@@ -389,7 +403,7 @@ export function Structure({
         <cylinderGeometry args={[0.5, 0.5, 1, 8]} />
         <meshBasicMaterial color={colors.highlight} />
       </Instances>
-      <Tubes run={run} frame={frame} color={colors.tube} />
+      <Tubes run={run} frame={frame} color={colors.tube} unlit={unlit} />
       {canopy.count > 0 && (
         <mesh key={canopy.count}>
           <bufferGeometry>
@@ -429,8 +443,9 @@ export function Structure({
           onClick={pick(pointPart(run, index))}
         >
           <coneGeometry args={[anchorHeight / 2, anchorHeight, 24]} />
-          <meshStandardMaterial
+          <SolidMaterial
             color={selectedPoints.includes(index) ? colors.highlight : colors.anchor}
+            unlit={unlit}
           />
         </mesh>
       ))}
@@ -441,8 +456,9 @@ export function Structure({
           onClick={pick({ kind: "wing", name })}
         >
           <octahedronGeometry args={[anchorHeight / 3]} />
-          <meshStandardMaterial
+          <SolidMaterial
             color={isSelected("wing", name) ? colors.highlight : colors.canopy}
+            unlit={unlit}
           />
         </mesh>
       ))}

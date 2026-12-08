@@ -8,6 +8,7 @@ import {
   seriesPath,
   TimePanel,
   timeAtX,
+  type PanelsMode,
 } from "../src/TimePanel";
 import { defaultPanels, runQuantities, runTimes } from "../src/quantities";
 import { decodeRun, type Run } from "../src/topology";
@@ -94,9 +95,29 @@ describe("a run of one frame", () => {
     expect(html).toContain(">roll<");
   });
 
-  it("draws nothing for a structure with no log columns", () => {
+  it("lists only the kite's height for a structure with no log columns", () => {
     const structure = decodeRun(runOf(example("v3_psm_structure")));
-    expect(renderPanels(structure, 0, [])).toBe("");
+    const rows = renderPanels(structure, 0, []).match(/<tr>.*?<\/tr>/g)!;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain(">height<");
+  });
+
+  it("folds the table behind a toggle when collapsed, and leaves it out when hidden", () => {
+    const panels = (mode: PanelsMode) =>
+      renderToStaticMarkup(
+        <RunPanels
+          run={steady}
+          quantities={runQuantities(steady)}
+          frame={0}
+          onSeek={() => {}}
+          panels={[]}
+          onPanelsChange={() => {}}
+          mode={mode}
+        />,
+      );
+    expect(panels("collapsed")).toContain('aria-expanded="false"');
+    expect(panels("collapsed")).not.toContain("<table");
+    expect(panels("hidden")).toBe("");
   });
 });
 

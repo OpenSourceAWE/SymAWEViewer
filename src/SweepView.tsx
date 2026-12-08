@@ -8,6 +8,7 @@ import {
   MARGIN,
   niceTicks,
   PanelAxes,
+  plainSelect,
   plotScales,
   PLOT_HEIGHT,
   seriesColor,
@@ -18,7 +19,7 @@ import {
 } from "./TimePanel";
 import type { Run } from "./topology";
 
-const viewStyle = { ...stripStyle, maxHeight: undefined };
+const viewStyle = { ...stripStyle, maxHeight: undefined, color: CHROME.muted };
 
 /** One run of a sweep, with the value of each parameter it was run at. */
 export interface SweepPoint {
@@ -152,6 +153,7 @@ function SweepPanel({ quantity, points, axis, onOpen }: SweepPanelProps) {
           x={x}
           y={y}
           right={width - MARGIN.right}
+          muted={CHROME.muted}
         />
         {curves.map((curve, line) => (
           <g key={line} data-series={curveLabel(curve) || axis}>
@@ -202,7 +204,7 @@ export function SweepView({ points, onOpen }: SweepViewProps) {
           aria-label="quantity"
           value={quantity.id}
           onChange={(event) => setChosen(event.target.value)}
-          style={{ background: "transparent", color: CHROME.muted, font: "inherit" }}
+          style={plainSelect}
         >
           {quantities.map(({ id, label, unit }) => (
             <option key={id} value={id}>

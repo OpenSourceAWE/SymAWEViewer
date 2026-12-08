@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { partFacts, type Part } from "./parts";
 import type { Quantity } from "./quantities";
-import { CHROME, monospace } from "./chrome";
+import { boxOverScene, CHROME, type BoxColours } from "./chrome";
 import { buttonStyle, formatValue } from "./TimePanel";
 import type { Run } from "./topology";
 
@@ -19,12 +19,14 @@ export interface InspectorProps {
   /** Called with a part the document names beside this one, when it is clicked. */
   onSelect: (part: Part) => void;
   onClose: () => void;
+  /** The colours of the box and its text. */
+  colours?: BoxColours;
 }
 
 /** The width of the inspector, which chrome beside it leaves free. */
 export const INSPECTOR_WIDTH = "17rem";
 
-const boxStyle: CSSProperties = {
+const placeStyle: CSSProperties = {
   position: "absolute",
   top: "0.75rem",
   right: "0.75rem",
@@ -32,11 +34,6 @@ const boxStyle: CSSProperties = {
   maxWidth: "calc(100% - 1.5rem)",
   maxHeight: "calc(100% - 1.5rem)",
   overflowY: "auto",
-  padding: "0.4rem 0.6rem",
-  borderRadius: 4,
-  background: `${CHROME.background}d9`,
-  color: CHROME.muted,
-  font: monospace(12, 1.5),
 };
 
 const tableStyle: CSSProperties = {
@@ -47,9 +44,7 @@ const tableStyle: CSSProperties = {
 
 const linkStyle: CSSProperties = {
   ...buttonStyle,
-  padding: 0,
   marginRight: "0.5rem",
-  color: CHROME.ink,
   textDecoration: "underline",
 };
 
@@ -63,10 +58,15 @@ export function Inspector({
   onPin,
   onSelect,
   onClose,
+  colours = CHROME,
 }: InspectorProps) {
+  const { ink } = colours;
   return (
-    <div style={boxStyle} data-inspector={`${part.kind} ${part.name}`}>
-      <div style={{ display: "flex", justifyContent: "space-between", color: CHROME.ink }}>
+    <div
+      style={{ ...placeStyle, ...boxOverScene(colours, 0.85) }}
+      data-inspector={`${part.kind} ${part.name}`}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", color: ink }}>
         <span>
           {part.kind} {part.name}
         </span>
@@ -83,7 +83,7 @@ export function Inspector({
               key={other.name}
               type="button"
               onClick={() => onSelect(other)}
-              style={linkStyle}
+              style={{ ...linkStyle, color: ink }}
             >
               {other.name}
             </button>
@@ -95,7 +95,7 @@ export function Inspector({
           {quantities.map(({ id, label, unit, values }) => (
             <tr key={id}>
               <td>{label}</td>
-              <td style={{ color: CHROME.ink, textAlign: "right" }}>
+              <td style={{ color: ink, textAlign: "right" }}>
                 {formatValue(values[frame])}
               </td>
               <td style={{ paddingLeft: "0.4rem" }}>{unit}</td>

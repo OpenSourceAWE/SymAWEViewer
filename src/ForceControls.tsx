@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { Palette } from "./Structure";
-import { CHROME, monospace } from "./chrome";
+import { boxOverScene, CHROME, type BoxColours } from "./chrome";
 import type { RunForces, SpringForces } from "./quantities";
 
 /** Which of a run's forces are drawn. */
@@ -18,26 +18,22 @@ export interface ForceControlsProps {
   forces: RunForces;
   shown: ForcesShown;
   palette: Palette;
+  /** The colours of the box and its text. */
+  colours?: BoxColours;
   onChange: (shown: ForcesShown) => void;
 }
 
-const boxStyle: CSSProperties = {
+const placeStyle: CSSProperties = {
   position: "absolute",
   left: "0.75rem",
   bottom: "0.75rem",
   maxWidth: "calc(100% - 1.5rem)",
-  padding: "0.4rem 0.6rem",
-  borderRadius: 4,
-  background: `${CHROME.background}cc`,
-  color: CHROME.muted,
-  font: monospace(12, 1.5),
 };
 
 const scaleEndsStyle: CSSProperties = {
   display: "flex",
   justifyContent: "space-between",
   gap: "0.75rem",
-  color: CHROME.ink,
 };
 
 const newtons = (force: number) => `${Math.round(force)} N`;
@@ -67,7 +63,11 @@ function Toggle({ label, checked, onChange, children }: ToggleProps) {
 }
 
 /** The diverging scale of the spring force, and the range the run really reaches. */
-function SpringLegend({ spring, palette }: { spring: SpringForces; palette: Palette }) {
+function SpringLegend({ spring, palette, ink }: {
+  spring: SpringForces;
+  palette: Palette;
+  ink: string;
+}) {
   const { limit, min, max } = spring;
   const { compression, unloaded, tension } = palette;
   return (
@@ -79,7 +79,7 @@ function SpringLegend({ spring, palette }: { spring: SpringForces; palette: Pale
           background: `linear-gradient(to right, ${compression}, ${unloaded}, ${tension})`,
         }}
       />
-      <div style={scaleEndsStyle}>
+      <div style={{ ...scaleEndsStyle, color: ink }}>
         <span>-{newtons(limit)}</span>
         <span>0</span>
         <span>+{newtons(limit)}</span>
@@ -96,18 +96,24 @@ function SpringLegend({ spring, palette }: { spring: SpringForces; palette: Pale
 }
 
 /** A toggle per force `forces` offers, with the legend of each one shown. */
-export function ForceControls({ forces, shown, palette, onChange }: ForceControlsProps) {
+export function ForceControls({
+  forces,
+  shown,
+  palette,
+  colours = CHROME,
+  onChange,
+}: ForceControlsProps) {
   const { spring, arrows } = forces;
   if (!spring && arrows.length === 0) return null;
   return (
-    <div style={boxStyle}>
+    <div style={{ ...placeStyle, ...boxOverScene(colours, 0.8) }}>
       {spring && (
         <Toggle
           label="spring force"
           checked={shown.spring}
           onChange={(checked) => onChange({ ...shown, spring: checked })}
         >
-          <SpringLegend spring={spring} palette={palette} />
+          <SpringLegend spring={spring} palette={palette} ink={colours.ink} />
         </Toggle>
       )}
       {arrows.map(({ key, label, largest }) => (

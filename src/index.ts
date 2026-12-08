@@ -15,6 +15,8 @@ export { Inspector, type InspectorProps } from "./Inspector";
 export {
   anchorPoints,
   bodyPositions,
+  kitePath,
+  kitePoints,
   partFacts,
   partPoints,
   partSegments,
@@ -58,9 +60,12 @@ export {
   RunPanels,
   TimePanel,
   type PanelChoice,
+  type PanelsMode,
   type RunPanelsProps,
   type TimePanelProps,
 } from "./TimePanel";
+export { DEFAULT_SCENE, resolveScene, type SceneTheme } from "./Scene";
+export { advanceTime, SPEEDS, TRAIL_SECONDS, trailStart } from "./playback";
 export {
   axisCurves,
   sweepAxes,
