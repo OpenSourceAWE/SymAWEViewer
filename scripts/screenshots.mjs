@@ -23,7 +23,8 @@ const BEAM_KITE = [
   { zoom: 28 },
   { pan: [[0.6, 0.6], [0.544, 0.512]] },
   { zoom: 5 },
-  { pan: [[0.4, 0.3], [0.46, 0.497]] },
+  { pan: [[0.4, 0.3], [0.4175, 0.3903]] },
+  { zoom: 3 },
 ];
 
 /** The V3 flight paused at 2 s, following the kite, with spring forces and aero arrows. */
@@ -45,12 +46,18 @@ const SHOTS = [
   {
     file: "v3_beam_bridle.png",
     run: "v3_beam_structure",
-    gestures: [...BEAM_KITE, { zoom: 6 }, { pan: [[0.7, 0.7], [0.6766, 0.559]] }],
+    gestures: [...BEAM_KITE, { zoom: 2 }],
   },
   {
     file: "v3_psm_kite.png",
     run: "v3_psm_structure",
-    gestures: [...FRONT_OF_KITE, { pan: [[0.5, 0.106], [0.5, 0.48]] }, { zoom: 18 }],
+    gestures: [
+      ...FRONT_OF_KITE,
+      { pan: [[0.5, 0.106], [0.5, 0.48]] },
+      { zoom: 18 },
+      { pan: [[0.5, 0.5], [0.483, 0.455]] },
+      { zoom: 5 },
+    ],
   },
   {
     file: "v3_flight.png",
@@ -62,7 +69,7 @@ const SHOTS = [
     file: "v3_inspect.png",
     run: "v3_psm_sim",
     prepare: flightWithForces,
-    gestures: [...FLIGHT_CLOSE, { click: [0.459, 0.556] }],
+    gestures: [...FLIGHT_CLOSE, { click: [0.4583, 0.5867] }],
   },
 ];
 
