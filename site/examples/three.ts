@@ -25,9 +25,10 @@ renderer.setAnimationLoop((time) => {
 // The viewer in the right half: it brings its own canvas, camera and controls.
 const viewer = mount(document.getElementById("viewer")!, {
   src: "../runs/v3_beam_structure.arrow",
+  settings: "dark",
   onError: (error) => console.error(error),
 });
 
 document.getElementById("other-run")!.addEventListener("click", () =>
-  viewer.update({ src: "../runs/v3_psm_structure.arrow" }),
+  viewer.update({ src: "../runs/v3_psm_structure.arrow", settings: "dark" }),
 );

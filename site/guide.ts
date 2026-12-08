@@ -3,11 +3,11 @@ import { marked } from "marked";
 import guide from "./guide.md?raw";
 
 const EXAMPLES: Record<string, string> = import.meta.glob(
-  ["./examples/*.{tsx,ts}", "./public/examples/*.html"],
+  ["./examples/*.{tsx,ts}", "./public/examples/*.{html,yml}"],
   { query: "?raw", import: "default", eager: true },
 );
 
-const LANGUAGE: Record<string, string> = { ts: "ts", tsx: "tsx", html: "html" };
+const LANGUAGE: Record<string, string> = { ts: "ts", tsx: "tsx", html: "html", yml: "yaml" };
 
 /** `guide.md` with each `<!-- example: <path> -->` replaced by that file's code. */
 function withExamples(markdown: string): string {

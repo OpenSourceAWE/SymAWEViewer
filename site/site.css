@@ -1,10 +1,11 @@
 :root {
-  --background: #07070b;
-  --text: #c8ccd4;
-  --muted: #9aa0ad;
-  --accent: #4fd1c5;
-  --code: #12141c;
-  color-scheme: dark;
+  --background: #ecdfc0;
+  --text: #353b5c;
+  --muted: #606a98;
+  --accent: #a3361b;
+  --code: #e2d3aa;
+  --border: #505880;
+  color-scheme: light;
   accent-color: var(--accent);
 }
 
@@ -35,16 +36,16 @@ button {
   font: inherit;
   color: var(--text);
   background: var(--code);
-  border: 1px solid #2b3348;
-  border-radius: 4px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
   padding: 0.2rem 0.5rem;
 }
 
 .viewer {
   height: min(85vh, 56rem);
   margin-top: 1rem;
-  border: 1px solid #1b2030;
-  border-radius: 6px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
   overflow: hidden;
 }
 
@@ -56,7 +57,7 @@ pre,
 code {
   background: var(--code);
   border-radius: 4px;
-  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 13px/1.5 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 pre {
