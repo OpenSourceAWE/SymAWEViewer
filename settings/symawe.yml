@@ -1,0 +1,79 @@
+# The viewer's default settings: the look of symawe.com, on paper under a pale sky.
+# Every field is described in schema/settings_schema.yml.
+
+theme:
+  font:
+    family: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace' # CSS font-family list; the page loads any web font named
+    size: 12 # [px] body text; small print scales with it
+  text:
+    ink: "#353b5c" # names, values and controls
+    muted: "#606a98" # labels, units, axes and hints
+    accent: "#e06d2a" # time cursor and scrubber
+    warning: "#a3361b" # a run that failed to load
+  surface:
+    fill: "#ecdfc0" # boxes and buttons over the scene
+    opacity: 0.92 # [0-1] of a box's fill; buttons are opaque
+    strip: "#ecdfc0" # the strip under the scene holding the scrubber and panels
+    border: "#505880" # outline of boxes, buttons and panel cards
+    border_width: 2 # [px] of that outline; 0 for none
+    radius: 8 # [px] corner radius of boxes, buttons and panel cards
+  scene:
+    sky: "#d6d6e4" # behind the scene, and the fog's colour
+    fog: # linear fog towards the sky, or null for none
+      near: 700 # [m] from the camera where it starts
+      far: 3200 # [m] from the camera where only sky is left
+    ground: "#ecdfc0" # flat ground at zero height, or null for none
+    grid:
+      cell_size: 25 # [m] spacing of the fine lines
+      cell_colour: "#e2d3aa" # fine lines
+      section_size: 100 # [m] spacing of the bold lines, a multiple of cell_size
+      section_colour: "#8f95b8" # bold lines
+      section_opacity: 0.45 # [0-1] of the bold lines
+    lighting: flat # flat: solids in their own colour; lit: shaded by a light from above
+    line_width: 5 # [px] of the structure's segments
+    point_size: 4 # [px] diameter of the structure's points; 0 hides them
+    trail:
+      colour: "#e06d2a" # the trail
+      width: 2.5 # [px]
+  structure:
+    power: "#a3361b" # segments of a tether a winch reels
+    tether: "#a3361b" # segments of a tether no winch reels
+    pulley: "#1f5e55" # segments a pulley trades length between
+    bridle: "#505880" # every other segment
+    tube: "#353b5c" # tubes between bodies
+    canopy: "#606a98" # canopy faces and wing origin markers
+    canopy_opacity: 0.35 # [0-1]
+    point: "#353b5c" # the structure's points
+    anchor: "#a3361b" # the cone on each fixed point
+    highlight: "#e06d2a" # the selected part and the picked group of points
+  forces:
+    unloaded: "#1f5e55" # a segment carrying no spring force
+    tension: ["#e8a628", "#a3361b"] # evenly spaced up to the most tensile force of the scale
+    compression: ["#8f95b8"] # evenly spaced down to the most compressive force of the scale
+    aero: "#1f5e55" # aerodynamic force arrows
+    drag: "#e06d2a" # drag force arrows
+  plots:
+    fill: "#e2d3aa" # card behind each 2D panel, outlined as a box; null for bare panels
+    series: ["#505880", "#a3361b", "#1f5e55", "#e8a628"] # lines sharing a panel, in order, repeating
+    line_width: 1.6 # [px]
+
+controls:
+  play: true # play/pause button, and Space toggling it; false: the run stands still
+  speed: true # list of playback speeds
+  follow: true # switch carrying the camera along with the kite
+  forces: true # toggles for spring force colours and force arrows
+  add_panel: true # list adding a quantity as a panel, and the × removing one
+  pin: true # the inspector's pin, adding a part's quantity as a panel
+  csv: true # button saving the panels' quantities as CSV
+  inspector: true # clicking a part opens the inspector on it
+  info: true # button showing how the run was made, where the run says
+  legend: true # run name, counts and colour legend over the scene
+  readout: true # kite speed, height, winch force and time over the scene
+  panels: open # open, collapsed or hidden
+  open_panels: # each a list of column names on one axis; a column the run lacks is skipped
+    - [winch_force]
+    - [v_app]
+    - [AoA]
+    - [heading, course]
+    - [l_tether]
+    - [depower, steering]

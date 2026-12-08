@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
-import type { Palette } from "./Structure";
-import { boxOverScene, CHROME, type BoxColours } from "./chrome";
+import { boxStyle, themeBorder } from "./chrome";
 import type { RunForces, SpringForces } from "./quantities";
+import { DEFAULT_THEME, type ForceColours, type Theme } from "./settings";
 
 /** Which of a run's forces are drawn. */
 export interface ForcesShown {
@@ -17,9 +17,8 @@ export const NO_FORCES_SHOWN: ForcesShown = { spring: false, aero: false, drag: 
 export interface ForceControlsProps {
   forces: RunForces;
   shown: ForcesShown;
-  palette: Palette;
-  /** The colours of the box and its text. */
-  colours?: BoxColours;
+  /** The default theme where not given. */
+  theme?: Theme;
   onChange: (shown: ForcesShown) => void;
 }
 
@@ -53,7 +52,7 @@ function Toggle({ label, checked, onChange, children }: ToggleProps) {
           type="checkbox"
           checked={checked}
           onChange={(event) => onChange(event.target.checked)}
-          style={{ margin: "0 0.4rem 0 0", verticalAlign: "middle" }}
+          style={{ margin: "0 0.4rem 0 0", verticalAlign: "middle", accentColor: "currentColor" }}
         />
         {label}
       </label>
@@ -62,24 +61,26 @@ function Toggle({ label, checked, onChange, children }: ToggleProps) {
   );
 }
 
-/** The diverging scale of the spring force, and the range the run really reaches. */
-function SpringLegend({ spring, palette, ink }: {
-  spring: SpringForces;
-  palette: Palette;
-  ink: string;
-}) {
+/** The CSS gradient of the spring force scale, from most compressive to most tensile. */
+export function springGradient({ compression, unloaded, tension }: ForceColours): string {
+  const stops = [...compression].reverse().concat(unloaded, tension);
+  return `linear-gradient(to right, ${stops.join(", ")})`;
+}
+
+/** The scale of the spring force, and the range the run really reaches. */
+function SpringLegend({ spring, theme }: { spring: SpringForces; theme: Theme }) {
   const { limit, min, max } = spring;
-  const { compression, unloaded, tension } = palette;
   return (
     <div style={{ margin: "0.2rem 0 0.3rem" }}>
       <div
         style={{
           height: 8,
-          borderRadius: 2,
-          background: `linear-gradient(to right, ${compression}, ${unloaded}, ${tension})`,
+          borderRadius: theme.surface.radius,
+          border: themeBorder(theme),
+          background: springGradient(theme.forces),
         }}
       />
-      <div style={{ ...scaleEndsStyle, color: ink }}>
+      <div style={{ ...scaleEndsStyle, color: theme.text.ink }}>
         <span>-{newtons(limit)}</span>
         <span>0</span>
         <span>+{newtons(limit)}</span>
@@ -99,21 +100,20 @@ function SpringLegend({ spring, palette, ink }: {
 export function ForceControls({
   forces,
   shown,
-  palette,
-  colours = CHROME,
+  theme = DEFAULT_THEME,
   onChange,
 }: ForceControlsProps) {
   const { spring, arrows } = forces;
   if (!spring && arrows.length === 0) return null;
   return (
-    <div style={{ ...placeStyle, ...boxOverScene(colours, 0.8) }}>
+    <div style={{ ...placeStyle, ...boxStyle(theme) }}>
       {spring && (
         <Toggle
           label="spring force"
           checked={shown.spring}
           onChange={(checked) => onChange({ ...shown, spring: checked })}
         >
-          <SpringLegend spring={spring} palette={palette} ink={colours.ink} />
+          <SpringLegend spring={spring} theme={theme} />
         </Toggle>
       )}
       {arrows.map(({ key, label, largest }) => (
@@ -124,7 +124,7 @@ export function ForceControls({
           onChange={(checked) => onChange({ ...shown, [key]: checked })}
         >
           <div>
-            <span style={{ color: palette[key] }}>━▶</span> longest {newtons(largest)}
+            <span style={{ color: theme.forces[key] }}>━▶</span> longest {newtons(largest)}
           </div>
         </Toggle>
       ))}

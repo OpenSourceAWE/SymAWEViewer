@@ -1,8 +1,9 @@
 import type { CSSProperties } from "react";
 import { partFacts, type Part } from "./parts";
 import type { Quantity } from "./quantities";
-import { boxOverScene, CHROME, type BoxColours } from "./chrome";
-import { buttonStyle, formatValue } from "./TimePanel";
+import { boxStyle, plainButton } from "./chrome";
+import { DEFAULT_THEME, type Theme } from "./settings";
+import { formatValue } from "./TimePanel";
 import type { Run } from "./topology";
 
 /** The part to show, its quantities, the frame they are read at, and what pinning reports. */
@@ -19,8 +20,8 @@ export interface InspectorProps {
   /** Called with a part the document names beside this one, when it is clicked. */
   onSelect: (part: Part) => void;
   onClose: () => void;
-  /** The colours of the box and its text. */
-  colours?: BoxColours;
+  /** The default theme where not given. */
+  theme?: Theme;
 }
 
 /** The width of the inspector, which chrome beside it leaves free. */
@@ -43,7 +44,7 @@ const tableStyle: CSSProperties = {
 };
 
 const linkStyle: CSSProperties = {
-  ...buttonStyle,
+  ...plainButton,
   marginRight: "0.5rem",
   textDecoration: "underline",
 };
@@ -58,19 +59,19 @@ export function Inspector({
   onPin,
   onSelect,
   onClose,
-  colours = CHROME,
+  theme = DEFAULT_THEME,
 }: InspectorProps) {
-  const { ink } = colours;
+  const { ink } = theme.text;
   return (
     <div
-      style={{ ...placeStyle, ...boxOverScene(colours, 0.85) }}
+      style={{ ...placeStyle, ...boxStyle(theme) }}
       data-inspector={`${part.kind} ${part.name}`}
     >
       <div style={{ display: "flex", justifyContent: "space-between", color: ink }}>
         <span>
           {part.kind} {part.name}
         </span>
-        <button type="button" aria-label="close" onClick={onClose} style={buttonStyle}>
+        <button type="button" aria-label="close" onClick={onClose} style={plainButton}>
           ×
         </button>
       </div>
@@ -106,7 +107,7 @@ export function Inspector({
                     aria-label={`pin ${part.kind} ${part.name} ${label}`}
                     disabled={pinned.has(id)}
                     onClick={() => onPin(id)}
-                    style={{ ...buttonStyle, opacity: pinned.has(id) ? 0.4 : 1 }}
+                    style={{ ...plainButton, opacity: pinned.has(id) ? 0.4 : 1 }}
                   >
                     pin
                   </button>

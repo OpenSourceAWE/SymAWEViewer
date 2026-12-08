@@ -1,15 +1,40 @@
-export { SymAWEViewer, type SymAWEViewerProps } from "./SymAWEViewer";
+export {
+  SymAWEViewer,
+  type SymAWEViewerProps,
+  type ViewerAction,
+  type ViewerState,
+} from "./SymAWEViewer";
 export { mount, type MountedViewer } from "./mount";
 export {
-  DEFAULT_PALETTE,
+  BUILT_IN_SETTINGS,
+  builtInSettings,
+  DEFAULT_SETTINGS,
+  DEFAULT_THEME,
+  loadSettings,
+  resolveSettings,
+  settingsProblems,
+  type Controls,
+  type FontTheme,
+  type ForceColours,
+  type GridTheme,
+  type PartialSettings,
+  type PlotTheme,
+  type SceneTheme,
+  type SettingsSource,
+  type StructureColours,
+  type SurfaceTheme,
+  type TextColours,
+  type Theme,
+  type TrailTheme,
+  type ViewerSettings,
+} from "./settings";
+export {
   ForceArrowsView,
   Structure,
   forceColors,
   framing,
   Z_UP_TO_Y_UP,
-  resolvePalette,
   type ForceArrowsViewProps,
-  type Palette,
   type StructureProps,
 } from "./Structure";
 export { Inspector, type InspectorProps } from "./Inspector";
@@ -35,6 +60,7 @@ export {
 export {
   ForceControls,
   NO_FORCES_SHOWN,
+  springGradient,
   type ForceControlsProps,
   type ForcesShown,
 } from "./ForceControls";
@@ -61,11 +87,9 @@ export {
   RunPanels,
   TimePanel,
   type PanelChoice,
-  type PanelsMode,
   type RunPanelsProps,
   type TimePanelProps,
 } from "./TimePanel";
-export { DEFAULT_SCENE, resolveScene, type SceneTheme } from "./Scene";
 export { advanceTime, SPEEDS, TRAIL_SECONDS, trailStart } from "./playback";
 export {
   axisCurves,
