@@ -1,6 +1,11 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-import { CompressionType, MessageReader, tableFromIPC } from "apache-arrow";
+import {
+  CompressionType,
+  MessageReader,
+  tableFromIPC,
+  type Table as ArrowTable,
+} from "apache-arrow";
 import {
   BLOCK_COLUMNS,
   REQUIRED_BLOCKS,
@@ -24,6 +29,8 @@ export interface Frame {
   x: Float32Array;
   y: Float32Array;
   z: Float32Array;
+  /** Flat `[x, y, z, ...]` origin of each wing of the `wings` block, in its row order. */
+  wings: Float32Array;
 }
 
 export interface Run {
@@ -31,6 +38,20 @@ export interface Run {
   frames: Frame[];
   /** Point name to its index into every frame's coordinate arrays. */
   pointIndex: Map<string, number>;
+  /** The whole log, one row per frame, for its columns beyond the positions. */
+  table: ArrowTable;
+  /** Where the run came from, when its file says. */
+  provenance?: RunProvenance;
+}
+
+/**
+ * The `run` key of a run's Arrow schema metadata: what kind of job produced it, and
+ * whatever else its producer records, such as its parameters and the commits it ran from.
+ */
+export interface RunProvenance {
+  /** The kind of job, such as a steady state, a simulation or a sweep point. */
+  kind?: string;
+  [entry: string]: unknown;
 }
 
 /** The `awesIO_version` of the vendored `structure_schema.yml`. */
@@ -156,8 +177,10 @@ export function connectivitySha(topology: Topology, source = "topology"): string
  * Arrow schema metadata, and the world-frame coordinate columns.
  *
  * Refuses a compressed file, an unknown major `awesIO_version`, a document missing
- * a required block, a `connectivity_sha` that disagrees with the blocks, and frames
- * that do not carry one position per point. `source` only labels error messages.
+ * a required block, a `connectivity_sha` that disagrees with the blocks, frames with
+ * fewer positions than points, and `run` metadata that is not a JSON object. A frame
+ * holds its points in its first slots, then panel corners, then wing and body origins;
+ * the corners are not read. `source` only labels error messages.
  */
 export function decodeRun(
   bytes: ArrayBuffer | Uint8Array,
@@ -179,6 +202,7 @@ export function decodeRun(
   }
 
   const document = JSON.parse(raw) as StructureDocument;
+  const provenance = runProvenance(table, source);
   const topology = readBlocks(document, source);
   checkVersion(topology.metadata.awesIO_version, source);
   const sha = connectivitySha(topology, source);
@@ -196,28 +220,64 @@ export function decodeRun(
     throw new Error(`${source} is missing X/Y/Z coordinate columns`);
   }
 
-  const frames: Frame[] = [];
-  for (let i = 0; i < table.numRows; i++) {
-    frames.push({
-      x: Float32Array.from(xs.get(i) as ArrayLike<number>),
-      y: Float32Array.from(ys.get(i) as ArrayLike<number>),
-      z: Float32Array.from(zs.get(i) as ArrayLike<number>),
-    });
-  }
-  if (frames.length === 0) {
+  if (table.numRows === 0) {
     throw new Error(`${source} contains no frames`);
   }
-  if (frames[0].x.length !== topology.points.data.length) {
+  const pointCount = topology.points.data.length;
+  if (xs.get(0).length < pointCount) {
     throw new Error(
-      `${source} frames carry ${frames[0].x.length} positions but its topology ` +
-        `has ${topology.points.data.length} points`,
+      `${source} frames carry ${xs.get(0).length} positions but its topology ` +
+        `has ${pointCount} points`,
     );
+  }
+  const pointsOf = (row: ArrayLike<number>) => Float32Array.from(row).slice(0, pointCount);
+  const wingSlots = wingOriginSlots(table, topology.wings.data.length);
+  const frames: Frame[] = [];
+  for (let i = 0; i < table.numRows; i++) {
+    const [x, y, z] = [xs, ys, zs].map((axis) => axis.get(i).toArray() as ArrayLike<number>);
+    const wings = new Float32Array(wingSlots.length * 3);
+    wingSlots.forEach((slot, wing) => wings.set([x[slot], y[slot], z[slot]], wing * 3));
+    frames.push({ x: pointsOf(x), y: pointsOf(y), z: pointsOf(z), wings });
   }
 
   const names = columnValues<string>(topology.points, "name");
   const pointIndex = new Map(names.map((name, i) => [name, i]));
 
-  return { topology, frames, pointIndex };
+  return { topology, frames, pointIndex, table, provenance };
+}
+
+function runProvenance(table: ArrowTable, source: string): RunProvenance | undefined {
+  const raw = table.schema.metadata.get("run");
+  if (raw === undefined) return undefined;
+  let provenance: unknown;
+  try {
+    provenance = JSON.parse(raw);
+  } catch {
+    provenance = undefined;
+  }
+  if (!isRecord(provenance)) {
+    throw new Error(
+      `${source} carries "run" metadata that is not a JSON object: ${raw.slice(0, 80)}`,
+    );
+  }
+  return provenance;
+}
+
+/** Whether `value` is a JSON object rather than an array, a scalar or null. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The slot of each of `wings` wing origins in a frame of `table`: the origins of the
+ * wings, then of the bodies, close each frame, one per orientation `Qw` holds. None
+ * where the log holds no orientation for every wing.
+ */
+export function wingOriginSlots(table: ArrowTable, wings: number): number[] {
+  const orientations = table.getChild("Qw")?.get(0)?.length ?? 0;
+  const slots = table.getChild("X")?.get(0)?.length ?? 0;
+  if (orientations < wings) return [];
+  return Array.from({ length: wings }, (_, wing) => slots - orientations + wing);
 }
 
 /**
