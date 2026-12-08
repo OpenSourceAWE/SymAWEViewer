@@ -89,6 +89,15 @@ describe("settings a host gives", () => {
     ]);
   });
 
+  it("refuse a field that contradicts another, counting the default for one left out", () => {
+    expect(settingsProblems({ theme: { scene: { fog: { far: 500 } } } })).toEqual([
+      "theme.scene.fog.near is 700, but must be below far, 500",
+    ]);
+    expect(settingsProblems({ theme: { scene: { grid: { section_size: 110 } } } })).toEqual([
+      "theme.scene.grid.section_size is 110, but must be a multiple of cell_size, 25",
+    ]);
+  });
+
   it("refuse every field that is wrong at once", () => {
     expect(settingsProblems({ theme: { text: { ink: 1, muted: "x" } } })).toHaveLength(2);
   });

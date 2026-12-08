@@ -36,6 +36,7 @@ import {
 import {
   builtInSettings,
   DEFAULT_SETTINGS,
+  DEFAULT_THEME,
   isSettingsUrl,
   loadSettings,
   resolveSettings,
@@ -216,7 +217,6 @@ export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, n
       style={{
         ...overlayStyle,
         color: muted,
-        font: themeFont(theme, 1, 1.6),
         maxWidth: inspecting ? `max(50%, calc(100% - ${INSPECTOR_WIDTH} - 3.5rem))` : undefined,
       }}
     >
@@ -373,7 +373,7 @@ function SettingsRows({ title, settings, ink }: {
  * An info button opening what produced the run, in a box under it: its kind, its other
  * plain entries, and a titled group for each object, such as its parameters.
  */
-export function RunInfo({ provenance, theme = DEFAULT_SETTINGS.theme }: {
+export function RunInfo({ provenance, theme = DEFAULT_THEME }: {
   provenance: RunProvenance;
   /** The default theme where not given. */
   theme?: Theme;
@@ -458,6 +458,101 @@ function fixedOf(run: Run, openPanels: string[][]) {
   };
 }
 
+/** What a run's scene draws at `frame` beside the structure, and how. */
+interface RunSceneProps {
+  run: Run;
+  fixed: ReturnType<typeof fixedOf>;
+  theme: Theme;
+  frame: number;
+  /** The frame the trail was last cleared at, by a seek. */
+  cleared: number;
+  /** Whether the camera follows the kite. */
+  follow: boolean;
+  highlight: PointGroup | null;
+  onHighlight: (group: PointGroup | null) => void;
+  selected: Part | null;
+  /** Called with the part clicked, or null on a click beside the structure; none to ignore clicks. */
+  onSelect?: (part: Part | null) => void;
+  segmentColors?: Float32Array;
+  shownForces: ForcesShown;
+}
+
+/** The 3D scene of `run` at `frame`: sky, ground, structure, force arrows, trail and camera. */
+function RunScene({
+  run,
+  fixed,
+  theme,
+  frame,
+  cleared,
+  follow,
+  highlight,
+  onHighlight,
+  selected,
+  onSelect,
+  segmentColors,
+  shownForces,
+}: RunSceneProps) {
+  const { scene } = theme;
+  const { forces, centre, span, metresPerNewton, times, path } = fixed;
+  const [orbit] = useState(finePointer);
+  const kite = path.length > 0;
+  const arrows = useMemo(
+    () =>
+      forces.arrows
+        .filter(({ key }) => shownForces[key])
+        .map((force) => ({ key: force.key, ends: arrowEnds(force, frame, metresPerNewton) })),
+    [forces, shownForces, frame, metresPerNewton],
+  );
+  const followed = useMemo(
+    () => (follow && kite ? pathPoint(path, frame) : null),
+    [follow, kite, path, frame],
+  );
+  return (
+    <Canvas
+      flat
+      camera={{
+        position: [centre.x + span, centre.y + span * 0.4, centre.z + span],
+        fov: 45,
+        near: 0.1,
+        far: sceneDepth(scene, span),
+      }}
+      style={orbit ? undefined : { touchAction: "pan-y" }}
+      onPointerMissed={() => {
+        onHighlight(null);
+        onSelect?.(null);
+      }}
+    >
+      <color attach="background" args={[scene.sky]} />
+      {scene.fog && <fog attach="fog" args={[scene.sky, scene.fog.near, scene.fog.far]} />}
+      <Lights scene={scene} />
+      <Structure
+        run={run}
+        frame={run.frames[frame]}
+        theme={theme}
+        highlight={highlight}
+        onPick={(pick: PointPick) => onHighlight(nextGroup(pick, highlight))}
+        segmentColors={segmentColors}
+        selected={selected}
+        onSelect={onSelect}
+      />
+      {arrows.map(({ key, ends }) => (
+        <ForceArrowsView key={key} ends={ends} color={theme.forces[key]} span={span} />
+      ))}
+      {kite && (
+        <Trail
+          path={path}
+          from={trailStart(times, cleared, frame)}
+          to={frame}
+          color={scene.trail.colour}
+          width={scene.trail.width}
+        />
+      )}
+      <Ground scene={scene} span={span} />
+      <CameraRig centre={centre} follow={followed} orbit={orbit} />
+    </Canvas>
+  );
+}
+
 type LoadedRunProps = Pick<SymAWEViewerProps, "frame" | "onFrameChange" | "actions"> & {
   run: Run;
   settings: ViewerSettings;
@@ -466,11 +561,8 @@ type LoadedRunProps = Pick<SymAWEViewerProps, "frame" | "onFrameChange" | "actio
 /** The scene, overlays and panels of a loaded `run`, playing from `frame` on load. */
 function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: LoadedRunProps) {
   const { theme, controls } = settings;
-  const { scene } = theme;
-  const { forces, centre, span, metresPerNewton, quantities, times, path } = useMemo(
-    () => fixedOf(run, controls.open_panels),
-    [run, controls.open_panels],
-  );
+  const fixed = useMemo(() => fixedOf(run, controls.open_panels), [run, controls.open_panels]);
+  const { forces, quantities, times } = fixed;
   const lastFrame = run.frames.length - 1;
 
   const [highlight, setHighlight] = useState<PointGroup | null>(null);
@@ -479,10 +571,11 @@ function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: Lo
   const [panelChoice, setPanelChoice] = useState<PanelChoice | null>(null);
   const [cursor, setCursor] = useState(frame);
   const [cleared, setCleared] = useState(frame);
-  const [playing, setPlaying] = useState(() => lastFrame > 0 && !prefersReducedMotion());
+  const [playing, setPlaying] = useState(
+    () => controls.play && lastFrame > 0 && !prefersReducedMotion(),
+  );
   const [speed, setSpeed] = useState(1);
   const [follow, setFollow] = useState(false);
-  const [orbit] = useState(finePointer);
   useEffect(() => setCursor(frame), [frame]);
 
   const current = Math.min(cursor, lastFrame);
@@ -506,72 +599,32 @@ function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: Lo
     () => spring && forceColors(spring.rows[current], spring.limit, theme.forces),
     [spring, current, theme.forces],
   );
-  const arrows = useMemo(
-    () =>
-      forces.arrows
-        .filter(({ key }) => shownForces[key])
-        .map((force) => ({ key: force.key, ends: arrowEnds(force, current, metresPerNewton) })),
-    [forces, shownForces, current, metresPerNewton],
-  );
-
-  const kite = path.length > 0;
-  const followed = useMemo(
-    () => (follow && kite ? pathPoint(path, current) : null),
-    [follow, kite, path, current],
-  );
-  const select = controls.inspector ? setSelected : undefined;
+  const kite = fixed.path.length > 0;
+  const timed = Boolean(run.table.getChild("time"));
   const state = (): ViewerState => ({
     run,
     frame: current,
-    time: run.table.getChild("time") ? times[current] : null,
+    time: timed ? fixed.times[current] : null,
     selection: selected,
   });
 
   return (
     <>
       <div ref={sceneBox} style={sceneStyle}>
-        <Canvas
-          flat
-          camera={{
-            position: [centre.x + span, centre.y + span * 0.4, centre.z + span],
-            fov: 45,
-            near: 0.1,
-            far: sceneDepth(scene, span),
-          }}
-          style={orbit ? undefined : { touchAction: "pan-y" }}
-          onPointerMissed={() => {
-            setHighlight(null);
-            setSelected(null);
-          }}
-        >
-          <color attach="background" args={[scene.sky]} />
-          {scene.fog && <fog attach="fog" args={[scene.sky, scene.fog.near, scene.fog.far]} />}
-          <Lights scene={scene} />
-          <Structure
-            run={run}
-            frame={run.frames[current]}
-            theme={theme}
-            highlight={highlight}
-            onPick={(pick: PointPick) => setHighlight((group) => nextGroup(pick, group))}
-            segmentColors={segmentColors}
-            selected={selected}
-            onSelect={select}
-          />
-          {arrows.map(({ key, ends }) => (
-            <ForceArrowsView key={key} ends={ends} color={theme.forces[key]} span={span} />
-          ))}
-          {kite && (
-            <Trail
-              path={path}
-              from={trailStart(times, cleared, current)}
-              to={current}
-              color={scene.trail.colour}
-              width={scene.trail.width}
-            />
-          )}
-          <Ground scene={scene} span={span} />
-          <CameraRig centre={centre} follow={followed} orbit={orbit} />
-        </Canvas>
+        <RunScene
+          run={run}
+          fixed={fixed}
+          theme={theme}
+          frame={current}
+          cleared={cleared}
+          follow={follow}
+          highlight={highlight}
+          onHighlight={setHighlight}
+          selected={selected}
+          onSelect={controls.inspector ? setSelected : undefined}
+          segmentColors={segmentColors}
+          shownForces={shownForces}
+        />
         {controls.legend && (
           <RunOverlay
             run={run}
@@ -617,7 +670,7 @@ function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: Lo
           <FlightReadout
             quantities={quantities}
             times={times}
-            timed={Boolean(run.table.getChild("time"))}
+            timed={timed}
             frame={current}
             theme={theme}
           />

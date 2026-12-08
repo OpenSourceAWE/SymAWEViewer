@@ -141,12 +141,12 @@ export function forceColors(
 /** Flat `[r, g, b, ...]` for each segment's two ends, in its role's color. */
 function roleColors(
   roles: SegmentRole[],
-  palette: Record<SegmentRole, string>,
+  colours: Record<SegmentRole, string>,
 ): Float32Array {
   const out = new Float32Array(roles.length * 6);
   const color = new THREE.Color();
   roles.forEach((role, i) => {
-    color.set(palette[role]).toArray(out, i * 6);
+    color.set(colours[role]).toArray(out, i * 6);
     color.toArray(out, i * 6 + 3);
   });
   return out;

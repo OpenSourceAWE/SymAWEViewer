@@ -79,7 +79,7 @@ definitions:
             description: Labels, units, axes and hints.
             $ref: "#/definitions/colour"
           accent:
-            description: The time cursor, the scrubber and a control that is switched on.
+            description: The time cursor and the scrubber.
             $ref: "#/definitions/colour"
           warning:
             description: A run that failed to load.
@@ -95,19 +95,19 @@ definitions:
             description: Fill of a box or button over the scene.
             $ref: "#/definitions/colour"
           opacity:
-            description: Opacity of that fill.
+            description: Opacity of a box's fill; buttons are opaque.
             $ref: "#/definitions/opacity"
           strip:
             description: Fill of the strip under the scene that holds the scrubber and the 2D panels.
             $ref: "#/definitions/colour"
           border:
-            description: Outline of boxes, buttons and 2D panels.
+            description: Outline of boxes, buttons and the cards of 2D panels.
             $ref: "#/definitions/colour"
           border_width:
             description: Width of that outline [px]; 0 for none.
             $ref: "#/definitions/pixels"
           radius:
-            description: Corner radius of boxes, buttons and 2D panels [px].
+            description: Corner radius of boxes, buttons and the cards of 2D panels [px].
             $ref: "#/definitions/pixels"
 
       scene:
@@ -146,14 +146,17 @@ definitions:
                 type: number
                 exclusiveMinimum: 0
               cell_colour:
+                description: Colour of the fine lines.
                 $ref: "#/definitions/colour"
               section_size:
                 description: Spacing of the bold lines [m], a multiple of cell_size.
                 type: number
                 exclusiveMinimum: 0
               section_colour:
+                description: Colour of the bold lines.
                 $ref: "#/definitions/colour"
               section_opacity:
+                description: Opacity of the bold lines.
                 $ref: "#/definitions/opacity"
           lighting:
             description: "flat: every solid in its own colour; lit: shaded by a light from above."
@@ -171,6 +174,7 @@ definitions:
             additionalProperties: false
             properties:
               colour:
+                description: Colour of the trail.
                 $ref: "#/definitions/colour"
               width:
                 description: Width of the trail [px].
@@ -204,6 +208,7 @@ definitions:
             description: Opacity of the canopy faces.
             $ref: "#/definitions/opacity"
           point:
+            description: The structure's points.
             $ref: "#/definitions/colour"
           anchor:
             description: The cone on each fixed point.
@@ -241,7 +246,7 @@ definitions:
         additionalProperties: false
         properties:
           fill:
-            description: Behind each panel, or null for none.
+            description: The card behind each panel, outlined as a box; null for bare panels with no card.
             $ref: "#/definitions/optionalColour"
           series:
             description: The lines sharing one panel, in the order they are drawn, repeating.
@@ -257,7 +262,7 @@ definitions:
     additionalProperties: false
     properties:
       play:
-        description: The play/pause button, and Space toggling it.
+        description: The play/pause button, and Space toggling it; without it a run stands still.
         type: boolean
       speed:
         description: The list of playback speeds.

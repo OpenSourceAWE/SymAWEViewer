@@ -77,10 +77,26 @@ function describe(settings: unknown, { instancePath, keyword, message, params }:
   return field ? `${field} is ${value}, but ${must}` : `settings ${must}`;
 }
 
-/** What is wrong with `settings`, a line per field the schema refuses; empty where valid. */
+/** What is wrong with `settings`, a line per field refused; empty where valid. */
 export function settingsProblems(settings: unknown): string[] {
-  if (validate(settings)) return [];
-  return (validate.errors ?? []).map((error) => describe(settings, error));
+  if (!validate(settings)) return (validate.errors ?? []).map((error) => describe(settings, error));
+  return relationProblems(merged(DEFAULT_SETTINGS, settings));
+}
+
+/** A line per field that the schema allows alone but that contradicts another field. */
+function relationProblems({ theme: { scene } }: ViewerSettings): string[] {
+  const problems: string[] = [];
+  if (scene.fog && scene.fog.near >= scene.fog.far) {
+    problems.push(`theme.scene.fog.near is ${scene.fog.near}, but must be below far, ${scene.fog.far}`);
+  }
+  const { cell_size, section_size } = scene.grid;
+  const cells = section_size / cell_size;
+  if (Math.abs(cells - Math.round(cells)) > 1e-6) {
+    problems.push(
+      `theme.scene.grid.section_size is ${section_size}, but must be a multiple of cell_size, ${cell_size}`,
+    );
+  }
+  return problems;
 }
 
 /** `override` over `base`, object by object; anything else `override` gives replaces. */
