@@ -1,13 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { ForceControls, NO_FORCES_SHOWN } from "../src/ForceControls";
-import {
-  arrowMatrices,
-  DEFAULT_PALETTE,
-  forceColors,
-  resolvePalette,
-} from "../src/Structure";
+import { ForceControls, NO_FORCES_SHOWN, springGradient } from "../src/ForceControls";
+import { arrowMatrices, forceColors } from "../src/Structure";
+import { DEFAULT_THEME, resolveSettings, type ForceColours } from "../src/settings";
 import { arrowEnds, arrowScale, runForces, type RunForces } from "../src/quantities";
 import { columnValues, decodeRun, type Run } from "../src/topology";
 import type { Vec3 } from "../src/generated/structure";
@@ -15,7 +11,9 @@ import { example, fixture, runOf, V3_RUN } from "./fixtures";
 
 const run = decodeRun(fixture(V3_RUN));
 const forces = runForces(run);
-const palette = resolvePalette();
+const colours = DEFAULT_THEME.forces;
+const mostTensile = colours.tension[colours.tension.length - 1];
+const mostCompressive = colours.compression[colours.compression.length - 1];
 
 /** Each row of list column `name`, as the log holds it. */
 function rows(name: string): Float32Array[] {
@@ -69,39 +67,64 @@ describe("spring force of the V3 run", () => {
 
 describe("forceColors", () => {
   it("runs from compression through zero to tension, and saturates beyond the limit", () => {
-    const colors = forceColors([-650, 0, 650, -5593, 5593], 650, palette);
+    const colors = forceColors([-650, 0, 650, -5593, 5593], 650, colours);
     const segment = (i: number) => colors.subarray(i * 6, i * 6 + 3);
-    expectRgb(segment(0), palette.compression);
-    expectRgb(segment(1), palette.unloaded);
-    expectRgb(segment(2), palette.tension);
-    expectRgb(segment(3), palette.compression);
-    expectRgb(segment(4), palette.tension);
+    expectRgb(segment(0), mostCompressive);
+    expectRgb(segment(1), colours.unloaded);
+    expectRgb(segment(2), mostTensile);
+    expectRgb(segment(3), mostCompressive);
+    expectRgb(segment(4), mostTensile);
+  });
+
+  it("passes each colour of the scale at its even share of the limit", () => {
+    const scale: ForceColours = {
+      ...colours,
+      unloaded: "#000000",
+      tension: ["#ff0000", "#00ff00"],
+      compression: ["#0000ff"],
+    };
+    const colors = forceColors([100, 200], 200, scale);
+    expectRgb(colors.subarray(0, 3), "#ff0000");
+    expectRgb(colors.subarray(6, 9), "#00ff00");
   });
 
   it("gives equal forces of either sign the same share of the scale", () => {
-    const poles = resolvePalette({
-      compression: "#ff0000",
+    const poles: ForceColours = {
+      ...colours,
+      compression: ["#ff0000"],
       unloaded: "#000000",
-      tension: "#00ff00",
-    });
+      tension: ["#00ff00"],
+    };
     const colors = forceColors([-100, 100], 200, poles);
     expect(colors[0]).toBeGreaterThan(0);
     expect(colors[0]).toBeCloseTo(colors[7], 6);
   });
 
   it("colours both ends of a segment alike", () => {
-    const colors = forceColors([123], 650, palette);
+    const colors = forceColors([123], 650, colours);
     expect(Array.from(colors.subarray(0, 3))).toEqual(Array.from(colors.subarray(3, 6)));
   });
 
   it("draws a force the log does not know as unloaded rather than black", () => {
-    expectRgb(forceColors([Number.NaN], 650, palette).subarray(0, 3), palette.unloaded);
+    expectRgb(forceColors([Number.NaN], 650, colours).subarray(0, 3), colours.unloaded);
   });
 
-  it("honours a palette that overrides the scale's colors", () => {
-    const custom = resolvePalette({ tension: "#00ff00" });
+  it("honours settings that override the scale's colours", () => {
+    const custom = resolveSettings({ theme: { forces: { tension: ["#00ff00"] } } }).theme.forces;
     expectRgb(forceColors([650], 650, custom).subarray(0, 3), "#00ff00");
-    expect(DEFAULT_PALETTE.tension).not.toBe("#00ff00");
+    expect(mostTensile).not.toBe("#00ff00");
+  });
+
+  it("draws its legend from most compressive through unloaded to most tensile", () => {
+    const scale: ForceColours = {
+      ...colours,
+      unloaded: "#000000",
+      tension: ["#111111", "#222222"],
+      compression: ["#333333", "#444444"],
+    };
+    expect(springGradient(scale)).toBe(
+      "linear-gradient(to right, #444444, #333333, #000000, #111111, #222222)",
+    );
   });
 });
 
@@ -190,7 +213,6 @@ describe("what a run offers", () => {
         <ForceControls
           forces={none}
           shown={NO_FORCES_SHOWN}
-          palette={palette}
           onChange={() => {}}
         />,
       ),
@@ -236,7 +258,6 @@ describe("ForceControls", () => {
       <ForceControls
         forces={offered}
         shown={{ ...NO_FORCES_SHOWN, ...shown }}
-        palette={palette}
         onChange={() => {}}
       />,
     );

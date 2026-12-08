@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import {
   anchorPoints,
   partPoints,
@@ -14,6 +17,7 @@ import {
   type PointPick,
   type SegmentRole,
 } from "./parts";
+import { DEFAULT_THEME, type ForceColours, type Theme } from "./settings";
 import {
   canopyPositions,
   columnValues,
@@ -27,54 +31,13 @@ import {
 /** The simulation frame is z-up; three.js is y-up. */
 export const Z_UP_TO_Y_UP: [number, number, number] = [-Math.PI / 2, 0, 0];
 
-/** Colors of each part the structure is drawn in. */
-export interface Palette extends Record<SegmentRole, string> {
-  tube: string;
-  canopy: string;
-  point: string;
-  anchor: string;
-  highlight: string;
-  /** The spring force scale at its most compressive, at zero and at its most tensile. */
-  compression: string;
-  unloaded: string;
-  tension: string;
-  /** The arrows of the aero and of the drag force. */
-  aero: string;
-  drag: string;
-}
-
-/** The colors `Structure` draws in where its `palette` names none. */
-export const DEFAULT_PALETTE: Palette = {
-  power: "#ff7a45",
-  tether: "#e8c547",
-  pulley: "#4fd1c5",
-  bridle: "#6f7f9e",
-  tube: "#c9d3e6",
-  canopy: "#7f9cd9",
-  point: "#9aa6bf",
-  anchor: "#ff7a45",
-  highlight: "#ff4fa3",
-  compression: "#3987e5",
-  unloaded: "#6b7080",
-  tension: "#d9483b",
-  aero: "#17a98c",
-  drag: "#9a6ff0",
-};
-
-/** `palette` over `DEFAULT_PALETTE`. */
-export function resolvePalette(palette?: Partial<Palette>): Palette {
-  return { ...DEFAULT_PALETTE, ...palette };
-}
-
 export interface StructureProps {
   run: Run;
   frame: Frame;
-  palette?: Partial<Palette>;
-  pointSize?: number;
+  /** Colours, line width, point size and lighting; the default theme where not given. */
+  theme?: Theme;
   /** The group whose points are drawn in the highlight color. */
   highlight?: PointGroup | null;
-  /** Draw tubes and anchors flat in their color, without lights. */
-  unlit?: boolean;
   onPick?: (pick: PointPick) => void;
   /** Flat `[r, g, b, ...]` for each segment's two ends, in place of its role's color. */
   segmentColors?: Float32Array;
@@ -88,6 +51,12 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /** The width of an arrow's head as a share of its length. */
 const HEAD_WIDTH = 0.6;
+
+/** How far from a point a click still picks it, as a share of the run's span. */
+const PICK_REACH = 1 / 250;
+
+/** How far beside a segment a click still picks it [px]. */
+const PICK_PIXELS = 4;
 
 /** The matrix placing a unit shape along +y between `start` and `end`, `diameter` wide. */
 function spanMatrix(start: THREE.Vector3, end: THREE.Vector3, diameter: number): THREE.Matrix4 {
@@ -107,20 +76,11 @@ function spanMatrix(start: THREE.Vector3, end: THREE.Vector3, diameter: number):
 export function tubeMatrices(run: Run, ends: Float32Array): THREE.Matrix4[] {
   const diameters = optionalColumnValues<number>(run.topology.tubes, "diameter");
   if (!diameters) return [];
-  return pairMatrices(ends, diameters.map((_, i) => i), (i) => diameters[i]);
-}
-
-/** A matrix per pair `rows` of flat `ends` placing a unit cylinder `diameter` wide between them. */
-function pairMatrices(
-  ends: Float32Array,
-  rows: number[],
-  diameter: (row: number) => number,
-): THREE.Matrix4[] {
-  return rows.map((row) =>
+  return diameters.map((diameter, row) =>
     spanMatrix(
       new THREE.Vector3().fromArray(ends, row * 6),
       new THREE.Vector3().fromArray(ends, row * 6 + 3),
-      diameter(row),
+      diameter,
     ),
   );
 }
@@ -148,31 +108,30 @@ export function arrowMatrices(
   return { shafts, heads };
 }
 
+/** The colour `share` (0 to 1) of the way along evenly spaced `stops`, as linear RGB. */
+function along(stops: THREE.Color[], share: number): THREE.Color {
+  const at = share * (stops.length - 1);
+  const below = Math.min(Math.floor(at), stops.length - 2);
+  return stops[below].clone().lerp(stops[below + 1], at - below);
+}
+
 /**
- * Flat `[r, g, b, ...]` for each segment's two ends, on the diverging scale of `palette`
- * from `-limit` through zero to `+limit` [N]: saturated beyond it, unloaded where unknown.
+ * Flat `[r, g, b, ...]` for each segment's two ends, on the scale of `colours` from
+ * `-limit` through zero to `+limit` [N]: saturated beyond it, unloaded where unknown.
  */
 export function forceColors(
   forces: ArrayLike<number>,
   limit: number,
-  palette: Pick<Palette, "compression" | "unloaded" | "tension">,
+  colours: Pick<ForceColours, "compression" | "unloaded" | "tension">,
 ): Float32Array {
-  const [compression, unloaded, tension] = [
-    palette.compression,
-    palette.unloaded,
-    palette.tension,
-  ].map((hex) => new THREE.Color(hex).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace));
+  const stops = (poles: string[]) =>
+    [colours.unloaded, ...poles].map((hex) => new THREE.Color(hex));
+  const tension = stops(colours.tension);
+  const compression = stops(colours.compression);
   const out = new Float32Array(forces.length * 6);
-  const color = new THREE.Color();
   for (let i = 0; i < forces.length; i++) {
     const share = Number.isFinite(forces[i]) ? Math.min(Math.abs(forces[i]) / limit, 1) : 0;
-    const pole = forces[i] < 0 ? compression : tension;
-    color.setRGB(
-      unloaded.r + (pole.r - unloaded.r) * share,
-      unloaded.g + (pole.g - unloaded.g) * share,
-      unloaded.b + (pole.b - unloaded.b) * share,
-      THREE.SRGBColorSpace,
-    );
+    const color = along(forces[i] < 0 ? compression : tension, share);
     color.toArray(out, i * 6);
     color.toArray(out, i * 6 + 3);
   }
@@ -182,14 +141,26 @@ export function forceColors(
 /** Flat `[r, g, b, ...]` for each segment's two ends, in its role's color. */
 function roleColors(
   roles: SegmentRole[],
-  palette: Record<SegmentRole, string>,
+  colours: Record<SegmentRole, string>,
 ): Float32Array {
   const out = new Float32Array(roles.length * 6);
   const color = new THREE.Color();
   roles.forEach((role, i) => {
-    color.set(palette[role]).toArray(out, i * 6);
+    color.set(colours[role]).toArray(out, i * 6);
     color.toArray(out, i * 6 + 3);
   });
+  return out;
+}
+
+/** Flat segment `colors` with the two ends of each segment in `rows` in `color` instead. */
+function withColor(colors: Float32Array, rows: number[], color: string): Float32Array {
+  if (rows.length === 0) return colors;
+  const out = colors.slice();
+  const linear = new THREE.Color(color);
+  for (const row of rows) {
+    linear.toArray(out, row * 6);
+    linear.toArray(out, row * 6 + 3);
+  }
   return out;
 }
 
@@ -207,10 +178,39 @@ function useBufferAttribute(values: Float32Array) {
   return useMemo(() => new THREE.BufferAttribute(values, 3), [values]);
 }
 
-/** A solid's material in `color`, flat or lit. */
-function SolidMaterial({ color, unlit }: { color: string; unlit: boolean }) {
-  if (unlit) return <meshBasicMaterial color={color} />;
+/** A solid's material in `color`, flat or lit as `theme` says. */
+function SolidMaterial({ color, theme }: { color: string; theme: Theme }) {
+  if (theme.scene.lighting === "flat") return <meshBasicMaterial color={color} />;
   return <meshStandardMaterial color={color} roughness={0.6} />;
+}
+
+/** Segments `width` [px] wide between flat `ends`, each end in its colour of flat `colors`. */
+function WideSegments({ ends, colors, width, onClick }: {
+  ends: Float32Array;
+  colors: Float32Array;
+  width: number;
+  onClick?: (event: ThreeEvent<MouseEvent>) => void;
+}) {
+  const lines = useMemo(
+    () =>
+      new LineSegments2(new LineSegmentsGeometry(), new LineMaterial({ vertexColors: true })),
+    [],
+  );
+  useLayoutEffect(() => {
+    lines.geometry.setPositions(ends);
+    lines.geometry.setColors(colors);
+  }, [lines, ends, colors]);
+  useLayoutEffect(() => {
+    lines.material.linewidth = width;
+  }, [lines, width]);
+  useEffect(
+    () => () => {
+      lines.geometry.dispose();
+      lines.material.dispose();
+    },
+    [lines],
+  );
+  return <primitive object={lines} onClick={onClick} />;
 }
 
 /** One instance of the geometry and material in `children` per matrix. */
@@ -234,12 +234,8 @@ function Instances({ matrices, children }: { matrices: THREE.Matrix4[]; children
 }
 
 /** Tubes as cylinders at their diameter, or as lines where they carry none. */
-function Tubes({ run, frame, color, unlit }: {
-  run: Run;
-  frame: Frame;
-  color: string;
-  unlit: boolean;
-}) {
+function Tubes({ run, frame, theme }: { run: Run; frame: Frame; theme: Theme }) {
+  const color = theme.structure.tube;
   const ends = useMemo(() => tubeEnds(run, frame), [run, frame]);
   const matrices = useMemo(() => tubeMatrices(run, ends), [run, ends]);
   const axes = useBufferAttribute(ends);
@@ -257,7 +253,7 @@ function Tubes({ run, frame, color, unlit }: {
   return (
     <Instances matrices={matrices}>
       <cylinderGeometry args={[0.5, 0.5, 1, 16]} />
-      <SolidMaterial color={color} unlit={unlit} />
+      <SolidMaterial color={color} theme={theme} />
     </Instances>
   );
 }
@@ -300,28 +296,25 @@ export function ForceArrowsView({ ends, color, span }: ForceArrowsViewProps) {
 export function Structure({
   run,
   frame,
-  palette,
-  pointSize = 1.2,
+  theme = DEFAULT_THEME,
   highlight,
-  unlit = false,
   onPick,
   segmentColors,
   selected,
   onSelect,
 }: StructureProps) {
-  const anchorHeight = framing(frame).span / 40;
+  const { span } = framing(frame);
+  const anchorHeight = span / 40;
   const raycaster = useThree((state) => state.raycaster);
   useEffect(() => {
-    raycaster.params.Points.threshold = pointSize / 2;
-    raycaster.params.Line.threshold = anchorHeight / 2;
-  }, [raycaster, pointSize, anchorHeight]);
+    raycaster.params.Points.threshold = span * PICK_REACH;
+    raycaster.params.Line2 = { threshold: PICK_PIXELS };
+  }, [raycaster, span]);
 
-  const colors = resolvePalette(palette);
-  const { power, tether, pulley, bridle } = colors;
+  const colors = theme.structure;
+  const { power, tether, pulley, bridle, highlight: highlightColor } = colors;
 
-  const segments = useBufferAttribute(
-    useMemo(() => segmentPositions(run, frame), [run, frame]),
-  );
+  const segments = useMemo(() => segmentPositions(run, frame), [run, frame]);
   const roles = useMemo(() => segmentRoles(run.topology), [run]);
   const byRole = useMemo(
     () => roleColors(roles, { power, tether, pulley, bridle }),
@@ -331,10 +324,9 @@ export function Structure({
     () => (selected ? partSegments(run, selected) : []),
     [run, selected?.kind, selected?.name],
   );
-  const lineColors = useBufferAttribute(segmentColors ?? byRole);
-  const selectedMatrices = useMemo(
-    () => pairMatrices(segments.array as Float32Array, selectedSegments, () => anchorHeight / 10),
-    [segments, selectedSegments, anchorHeight],
+  const lineColors = useMemo(
+    () => withColor(segmentColors ?? byRole, selectedSegments, highlightColor),
+    [segmentColors, byRole, selectedSegments, highlightColor],
   );
 
   const points = useBufferAttribute(useMemo(() => pointPositions(frame), [frame]));
@@ -374,9 +366,9 @@ export function Structure({
   }
 
   function pickSegment(event: ThreeEvent<MouseEvent>) {
-    if (!onSelect || event.index === undefined) return;
+    if (!onSelect || event.faceIndex == null) return;
     event.stopPropagation();
-    onSelect({ kind: "segment", name: names.segments[Math.floor(event.index / 2)] });
+    onSelect({ kind: "segment", name: names.segments[event.faceIndex] });
   }
 
   const isSelected = (kind: Part["kind"], name: string) =>
@@ -392,18 +384,13 @@ export function Structure({
 
   return (
     <group rotation={Z_UP_TO_Y_UP}>
-      <lineSegments onClick={pickSegment}>
-        <bufferGeometry>
-          <primitive attach="attributes-position" object={segments} />
-          <primitive attach="attributes-color" object={lineColors} />
-        </bufferGeometry>
-        <lineBasicMaterial vertexColors />
-      </lineSegments>
-      <Instances matrices={selectedMatrices}>
-        <cylinderGeometry args={[0.5, 0.5, 1, 8]} />
-        <meshBasicMaterial color={colors.highlight} />
-      </Instances>
-      <Tubes run={run} frame={frame} color={colors.tube} unlit={unlit} />
+      <WideSegments
+        ends={segments}
+        colors={lineColors}
+        width={theme.scene.line_width}
+        onClick={pickSegment}
+      />
+      <Tubes run={run} frame={frame} theme={theme} />
       {canopy.count > 0 && (
         <mesh key={canopy.count}>
           <bufferGeometry>
@@ -413,7 +400,7 @@ export function Structure({
             color={colors.canopy}
             side={THREE.DoubleSide}
             transparent
-            opacity={0.35}
+            opacity={colors.canopy_opacity}
             depthWrite={false}
           />
         </mesh>
@@ -422,16 +409,21 @@ export function Structure({
         <bufferGeometry>
           <primitive attach="attributes-position" object={points} />
         </bufferGeometry>
-        <pointsMaterial color={colors.point} size={pointSize} sizeAttenuation />
+        <pointsMaterial
+          color={colors.point}
+          size={theme.scene.point_size}
+          sizeAttenuation={false}
+          visible={theme.scene.point_size > 0}
+        />
       </points>
       <points key={litPoints.count} renderOrder={1}>
         <bufferGeometry>
           <primitive attach="attributes-position" object={litPoints} />
         </bufferGeometry>
         <pointsMaterial
-          color={colors.highlight}
-          size={pointSize * 2}
-          sizeAttenuation
+          color={highlightColor}
+          size={Math.max(theme.scene.point_size, theme.scene.line_width) * 2}
+          sizeAttenuation={false}
           depthTest={false}
         />
       </points>
@@ -444,8 +436,8 @@ export function Structure({
         >
           <coneGeometry args={[anchorHeight / 2, anchorHeight, 24]} />
           <SolidMaterial
-            color={selectedPoints.includes(index) ? colors.highlight : colors.anchor}
-            unlit={unlit}
+            color={selectedPoints.includes(index) ? highlightColor : colors.anchor}
+            theme={theme}
           />
         </mesh>
       ))}
@@ -457,8 +449,8 @@ export function Structure({
         >
           <octahedronGeometry args={[anchorHeight / 3]} />
           <SolidMaterial
-            color={isSelected("wing", name) ? colors.highlight : colors.canopy}
-            unlit={unlit}
+            color={isSelected("wing", name) ? highlightColor : colors.canopy}
+            theme={theme}
           />
         </mesh>
       ))}

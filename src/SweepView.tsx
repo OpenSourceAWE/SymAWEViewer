@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { CHROME } from "./chrome";
+import { selectStyle } from "./chrome";
 import { runQuantities } from "./quantities";
 import {
   barStyle,
@@ -8,7 +8,6 @@ import {
   MARGIN,
   niceTicks,
   PanelAxes,
-  plainSelect,
   plotScales,
   PLOT_HEIGHT,
   seriesColor,
@@ -17,9 +16,10 @@ import {
   useWidth,
   valueRange,
 } from "./TimePanel";
+import { DEFAULT_THEME, type Theme } from "./settings";
 import type { Run } from "./topology";
 
-const viewStyle = { ...stripStyle, maxHeight: undefined, color: CHROME.muted };
+const viewStyle = (theme: Theme) => ({ ...stripStyle(theme), maxHeight: undefined });
 
 /** One run of a sweep, with the value of each parameter it was run at. */
 export interface SweepPoint {
@@ -102,10 +102,12 @@ interface SweepPanelProps {
   points: SweepPoint[];
   axis: string;
   onOpen: (point: SweepPoint, index: number) => void;
+  theme: Theme;
 }
 
 /** `quantity` against parameter `axis`, a curve per combination of the others: click to open. */
-function SweepPanel({ quantity, points, axis, onOpen }: SweepPanelProps) {
+function SweepPanel({ quantity, points, axis, onOpen, theme }: SweepPanelProps) {
+  const { ink } = theme.text;
   const [box, width] = useWidth();
 
   const { curves, x, y, xTicks, valueTicks, paths } = useMemo(() => {
@@ -132,15 +134,15 @@ function SweepPanel({ quantity, points, axis, onOpen }: SweepPanelProps) {
     <div ref={box}>
       <div style={barStyle}>
         <span>
-          <span style={{ color: CHROME.ink }}>{quantity.label}</span> [{quantity.unit}] against{" "}
-          <span style={{ color: CHROME.ink }}>{axis}</span>
+          <span style={{ color: ink }}>{quantity.label}</span> [{quantity.unit}] against{" "}
+          <span style={{ color: ink }}>{axis}</span>
         </span>
       </div>
       {curves.length > 1 && (
         <div>
           {curves.map((curve, line) => (
             <span key={line} style={{ marginRight: "0.75rem", whiteSpace: "nowrap" }}>
-              <span style={{ color: seriesColor(line) }}>━ </span>
+              <span style={{ color: seriesColor(theme, line) }}>━ </span>
               {curveLabel(curve)}
             </span>
           ))}
@@ -153,11 +155,16 @@ function SweepPanel({ quantity, points, axis, onOpen }: SweepPanelProps) {
           x={x}
           y={y}
           right={width - MARGIN.right}
-          muted={CHROME.muted}
+          theme={theme}
         />
         {curves.map((curve, line) => (
           <g key={line} data-series={curveLabel(curve) || axis}>
-            <path d={paths[line]} fill="none" stroke={seriesColor(line)} strokeWidth={2} />
+            <path
+              d={paths[line]}
+              fill="none"
+              stroke={seriesColor(theme, line)}
+              strokeWidth={theme.plots.line_width}
+            />
             {curve.indices
               .filter((i) => Number.isFinite(quantity.values[i]))
               .map((i) => (
@@ -167,7 +174,7 @@ function SweepPanel({ quantity, points, axis, onOpen }: SweepPanelProps) {
                   cx={x(points[i].parameters[axis])}
                   cy={y(quantity.values[i])}
                   r={4}
-                  fill={seriesColor(line)}
+                  fill={seriesColor(theme, line)}
                   style={{ cursor: "pointer" }}
                   onClick={() => onOpen(points[i], i)}
                 >
@@ -185,26 +192,28 @@ export interface SweepViewProps {
   points: SweepPoint[];
   /** Called with the point clicked, and its index in `points`, to open its run. */
   onOpen: (point: SweepPoint, index: number) => void;
+  /** The default theme where not given. */
+  theme?: Theme;
 }
 
 /** A chosen quantity at the last frame of each point's run, against each swept parameter. */
-export function SweepView({ points, onOpen }: SweepViewProps) {
+export function SweepView({ points, onOpen, theme = DEFAULT_THEME }: SweepViewProps) {
   const quantities = useMemo(() => sweepQuantities(points), [points]);
   const axes = useMemo(() => sweepAxes(points), [points]);
   const [chosen, setChosen] = useState<string | null>(null);
   const quantity = quantities.find(({ id }) => id === chosen) ?? quantities[0];
 
   if (!quantity || axes.length === 0) {
-    return <div style={viewStyle}>No parameter varies between these runs.</div>;
+    return <div style={viewStyle(theme)}>No parameter varies between these runs.</div>;
   }
   return (
-    <div style={viewStyle}>
+    <div style={viewStyle(theme)}>
       <div style={barStyle}>
         <select
           aria-label="quantity"
           value={quantity.id}
           onChange={(event) => setChosen(event.target.value)}
-          style={plainSelect}
+          style={selectStyle(theme)}
         >
           {quantities.map(({ id, label, unit }) => (
             <option key={id} value={id}>
@@ -221,6 +230,7 @@ export function SweepView({ points, onOpen }: SweepViewProps) {
             points={points}
             axis={axis}
             onOpen={onOpen}
+            theme={theme}
           />
         ))}
       </div>

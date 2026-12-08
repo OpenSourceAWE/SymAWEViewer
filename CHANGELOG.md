@@ -4,6 +4,8 @@
 
 ### Added
 
+- One settings file, YAML or JSON and checked against `schema/settings_schema.yml`, sets how the viewer looks and which of its controls show: scene, ground and grid, fog, lighting, line widths, structure and force colours, trail, fonts, boxes and panels, and the panels a run opens on. `settings` takes a built-in's name, a file's URL or the settings; fields left out take the default, and an unknown field or a bad value is refused by name. symawe.com's look is the default, and `dark` ships beside it.
+- `actions` adds the host's own buttons to the viewer's toolbar, each called with the run, the frame and time at the cursor and the selected part.
 - `SweepView` draws a chosen quantity at the last frame of each run of a sweep against each parameter that varies: one panel per parameter, with a curve for each combination of the others. Clicking a point calls `onOpen` with it. `sweepQuantities`, `sweepAxes` and `axisCurves` give the same data.
 - A run of one frame lists its quantities as a table of name, value and unit under the 3D view, where a longer run gets the timeline and panels.
 - A run's optional `run` metadata key, how it was made, shows under an info button over the scene: its kind, its parameters, the commits it ran from and whatever else it records. It is decoded as `run.provenance`, and `decodeRun` refuses one that is not a JSON object.
@@ -14,9 +16,7 @@
 - A 3 s trail behind the kite, cleared on a seek; `kitePath` and `kitePoints` give the kite's mean position.
 - A "follow kite" camera beside orbit, which keeps where you orbited or panned to; on a touch screen the canvas lets the page scroll and orbits only for a fine pointer.
 - A readout of kite speed, height, winch force and time at the cursor.
-- `theme` sets ground, grid, fog, trail, unlit materials and the colours of text, the force toggles, the inspector and the run info; `background` is also the fog colour. `DEFAULT_SCENE` and `resolveScene` give the scene drawn.
-- `panels` starts the 2D panels, or a one-frame run's table, `"open"`, `"collapsed"` or `"hidden"`.
-- Toggles over the 3D view colour each segment by its spring force, from compression through zero to tension with a legend in N, and draw the aero and drag forces as arrows. `runForces`, `forceColors`, `arrowScale`, `arrowEnds`, `ForceArrowsView` and `ForceControls` give the same for a custom layout, and `palette` takes `compression`, `unloaded`, `tension`, `aero` and `drag`.
+- Toggles over the 3D view colour each segment by its spring force, from compression through zero to tension with a legend in N, and draw the aero and drag forces as arrows. `runForces`, `forceColors`, `arrowScale`, `arrowEnds`, `ForceArrowsView` and `ForceControls` give the same for a custom layout.
 
 ### Fixed
 
@@ -25,5 +25,6 @@
 
 ### Changed
 
+- BREAKING: the viewer opens in symawe.com's light look rather than the dark one, which is now `settings="dark"`. The `background`, `palette` and `showOverlay` props and the `children` slot are gone: settings set all of them, and the host's buttons are `actions`. `Palette`, `DEFAULT_PALETTE`, `resolvePalette`, `CHROME` and `SERIES_COLORS` give way to the settings' theme, which `Structure`, `RunPanels`, `TimePanel`, `Inspector`, `ForceControls` and `SweepView` take as `theme`.
 - The orbit camera frames the run's first frame and stays put while the cursor moves.
 - The kite's height is a panel quantity, so a run of positions only now lists one quantity rather than none.

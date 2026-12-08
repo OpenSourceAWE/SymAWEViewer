@@ -1,0 +1,309 @@
+$schema: http://json-schema.org/draft-07/schema#
+$id: settings_schema
+title: Viewer Settings
+description: >
+  How SymAWEViewer looks and which of its own controls it shows. A settings
+  file may set any subset of these fields: every field it leaves out takes the
+  value of the default settings, settings/symawe.yml. A field the schema does
+  not define, or a value it does not allow, is refused.
+
+type: object
+additionalProperties: false
+properties:
+  theme:
+    $ref: "#/definitions/theme"
+  controls:
+    $ref: "#/definitions/controls"
+
+definitions:
+  colour:
+    description: "A colour as #rrggbb."
+    type: string
+    pattern: "^#[0-9a-fA-F]{6}$"
+
+  optionalColour:
+    description: "A colour as #rrggbb, or null for none."
+    type: [string, "null"]
+    pattern: "^#[0-9a-fA-F]{6}$"
+
+  colours:
+    description: "Colours as #rrggbb, in order."
+    type: array
+    minItems: 1
+    items:
+      $ref: "#/definitions/colour"
+
+  opacity:
+    description: Opacity, from 0 (invisible) to 1 (opaque).
+    type: number
+    minimum: 0
+    maximum: 1
+
+  pixels:
+    description: A width on screen [px].
+    type: number
+    minimum: 0
+    maximum: 64
+
+  theme:
+    title: Theme
+    description: Everything about how the viewer looks.
+    type: object
+    additionalProperties: false
+    properties:
+      font:
+        title: FontTheme
+        description: The text of every label, value and control.
+        type: object
+        additionalProperties: false
+        properties:
+          family:
+            description: A CSS font-family list; the page has to load any web font it names.
+            type: string
+          size:
+            description: Size of body text [px]; small print scales with it.
+            type: number
+            minimum: 6
+            maximum: 32
+
+      text:
+        title: TextColours
+        description: The colours of text, and of the marks drawn like text.
+        type: object
+        additionalProperties: false
+        properties:
+          ink:
+            description: Names, values and the controls.
+            $ref: "#/definitions/colour"
+          muted:
+            description: Labels, units, axes and hints.
+            $ref: "#/definitions/colour"
+          accent:
+            description: The time cursor and the scrubber.
+            $ref: "#/definitions/colour"
+          warning:
+            description: A run that failed to load.
+            $ref: "#/definitions/colour"
+
+      surface:
+        title: SurfaceTheme
+        description: The boxes and buttons over the scene, and the strip under it.
+        type: object
+        additionalProperties: false
+        properties:
+          fill:
+            description: Fill of a box or button over the scene.
+            $ref: "#/definitions/colour"
+          opacity:
+            description: Opacity of a box's fill; buttons are opaque.
+            $ref: "#/definitions/opacity"
+          strip:
+            description: Fill of the strip under the scene that holds the scrubber and the 2D panels.
+            $ref: "#/definitions/colour"
+          border:
+            description: Outline of boxes, buttons and the cards of 2D panels.
+            $ref: "#/definitions/colour"
+          border_width:
+            description: Width of that outline [px]; 0 for none.
+            $ref: "#/definitions/pixels"
+          radius:
+            description: Corner radius of boxes, buttons and the cards of 2D panels [px].
+            $ref: "#/definitions/pixels"
+
+      scene:
+        title: SceneTheme
+        description: The 3D scene around the structure.
+        type: object
+        additionalProperties: false
+        properties:
+          sky:
+            description: Behind the scene, and the colour of its fog.
+            $ref: "#/definitions/colour"
+          fog:
+            description: Linear fog towards the sky colour, or null for none.
+            type: [object, "null"]
+            additionalProperties: false
+            properties:
+              near:
+                description: Distance from the camera where the fog starts [m].
+                type: number
+                minimum: 0
+              far:
+                description: Distance from the camera where only the sky is left [m].
+                type: number
+                exclusiveMinimum: 0
+          ground:
+            description: A flat ground at zero height, or null for none.
+            $ref: "#/definitions/optionalColour"
+          grid:
+            title: GridTheme
+            description: Lines on the ground at two spacings.
+            type: object
+            additionalProperties: false
+            properties:
+              cell_size:
+                description: Spacing of the fine lines [m].
+                type: number
+                exclusiveMinimum: 0
+              cell_colour:
+                description: Colour of the fine lines.
+                $ref: "#/definitions/colour"
+              section_size:
+                description: Spacing of the bold lines [m], a multiple of cell_size.
+                type: number
+                exclusiveMinimum: 0
+              section_colour:
+                description: Colour of the bold lines.
+                $ref: "#/definitions/colour"
+              section_opacity:
+                description: Opacity of the bold lines.
+                $ref: "#/definitions/opacity"
+          lighting:
+            description: "flat: every solid in its own colour; lit: shaded by a light from above."
+            enum: [flat, lit]
+          line_width:
+            description: Width of the structure's segments [px].
+            $ref: "#/definitions/pixels"
+          point_size:
+            description: Diameter of the structure's points [px]; 0 hides them.
+            $ref: "#/definitions/pixels"
+          trail:
+            title: TrailTheme
+            description: The kite's path behind it.
+            type: object
+            additionalProperties: false
+            properties:
+              colour:
+                description: Colour of the trail.
+                $ref: "#/definitions/colour"
+              width:
+                description: Width of the trail [px].
+                $ref: "#/definitions/pixels"
+
+      structure:
+        title: StructureColours
+        description: The colour of each kind of part of the structure.
+        type: object
+        additionalProperties: false
+        properties:
+          power:
+            description: Segments of a tether a winch reels.
+            $ref: "#/definitions/colour"
+          tether:
+            description: Segments of a tether no winch reels.
+            $ref: "#/definitions/colour"
+          pulley:
+            description: The segments a pulley trades length between.
+            $ref: "#/definitions/colour"
+          bridle:
+            description: Every other segment.
+            $ref: "#/definitions/colour"
+          tube:
+            description: Tubes between bodies.
+            $ref: "#/definitions/colour"
+          canopy:
+            description: Canopy faces and wing origin markers.
+            $ref: "#/definitions/colour"
+          canopy_opacity:
+            description: Opacity of the canopy faces.
+            $ref: "#/definitions/opacity"
+          point:
+            description: The structure's points.
+            $ref: "#/definitions/colour"
+          anchor:
+            description: The cone on each fixed point.
+            $ref: "#/definitions/colour"
+          highlight:
+            description: The part selected and the group of points picked.
+            $ref: "#/definitions/colour"
+
+      forces:
+        title: ForceColours
+        description: The colours forces are drawn in.
+        type: object
+        additionalProperties: false
+        properties:
+          unloaded:
+            description: A segment carrying no spring force.
+            $ref: "#/definitions/colour"
+          tension:
+            description: Evenly spaced from just above zero to the most tensile force of the scale.
+            $ref: "#/definitions/colours"
+          compression:
+            description: Evenly spaced from just below zero to the most compressive force of the scale.
+            $ref: "#/definitions/colours"
+          aero:
+            description: The arrows of the aerodynamic force.
+            $ref: "#/definitions/colour"
+          drag:
+            description: The arrows of the drag force.
+            $ref: "#/definitions/colour"
+
+      plots:
+        title: PlotTheme
+        description: The 2D panels over time.
+        type: object
+        additionalProperties: false
+        properties:
+          fill:
+            description: The card behind each panel, outlined as a box; null for bare panels with no card.
+            $ref: "#/definitions/optionalColour"
+          series:
+            description: The lines sharing one panel, in the order they are drawn, repeating.
+            $ref: "#/definitions/colours"
+          line_width:
+            description: Width of those lines [px].
+            $ref: "#/definitions/pixels"
+
+  controls:
+    title: Controls
+    description: Which of the viewer's own controls show, and the panels a run opens on.
+    type: object
+    additionalProperties: false
+    properties:
+      play:
+        description: The play/pause button, and Space toggling it; without it a run stands still.
+        type: boolean
+      speed:
+        description: The list of playback speeds.
+        type: boolean
+      follow:
+        description: The switch carrying the camera along with the kite.
+        type: boolean
+      forces:
+        description: The toggles drawing spring force colours and force arrows.
+        type: boolean
+      add_panel:
+        description: The list adding a quantity as a 2D panel, and the × removing one.
+        type: boolean
+      pin:
+        description: The inspector's pin, adding one of a part's quantities as a 2D panel.
+        type: boolean
+      csv:
+        description: The button saving the panels' quantities as CSV.
+        type: boolean
+      inspector:
+        description: Clicking a part to open the inspector on it.
+        type: boolean
+      info:
+        description: The button showing how the run was made, where the run says.
+        type: boolean
+      legend:
+        description: The run's name, counts and a legend of its colours, over the scene.
+        type: boolean
+      readout:
+        description: Kite speed, height, winch force and time at the cursor, over the scene.
+        type: boolean
+      panels:
+        description: "open: the 2D panels show; collapsed: they start folded behind a toggle; hidden: left out."
+        enum: [open, collapsed, hidden]
+      open_panels:
+        description: >
+          The panels a run opens on, each a list of the run's column names
+          drawn on one axis; a column the run lacks is skipped.
+        type: array
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: string

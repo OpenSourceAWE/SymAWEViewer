@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
-import { monospace } from "./chrome";
+import { themeFont } from "./chrome";
 import type { Quantity } from "./quantities";
+import type { Theme } from "./settings";
 
 interface ReadoutLine {
   /** The column of the quantity read. */
@@ -34,23 +35,22 @@ const readoutStyle: CSSProperties = {
   margin: 0,
   pointerEvents: "none",
   textAlign: "right",
-  font: monospace(12, 1.7),
 };
 
 /** Kite speed, height, winch force and time at `frame`, those the run carries. */
-export function FlightReadout({ quantities, times, timed, frame, ink, muted }: {
+export function FlightReadout({ quantities, times, timed, frame, theme }: {
   quantities: Quantity[];
   times: Float64Array;
   /** Whether `times` are seconds rather than frame numbers. */
   timed: boolean;
   frame: number;
-  ink: string;
-  muted: string;
+  theme: Theme;
 }) {
+  const { ink, muted } = theme.text;
   const lines = readoutValues(quantities, frame);
   if (timed) lines.push({ label: "time", unit: "s", value: times[frame].toFixed(2) });
   return (
-    <dl style={{ ...readoutStyle, color: muted }}>
+    <dl style={{ ...readoutStyle, color: muted, font: themeFont(theme, 1, 1.7) }}>
       {lines.map(({ label, unit, value }) => (
         <div key={label}>
           <dt style={{ display: "inline" }}>{label} </dt>

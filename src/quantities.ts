@@ -8,6 +8,9 @@ import {
   type Run,
 } from "./topology";
 import type { NameList, NamePair } from "./generated/structure";
+import { DEFAULT_SETTINGS } from "./settings";
+
+const OPEN_PANELS = DEFAULT_SETTINGS.controls.open_panels;
 
 /** One number per frame of a run, ready to plot. */
 export interface Quantity {
@@ -95,15 +98,6 @@ const COLUMNS: ColumnSpec[] = [
   angle("alpha3", "alpha3"),
   angle("alpha4", "alpha4"),
   plain("mechanical energy", "e_mech", "Wh"),
-];
-
-const PANEL_COLUMNS = [
-  ["winch_force"],
-  ["v_app"],
-  ["AoA"],
-  ["heading", "course"],
-  ["l_tether"],
-  ["depower", "steering"],
 ];
 
 /** Air density the aero coefficients are referred to [kg/m³], ISA at sea level. */
@@ -348,9 +342,10 @@ function aeroQuantities(run: Run): Quantity[] {
 
 /**
  * Everything of `run` that can be plotted over time, in degrees where it is an angle:
- * the columns a default panel opens on, and any other holding a value besides zero and NaN.
+ * the columns of `openPanels`, those a run opens on, and any other holding a value besides
+ * zero and NaN.
  */
-export function runQuantities(run: Run): Quantity[] {
+export function runQuantities(run: Run, openPanels: string[][] = OPEN_PANELS): Quantity[] {
   const quantities = [
     ...COLUMNS.flatMap((spec) => fromColumn(run, spec)),
     ...flightQuantities(run),
@@ -358,7 +353,7 @@ export function runQuantities(run: Run): Quantity[] {
     ...aeroQuantities(run),
     ...genericVariables(run),
   ];
-  const kept = new Set(PANEL_COLUMNS.flat());
+  const kept = new Set(openPanels.flat());
   for (const { column, values } of quantities) {
     if (values.some((value) => value !== 0 && !Number.isNaN(value))) kept.add(column);
   }
@@ -440,9 +435,15 @@ export function arrowEnds(arrows: ForceArrows, frame: number, scale: number): Fl
   return Float32Array.from(ends);
 }
 
-/** The panels a run opens on, each a list of quantity ids sharing an axis; empty ones dropped. */
-export function defaultPanels(quantities: Quantity[]): string[][] {
-  return PANEL_COLUMNS.map((columns) =>
+/**
+ * The panels a run opens on, each a list of the ids of `quantities` of one list of columns
+ * of `openPanels`, sharing an axis; empty ones dropped.
+ */
+export function defaultPanels(
+  quantities: Quantity[],
+  openPanels: string[][] = OPEN_PANELS,
+): string[][] {
+  return openPanels.map((columns) =>
     quantities.filter(({ column }) => columns.includes(column)).map(({ id }) => id),
   ).filter((panel) => panel.length > 0);
 }

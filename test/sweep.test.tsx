@@ -10,7 +10,7 @@ import {
   SweepView,
   type SweepPoint,
 } from "../src/SweepView";
-import { CHROME } from "../src/chrome";
+import { DEFAULT_THEME } from "../src/settings";
 import { runQuantities } from "../src/quantities";
 import { decodeRun, type Run } from "../src/topology";
 import { fixture, V3_RUN } from "./fixtures";
@@ -109,10 +109,11 @@ describe("SweepView", () => {
     expect(html).toContain("<title>frames 61, gain 1: 609.8 N</title>");
   });
 
-  it("writes its text and axes in the muted chrome colour", () => {
+  it("writes its text and axes in the theme's muted colour", () => {
+    const { muted } = DEFAULT_THEME.text;
     const html = renderToStaticMarkup(<SweepView points={points} onOpen={() => {}} />);
-    expect(html).toMatch(new RegExp(`^<div style="[^"]*color:${CHROME.muted}`));
-    expect(html).toContain(`fill="${CHROME.muted}"`);
+    expect(html).toMatch(new RegExp(`^<div style="[^"]*color:${muted}`));
+    expect(html).toContain(`fill="${muted}"`);
   });
 
   it("opens the run of the point clicked, and draws the quantity chosen", async () => {
