@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- A run's note opens from the info button rather than covering the top of the 3D view on a desktop; the overlay keeps the run's name, counts and legend. `RunInfo` and `Toolbar` take the `note`, and `RunInfo`'s `provenance` is optional.
 - A log written by SymbolicAWEModels is read: its frames carry panel corners and wing and body origins after the points, which were refused before.
 - A pan or orbit of the 3D view is kept when the cursor moves; any redraw used to put the camera's target back on the run's centre.
 

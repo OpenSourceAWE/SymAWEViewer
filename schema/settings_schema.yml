@@ -286,7 +286,7 @@ definitions:
         description: Clicking a part to open the inspector on it.
         type: boolean
       info:
-        description: The button showing how the run was made, where the run says.
+        description: The button showing the run's note and how the run was made, where the run says.
         type: boolean
       legend:
         description: The run's name, counts and a legend of its colours, over the scene.

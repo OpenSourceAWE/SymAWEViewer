@@ -204,6 +204,11 @@ describe("the legend over the scene", () => {
     expect(legend(true)).not.toContain("segments");
     expect(legend(true)).not.toContain("click a point");
   });
+
+  it("leaves the run's note to the info box, at any width", () => {
+    expect(legend(false)).not.toContain("A short flight");
+    expect(legend(true)).not.toContain("A short flight");
+  });
 });
 
 describe("the viewer given settings it refuses", () => {

@@ -140,6 +140,8 @@ const infoBoxStyle: CSSProperties = {
   textAlign: "right",
 };
 
+const noteStyle: CSSProperties = { margin: "0 0 0.6rem", textAlign: "left" };
+
 const nameCellStyle: CSSProperties = {
   fontWeight: 400,
   padding: "0 0.75rem 0 1ch",
@@ -167,13 +169,12 @@ function Swatch({ color, glyph = "━━", label }: SwatchProps) {
   );
 }
 
-/** A run's note and how many points, segments, line runs and frames it holds. */
+/** How many points, segments, line runs and frames a run holds, and its connectivity hash. */
 function RunCounts({ run }: { run: Run }) {
   const meta = run.topology.metadata;
   return (
     <>
-      <p style={{ margin: 0 }}>{meta.note}</p>
-      <p style={{ margin: "0.6rem 0 0" }}>
+      <p style={{ margin: 0 }}>
         {run.topology.points.data.length} points
         · {run.topology.segments.data.length} segments
         · {run.topology.tethers.data.length} line runs
@@ -370,11 +371,14 @@ function SettingsRows({ title, settings, ink }: {
 }
 
 /**
- * An info button opening what produced the run, in a box under it: its kind, its other
- * plain entries, and a titled group for each object, such as its parameters.
+ * An info button opening a box under it: the run's `note`, then what produced it, its kind,
+ * its other plain entries and a titled group for each object, such as its parameters.
  */
-export function RunInfo({ provenance, theme = DEFAULT_THEME }: {
-  provenance: RunProvenance;
+export function RunInfo({ note, provenance = {}, theme = DEFAULT_THEME }: {
+  /** The run's description, from its structure document. */
+  note?: string;
+  /** What produced the run, from its `run` metadata key. */
+  provenance?: RunProvenance;
   /** The default theme where not given. */
   theme?: Theme;
 }) {
@@ -387,12 +391,13 @@ export function RunInfo({ provenance, theme = DEFAULT_THEME }: {
   return (
     <details>
       <summary
-        aria-label="how this run was made"
+        aria-label="about this run"
         style={{ ...buttonStyle(theme), listStyle: "none", fontStyle: "italic" }}
       >
         i
       </summary>
       <div style={{ ...boxStyle(theme), ...infoBoxStyle }}>
+        {note && <p style={noteStyle}>{note}</p>}
         {kind && <p style={{ color: ink, margin: 0 }}>{kind}</p>}
         <table style={infoTableStyle}>
           <SettingsRows settings={Object.fromEntries(plain)} ink={ink} />
@@ -409,17 +414,20 @@ export function RunInfo({ provenance, theme = DEFAULT_THEME }: {
  * The host's `actions` and the run's info button, over the scene's top-right corner or
  * left of the inspector open there. An action is called with the viewer's `state`.
  */
-export function Toolbar({ actions, state, provenance, theme, narrow, besideInspector }: {
+export function Toolbar({ actions, state, note, provenance, theme, narrow, besideInspector }: {
   actions: ViewerAction[];
   state: () => ViewerState;
-  /** What produced the run, or nothing for no info button. */
+  /** The run's description; with no `note` and no `provenance`, no info button. */
+  note?: string;
+  /** What produced the run. */
   provenance?: RunProvenance;
   theme: Theme;
   /** Whether the viewer is narrow, as on a phone, where an action shows its icon alone. */
   narrow: boolean;
   besideInspector: boolean;
 }) {
-  if (actions.length === 0 && !provenance) return null;
+  const info = Boolean(note) || provenance !== undefined;
+  if (actions.length === 0 && !info) return null;
   return (
     <div
       role="toolbar"
@@ -438,7 +446,7 @@ export function Toolbar({ actions, state, provenance, theme, narrow, besideInspe
           onPress={() => action.onClick(state())}
         />
       ))}
-      {provenance && <RunInfo provenance={provenance} theme={theme} />}
+      {info && <RunInfo note={note} provenance={provenance} theme={theme} />}
     </div>
   );
 }
@@ -661,6 +669,7 @@ function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: Lo
         <Toolbar
           actions={actions}
           state={state}
+          note={controls.info ? run.topology.metadata.note : undefined}
           provenance={controls.info ? run.provenance : undefined}
           theme={theme}
           narrow={sceneWidth < NARROW}
