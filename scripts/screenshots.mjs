@@ -81,7 +81,7 @@ async function checkPages(page, site) {
   page.on("pageerror", (error) => errors.push(error.message));
   for (const { path, shows } of PAGES) {
     await page.goto(new URL(path, site).href);
-    await page.locator(shows).first().waitFor({ timeout: 10_000 });
+    await page.locator(shows).first().waitFor();
     if (errors.length) throw new Error(`${path}: ${errors.join("; ")}`);
   }
 }
@@ -113,6 +113,13 @@ async function perform(page, box, gesture) {
   await page.waitForTimeout(SETTLE_MS);
 }
 
+/** A page of `VIEWPORT`'s size, waiting long enough for software rendering on a busy machine. */
+async function openPage(browser, options = {}) {
+  const page = await browser.newPage({ viewport: VIEWPORT, ...options });
+  page.setDefaultTimeout(120_000);
+  return page;
+}
+
 const server = await preview({
   configFile: new URL("../site/vite.config.ts", import.meta.url).pathname,
   preview: { port: 0 },
@@ -121,11 +128,9 @@ const browser = await chromium.launch();
 try {
   mkdirSync(OUTPUT, { recursive: true });
   const site = server.resolvedUrls.local[0];
-  await checkPages(await browser.newPage({ viewport: VIEWPORT }), site);
+  await checkPages(await openPage(browser), site);
   // Paused on load, so a shot of a flight shows the frame it seeks to.
-  const page = await browser.newPage({ viewport: VIEWPORT, reducedMotion: "reduce" });
-  // Software rendering on a busy machine can take longer than the 30 s default.
-  page.setDefaultTimeout(120_000);
+  const page = await openPage(browser, { reducedMotion: "reduce" });
   for (const shot of SHOTS) {
     await page.goto(new URL(`?run=${shot.run}`, site).href);
     const viewer = page.locator(".viewer");
