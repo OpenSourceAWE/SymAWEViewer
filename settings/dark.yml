@@ -1,0 +1,56 @@
+# A dark scene: light lines lit from above over a near-black ground.
+# Every field is described in schema/settings_schema.yml; one left out takes its value from symawe.yml.
+
+theme:
+  font:
+    family: ui-monospace, SFMono-Regular, Menlo, monospace # CSS font-family list; the page loads any web font named
+    size: 12 # [px] body text; small print scales with it
+  text:
+    ink: "#d7dae1" # names, values and controls
+    muted: "#9aa0ad" # labels, units, axes and hints
+    accent: "#ff7a45" # time cursor, scrubber, a control switched on
+    warning: "#e0a44a" # a run that failed to load
+  surface:
+    fill: "#07070b" # boxes and buttons over the scene
+    opacity: 0.8 # [0-1] of that fill
+    strip: "#07070b" # the strip under the scene holding the scrubber and panels
+    border: "#2b3348" # outline of boxes, buttons and panels
+    border_width: 1 # [px] of that outline; 0 for none
+    radius: 4 # [px] corner radius of boxes, buttons and panels
+  scene:
+    sky: "#07070b" # behind the scene, and the fog's colour
+    fog: null # linear fog towards the sky, or null for none
+    ground: null # flat ground at zero height, or null for none
+    grid:
+      cell_size: 10 # [m] spacing of the fine lines
+      cell_colour: "#1b2030"
+      section_size: 50 # [m] spacing of the bold lines, a multiple of cell_size
+      section_colour: "#2b3348"
+      section_opacity: 1 # [0-1]
+    lighting: lit # flat: solids in their own colour; lit: shaded by a light from above
+    line_width: 2 # [px] of the structure's segments
+    point_size: 4 # [px] diameter of the structure's points; 0 hides them
+    trail:
+      colour: "#ff7a45"
+      width: 2 # [px]
+  structure:
+    power: "#ff7a45" # segments of a tether a winch reels
+    tether: "#e8c547" # segments of a tether no winch reels
+    pulley: "#4fd1c5" # segments a pulley trades length between
+    bridle: "#6f7f9e" # every other segment
+    tube: "#c9d3e6" # tubes between bodies
+    canopy: "#7f9cd9" # canopy faces and wing origin markers
+    canopy_opacity: 0.35 # [0-1]
+    point: "#9aa6bf"
+    anchor: "#ff7a45" # the cone on each fixed point
+    highlight: "#ff4fa3" # the selected part and the picked group of points
+  forces:
+    unloaded: "#6b7080" # a segment carrying no spring force
+    tension: ["#d9483b"] # evenly spaced up to the most tensile force of the scale
+    compression: ["#3987e5"] # evenly spaced down to the most compressive force of the scale
+    aero: "#17a98c" # aerodynamic force arrows
+    drag: "#9a6ff0" # drag force arrows
+  plots:
+    fill: null # behind each 2D panel, or null for none
+    series: ["#3987e5", "#d95926", "#199e70", "#c98500"] # lines sharing a panel, in order, repeating
+    line_width: 2 # [px]

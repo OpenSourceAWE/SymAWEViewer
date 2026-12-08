@@ -12,10 +12,10 @@ import {
 import { ForceControls, NO_FORCES_SHOWN } from "../src/ForceControls";
 import { Inspector } from "../src/Inspector";
 import { FlightReadout, readoutValues } from "../src/Readout";
-import { resolvePalette } from "../src/Structure";
 import * as THREE from "three";
-import { followShift, resolveScene } from "../src/Scene";
-import { RunPanels, type PanelsMode } from "../src/TimePanel";
+import { followShift } from "../src/Scene";
+import { DEFAULT_SETTINGS, resolveSettings, type Controls } from "../src/settings";
+import { RunPanels } from "../src/TimePanel";
 import { decodeRun } from "../src/topology";
 import { fixture, V3_RUN } from "./fixtures";
 
@@ -86,8 +86,7 @@ describe("FlightReadout", () => {
         times={times}
         timed
         frame={60}
-        ink="#505880"
-        muted="#8f95b8"
+        theme={resolveSettings({ theme: { text: { ink: "#505880" } } }).theme}
       />,
     );
     expect(html).toContain("3.00 s");
@@ -105,7 +104,8 @@ describe("FlightReadout", () => {
 
 describe("RunPanels' modes", () => {
   const quantities = runQuantities(run);
-  const render = (mode: PanelsMode) =>
+  const theme = resolveSettings({ theme: { text: { accent: "#505880" } } }).theme;
+  const render = (mode: Controls["panels"]) =>
     renderToStaticMarkup(
       <RunPanels
         run={run}
@@ -114,9 +114,9 @@ describe("RunPanels' modes", () => {
         onSeek={() => {}}
         panels={defaultPanels(quantities)}
         onPanelsChange={() => {}}
-        mode={mode}
-        controls={<button type="button">play</button>}
-        theme={resolveScene({ ink: "#505880" })}
+        controls={{ ...DEFAULT_SETTINGS.controls, panels: mode }}
+        transport={<button type="button">play</button>}
+        theme={theme}
       />,
     );
 
@@ -139,15 +139,16 @@ describe("RunPanels' modes", () => {
 });
 
 describe("the boxes over the scene", () => {
-  const colours = { background: "#d6d6e4", ink: "#505880", muted: "#8f95b8" };
+  const { theme } = resolveSettings({
+    theme: { surface: { fill: "#d6d6e4" }, text: { ink: "#505880", muted: "#8f95b8" } },
+  });
   const part = { kind: "segment", name: "1_seg_6" } as const;
   const boxes = {
     forces: (
       <ForceControls
         forces={runForces(run)}
         shown={{ ...NO_FORCES_SHOWN, spring: true }}
-        palette={resolvePalette()}
-        colours={colours}
+        theme={theme}
         onChange={() => {}}
       />
     ),
@@ -160,12 +161,12 @@ describe("the boxes over the scene", () => {
         pinned={new Set()}
         onSelect={() => {}}
         onClose={() => {}}
-        colours={colours}
+        theme={theme}
       />
     ),
   };
 
-  it.each(Object.entries(boxes))("draw the %s in the host's colours", (_, box) => {
+  it.each(Object.entries(boxes))("draw the %s in the theme's colours", (_, box) => {
     const html = renderToStaticMarkup(box);
     expect(html).toContain("color-mix(in srgb, #d6d6e4");
     expect(html).toContain("color:#8f95b8");

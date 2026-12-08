@@ -8,9 +8,9 @@ import {
   seriesPath,
   TimePanel,
   timeAtX,
-  type PanelsMode,
 } from "../src/TimePanel";
 import { defaultPanels, runQuantities, runTimes } from "../src/quantities";
+import { DEFAULT_SETTINGS, type Controls } from "../src/settings";
 import { decodeRun, type Run } from "../src/topology";
 import { example, fixture, runOf, V3_RUN } from "./fixtures";
 
@@ -103,7 +103,7 @@ describe("a run of one frame", () => {
   });
 
   it("folds the table behind a toggle when collapsed, and leaves it out when hidden", () => {
-    const panels = (mode: PanelsMode) =>
+    const panels = (mode: Controls["panels"]) =>
       renderToStaticMarkup(
         <RunPanels
           run={steady}
@@ -112,7 +112,7 @@ describe("a run of one frame", () => {
           onSeek={() => {}}
           panels={[]}
           onPanelsChange={() => {}}
-          mode={mode}
+          controls={{ ...DEFAULT_SETTINGS.controls, panels: mode }}
         />,
       );
     expect(panels("collapsed")).toContain('aria-expanded="false"');

@@ -16,23 +16,32 @@ import {
   runTimes,
   type Quantity,
 } from "./quantities";
-import { monospace, SERIES_COLORS } from "./chrome";
-import { DEFAULT_SCENE, type SceneTheme } from "./Scene";
+import { buttonStyle, plainButton, selectStyle, themeBorder, themeFont } from "./chrome";
+import { DEFAULT_SETTINGS, DEFAULT_THEME, type Controls, type Theme } from "./settings";
 import type { Run } from "./topology";
 
-export const seriesColor = (line: number) => SERIES_COLORS[line % SERIES_COLORS.length];
+/** The colour of line `line` of a panel. */
+export function seriesColor(theme: Theme, line: number): string {
+  const { series } = theme.plots;
+  return series[line % series.length];
+}
 
 export const PLOT_HEIGHT = 96;
 export const MARGIN = { left: 44, right: 8, top: 6, bottom: 18 };
 const DEFAULT_WIDTH = 400;
 
-export const stripStyle: CSSProperties = {
-  flex: "0 1 auto",
-  maxHeight: "45%",
-  overflowY: "auto",
-  padding: "0.5rem 0.75rem",
-  font: monospace(12, 1.5),
-};
+/** The strip under the scene holding the scrubber and the panels, in `theme`. */
+export function stripStyle(theme: Theme): CSSProperties {
+  return {
+    flex: "0 1 auto",
+    maxHeight: "45%",
+    overflowY: "auto",
+    padding: "0.5rem 0.75rem",
+    background: theme.surface.strip,
+    color: theme.text.muted,
+    font: themeFont(theme),
+  };
+}
 
 export const gridStyle: CSSProperties = {
   display: "grid",
@@ -40,22 +49,16 @@ export const gridStyle: CSSProperties = {
   gap: "0.5rem 0.75rem",
 };
 
-/** A borderless button in the text colour around it. */
-export const buttonStyle: CSSProperties = {
-  background: "none",
-  border: 0,
-  padding: 0,
-  color: "inherit",
-  cursor: "pointer",
-  font: "inherit",
-};
-
-/** A drop-down list in the text colour around it. */
-export const plainSelect: CSSProperties = {
-  background: "transparent",
-  color: "inherit",
-  font: "inherit",
-};
+/** The card one panel is drawn on, in `theme`. */
+function panelStyle(theme: Theme): CSSProperties {
+  if (!theme.plots.fill) return {};
+  return {
+    background: theme.plots.fill,
+    border: themeBorder(theme),
+    borderRadius: theme.surface.radius,
+    padding: "0.3rem 0.5rem",
+  };
+}
 
 export const barStyle: CSSProperties = {
   display: "flex",
@@ -63,9 +66,6 @@ export const barStyle: CSSProperties = {
   alignItems: "center",
   gap: "0.5rem 0.75rem",
 };
-
-/** The colours of text and axes. */
-type Ink = Pick<SceneTheme, "ink" | "muted">;
 
 const cellStyle: CSSProperties = { padding: "0 0.75rem 0 0", textAlign: "left", fontWeight: 400 };
 
@@ -165,10 +165,10 @@ export function useWidth() {
 }
 
 /** The labelled value of each line at frame `read`, the legend of a panel. */
-function PanelReadout({ quantities, read, ink, onRemove }: {
+function PanelReadout({ quantities, read, theme, onRemove }: {
   quantities: Quantity[];
   read: number;
-  ink: string;
+  theme: Theme;
   onRemove?: () => void;
 }) {
   return (
@@ -176,8 +176,8 @@ function PanelReadout({ quantities, read, ink, onRemove }: {
       <span>
         {quantities.map((quantity, line) => (
           <span key={quantity.id} style={{ marginRight: "0.75rem", whiteSpace: "nowrap" }}>
-            {quantities.length > 1 && <span style={{ color: seriesColor(line) }}>━ </span>}
-            <span style={{ color: ink }}>{quantityLabel(quantity)}</span>{" "}
+            {quantities.length > 1 && <span style={{ color: seriesColor(theme, line) }}>━ </span>}
+            <span style={{ color: theme.text.ink }}>{quantityLabel(quantity)}</span>{" "}
             {formatValue(quantity.values[read])}
           </span>
         ))}
@@ -188,7 +188,7 @@ function PanelReadout({ quantities, read, ink, onRemove }: {
           type="button"
           aria-label={`remove ${quantities.map(quantityLabel).join(", ")}`}
           onClick={onRemove}
-          style={buttonStyle}
+          style={plainButton}
         >
           ×
         </button>
@@ -198,14 +198,16 @@ function PanelReadout({ quantities, read, ink, onRemove }: {
 }
 
 /** Horizontal gridlines with their values, and the ticks of `x` along the bottom. */
-export function PanelAxes({ valueTicks, xTicks, x, y, right, muted }: {
+export function PanelAxes({ valueTicks, xTicks, x, y, right, theme }: {
   valueTicks: number[];
   xTicks: number[];
   x: (time: number) => number;
   y: (value: number) => number;
   right: number;
-  muted: string;
+  theme: Theme;
 }) {
+  const { muted } = theme.text;
+  const fontSize = theme.font.size * 0.85;
   return (
     <>
       {valueTicks.map((tick) => (
@@ -218,7 +220,7 @@ export function PanelAxes({ valueTicks, xTicks, x, y, right, muted }: {
             stroke={muted}
             strokeOpacity={0.25}
           />
-          <text x={MARGIN.left - 4} y={y(tick) + 3} textAnchor="end" fontSize={10} fill={muted}>
+          <text x={MARGIN.left - 4} y={y(tick) + 3} textAnchor="end" fontSize={fontSize} fill={muted}>
             {formatValue(tick)}
           </text>
         </g>
@@ -229,7 +231,7 @@ export function PanelAxes({ valueTicks, xTicks, x, y, right, muted }: {
           x={x(tick)}
           y={PLOT_HEIGHT - 5}
           textAnchor="middle"
-          fontSize={10}
+          fontSize={fontSize}
           fill={muted}
         >
           {formatValue(tick)}
@@ -247,8 +249,8 @@ export interface TimePanelProps {
   frame: number;
   onSeek: (frame: number) => void;
   onRemove?: () => void;
-  /** Colours of the text and the axes. */
-  theme?: Ink;
+  /** The default theme where not given. */
+  theme?: Theme;
 }
 
 /** One 2D plot over time: click or drag to seek, hover to read a frame off it. */
@@ -258,8 +260,9 @@ export function TimePanel({
   frame,
   onSeek,
   onRemove,
-  theme: { ink, muted } = DEFAULT_SCENE,
+  theme = DEFAULT_THEME,
 }: TimePanelProps) {
+  const { muted, accent } = theme.text;
   const [box, width] = useWidth();
   const [hovered, setHovered] = useState<number | null>(null);
 
@@ -284,8 +287,9 @@ export function TimePanel({
   };
 
   return (
-    <div ref={box}>
-      <PanelReadout quantities={quantities} read={hovered ?? frame} ink={ink} onRemove={onRemove} />
+    <div style={panelStyle(theme)}>
+      <PanelReadout quantities={quantities} read={hovered ?? frame} theme={theme} onRemove={onRemove} />
+      <div ref={box}>
       <svg
         width={width}
         height={PLOT_HEIGHT}
@@ -307,7 +311,7 @@ export function TimePanel({
           x={x}
           y={y}
           right={width - MARGIN.right}
-          muted={muted}
+          theme={theme}
         />
         {paths.map((path, line) => (
           <path
@@ -315,8 +319,8 @@ export function TimePanel({
             data-series={quantities[line].id}
             d={path}
             fill="none"
-            stroke={seriesColor(line)}
-            strokeWidth={2}
+            stroke={seriesColor(theme, line)}
+            strokeWidth={theme.plots.line_width}
             strokeLinejoin="round"
           />
         ))}
@@ -336,9 +340,11 @@ export function TimePanel({
           x2={x(times[frame])}
           y1={MARGIN.top}
           y2={bottom}
-          stroke={ink}
+          stroke={accent}
+          strokeWidth={2}
         />
       </svg>
+      </div>
     </div>
   );
 }
@@ -360,9 +366,6 @@ function FrameTable({ quantities, ink }: { quantities: Quantity[]; ink: string }
   );
 }
 
-/** Whether the 2D panels show, start folded away behind a toggle, or are left out. */
-export type PanelsMode = "open" | "collapsed" | "hidden";
-
 export interface RunPanelsProps {
   run: Run;
   /** The quantities of the whole run, as `runQuantities` gives them. */
@@ -372,12 +375,12 @@ export interface RunPanelsProps {
   /** The panels to draw, each a list of quantity ids sharing an axis. */
   panels: string[][];
   onPanelsChange: (panels: string[][]) => void;
-  /** Controls drawn before the scrubber, such as play and pause. */
-  controls?: ReactNode;
-  /** Whether the panels show, start collapsed behind a toggle, or are left out. */
-  mode?: PanelsMode;
-  /** Colours of the text and the axes. */
-  theme?: Ink;
+  /** Drawn before the scrubber, such as play and pause. */
+  transport?: ReactNode;
+  /** Whether the panels show, and which of their controls; the default settings' where not given. */
+  controls?: Controls;
+  /** The default theme where not given. */
+  theme?: Theme;
 }
 
 /** The panels someone chose on `run`, each a list of quantity ids sharing an axis. */
@@ -391,8 +394,9 @@ export function panelsOfRun(
   choice: PanelChoice | null,
   run: Run,
   quantities: Quantity[],
+  openPanels: string[][] = DEFAULT_SETTINGS.controls.open_panels,
 ): string[][] {
-  return choice?.run === run ? choice.panels : defaultPanels(quantities);
+  return choice?.run === run ? choice.panels : defaultPanels(quantities, openPanels);
 }
 
 /** Hand the browser `text` to save as `filename`. */
@@ -415,10 +419,11 @@ export function RunPanels({
   onSeek,
   panels,
   onPanelsChange,
-  controls,
-  mode = "open",
-  theme = DEFAULT_SCENE,
+  transport,
+  controls = DEFAULT_SETTINGS.controls,
+  theme = DEFAULT_THEME,
 }: RunPanelsProps) {
+  const mode = controls.panels;
   const times = useMemo(() => runTimes(run), [run]);
   const [open, setOpen] = useState(mode === "open");
   const lines = useMemo(
@@ -436,7 +441,7 @@ export function RunPanels({
     );
 
   const toggle = mode !== "hidden" && (
-    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} style={buttonStyle}>
+    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} style={plainButton}>
       {open ? "▾" : "▸"} {times.length === 1 ? "quantities" : "panels"}
     </button>
   );
@@ -444,11 +449,11 @@ export function RunPanels({
   if (times.length === 1) {
     if (quantities.length === 0 || mode === "hidden") return null;
     return (
-      <div style={{ ...stripStyle, color: theme.muted }}>
+      <div style={stripStyle(theme)}>
         {mode === "collapsed" && toggle}
         {open && (
           <div style={{ columns: "18rem" }}>
-            <FrameTable quantities={quantities} ink={theme.ink} />
+            <FrameTable quantities={quantities} ink={theme.text.ink} />
           </div>
         )}
       </div>
@@ -456,9 +461,9 @@ export function RunPanels({
   }
 
   return (
-    <div style={{ ...stripStyle, color: theme.muted }}>
+    <div style={stripStyle(theme)}>
       <div style={barStyle}>
-        {controls}
+        {transport}
         <input
           type="range"
           aria-label="time"
@@ -466,19 +471,18 @@ export function RunPanels({
           max={times.length - 1}
           value={cursor}
           onChange={(event) => onSeek(Number(event.target.value))}
-          style={{ flex: "1 1 8rem", minWidth: 0, accentColor: theme.ink }}
+          style={{ flex: "1 1 8rem", minWidth: 0, accentColor: theme.text.accent }}
         />
-        <span style={{ color: theme.ink, whiteSpace: "nowrap" }}>
+        <span style={{ color: theme.text.ink, whiteSpace: "nowrap" }}>
           {timed ? `${times[cursor].toFixed(2)} s` : `frame ${cursor}`}
         </span>
         {toggle}
-        {showPanels && (
-          <>
+        {showPanels && controls.add_panel && (
             <select
               aria-label="add a panel"
               value=""
               onChange={(event) => onPanelsChange([...panels, [event.target.value]])}
-              style={{ ...plainSelect, maxWidth: "9rem" }}
+              style={{ ...selectStyle(theme), maxWidth: "9rem" }}
             >
               <option value="" disabled>
                 add a panel…
@@ -491,21 +495,17 @@ export function RunPanels({
                   </option>
                 ))}
             </select>
+        )}
+        {showPanels && controls.csv && (
             <button
               type="button"
               title="save the panels' quantities over time as CSV"
               disabled={lines.flat().length === 0}
               onClick={saveCsv}
-              style={{
-                ...buttonStyle,
-                padding: "0 0.3em",
-                border: `1px solid ${theme.muted}`,
-                borderRadius: 3,
-              }}
+              style={buttonStyle(theme)}
             >
               CSV
             </button>
-          </>
         )}
       </div>
       {showPanels && (
@@ -519,7 +519,11 @@ export function RunPanels({
                   times={times}
                   frame={cursor}
                   onSeek={onSeek}
-                  onRemove={() => onPanelsChange(panels.filter((_, other) => other !== i))}
+                  onRemove={
+                    controls.add_panel
+                      ? () => onPanelsChange(panels.filter((_, other) => other !== i))
+                      : undefined
+                  }
                   theme={theme}
                 />
               ),

@@ -1,41 +1,12 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Canvas } from "@react-three/fiber";
 import { ForceControls, NO_FORCES_SHOWN, type ForcesShown } from "./ForceControls";
-import {
-  ForceArrowsView,
-  forceColors,
-  framing,
-  resolvePalette,
-  Structure,
-  type Palette,
-} from "./Structure";
-import { boxOverScene, CHROME, monospace, type BoxColours } from "./chrome";
+import { ForceArrowsView, forceColors, framing, Structure } from "./Structure";
+import { boxStyle, buttonStyle, selectStyle, themeFont } from "./chrome";
 import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
-import {
-  buttonStyle,
-  panelsOfRun,
-  plainSelect,
-  RunPanels,
-  type PanelChoice,
-  type PanelsMode,
-} from "./TimePanel";
+import { panelsOfRun, RunPanels, useWidth, type PanelChoice } from "./TimePanel";
 import { FlightReadout } from "./Readout";
-import {
-  CameraRig,
-  Ground,
-  pathPoint,
-  resolveScene,
-  sceneDepth,
-  Trail,
-  type SceneTheme,
-} from "./Scene";
+import { CameraRig, Ground, Lights, pathPoint, sceneDepth, Trail } from "./Scene";
 import {
   prefersReducedMotion,
   SPEEDS,
@@ -62,7 +33,36 @@ import {
   type PointPick,
   type SegmentRole,
 } from "./parts";
+import {
+  builtInSettings,
+  DEFAULT_SETTINGS,
+  isSettingsUrl,
+  loadSettings,
+  resolveSettings,
+  type SettingsSource,
+  type Theme,
+  type ViewerSettings,
+} from "./settings";
 import { decodeRun, isRecord, loadRun, type Run, type RunProvenance } from "./topology";
+
+/** Where the viewer stands when a host's action is pressed. */
+export interface ViewerState {
+  run: Run;
+  /** The index of the frame at the time cursor. */
+  frame: number;
+  /** The time at the cursor [s], or null for a run with no `time` column. */
+  time: number | null;
+  /** The part the inspector is open on, if any. */
+  selection: Part | null;
+}
+
+/** A button of the host's, drawn in the viewer's toolbar in the viewer's theme. */
+export interface ViewerAction {
+  label: string;
+  /** SVG path data in a 24 × 24 box, drawn in the theme's ink; on a narrow viewer, in place of the label. */
+  icon?: string;
+  onClick: (state: ViewerState) => void;
+}
 
 export interface SymAWEViewerProps {
   /** URL of an exported `.arrow` run. Ignored when `data` is given. */
@@ -75,22 +75,21 @@ export interface SymAWEViewerProps {
   frame?: number;
   /** Called with the frame the time cursor moved to, by playback, the scrubber or a panel. */
   onFrameChange?: (frame: number) => void;
-  /** The colour behind the scene, and of its fog. */
-  background?: string;
-  palette?: Partial<Palette>;
-  /** Ground, grid, fog, trail, lighting and text of the scene. */
-  theme?: Partial<SceneTheme>;
-  /** Whether a run's 2D panels show, start collapsed, or are left out. */
-  panels?: PanelsMode;
-  /** Name, counts, connectivity hash and a legend, drawn over the top-left corner. */
-  showOverlay?: boolean;
+  /**
+   * How the viewer looks and which of its controls show: the name of a built-in, the URL
+   * of a YAML or JSON settings file, or the settings. Fields left out take the default's.
+   */
+  settings?: SettingsSource;
+  /** The host's own buttons, drawn in the viewer's toolbar. */
+  actions?: ViewerAction[];
   className?: string;
   style?: CSSProperties;
   onLoad?: (run: Run) => void;
   onError?: (error: Error) => void;
-  /** Extra chrome drawn above the canvas. */
-  children?: ReactNode;
 }
+
+/** Below this width [px] an action with an icon shows the icon alone. */
+const NARROW = 560;
 
 const fill: CSSProperties = { position: "relative", width: "100%", height: "100%" };
 
@@ -103,41 +102,41 @@ const centred: CSSProperties = {
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  font: monospace(13, 1.6),
 };
 
 const overlayStyle: CSSProperties = {
   position: "absolute",
-  top: "1.5rem",
-  left: "1.5rem",
+  top: "1rem",
+  left: "1rem",
   pointerEvents: "none",
-  font: monospace(12, 1.7),
 };
 
-const infoStyle: CSSProperties = {
-  ...overlayStyle,
-  left: "auto",
-  right: "1.5rem",
-  maxWidth: "min(24rem, calc(100% - 3rem))",
-  maxHeight: "calc(100% - 3rem)",
+const toolbarStyle: CSSProperties = {
+  position: "absolute",
+  top: "0.75rem",
+  right: "0.75rem",
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "flex-end",
+  alignItems: "center",
+  gap: "0.4rem",
+  maxWidth: "calc(100% - 1.5rem)",
+};
+
+const besideInspectorStyle: CSSProperties = {
+  right: `calc(${INSPECTOR_WIDTH} + 1.5rem)`,
+  maxWidth: `calc(100% - ${INSPECTOR_WIDTH} - 2.25rem)`,
+};
+
+const infoBoxStyle: CSSProperties = {
+  position: "absolute",
+  top: "calc(100% + 0.4rem)",
+  right: 0,
+  width: "max-content",
+  maxWidth: "min(24rem, 80vw)",
+  maxHeight: "60vh",
   overflowY: "auto",
   textAlign: "right",
-  pointerEvents: "auto",
-};
-
-const infoBesideInspectorStyle: CSSProperties = {
-  ...infoStyle,
-  right: `calc(${INSPECTOR_WIDTH} + 1.5rem)`,
-  maxWidth: `min(24rem, calc(100% - ${INSPECTOR_WIDTH} - 3rem))`,
-};
-
-const infoButtonStyle: CSSProperties = {
-  display: "inline-block",
-  width: "1.5em",
-  lineHeight: "1.5em",
-  textAlign: "center",
-  borderRadius: "50%",
-  cursor: "pointer",
 };
 
 const nameCellStyle: CSSProperties = {
@@ -168,11 +167,9 @@ function Swatch({ color, glyph = "━━", label }: SwatchProps) {
 }
 
 /** Name, counts, connectivity hash and a legend of `run`, and what is highlighted. */
-function RunOverlay({ run, palette, ink, muted, highlight, forceColoured, inspecting }: {
+function RunOverlay({ run, theme, highlight, forceColoured, inspecting }: {
   run: Run;
-  palette?: Partial<Palette>;
-  ink: string;
-  muted: string;
+  theme: Theme;
   highlight: PointGroup | null;
   /** Whether segments are coloured by force, which leaves their roles out of the legend. */
   forceColoured: boolean;
@@ -180,7 +177,8 @@ function RunOverlay({ run, palette, ink, muted, highlight, forceColoured, inspec
   inspecting: boolean;
 }) {
   const meta = run.topology.metadata;
-  const colors = resolvePalette(palette);
+  const { ink, muted } = theme.text;
+  const colors = theme.structure;
   const roles = new Set(segmentRoles(run.topology));
   const tubeCount = run.topology.tubes.data.length;
   const faceCount = run.topology.canopy_faces.data.length;
@@ -194,6 +192,7 @@ function RunOverlay({ run, palette, ink, muted, highlight, forceColoured, inspec
       style={{
         ...overlayStyle,
         color: muted,
+        font: themeFont(theme, 1, 1.6),
         maxWidth: inspecting ? `max(50%, calc(100% - ${INSPECTOR_WIDTH} - 3.5rem))` : undefined,
       }}
     >
@@ -231,8 +230,8 @@ function RunOverlay({ run, palette, ink, muted, highlight, forceColoured, inspec
   );
 }
 
-/** Play or pause, the playback speed, and whether the camera follows the kite. */
-function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, ink }: {
+/** Play or pause, the playback speed, and whether the camera follows the kite, as `settings` show them. */
+function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, settings }: {
   playing: boolean;
   onPlaying: (playing: boolean) => void;
   speed: number;
@@ -240,41 +239,72 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, ink }
   /** Whether the camera follows the kite, or undefined for a run with no kite. */
   follow?: boolean;
   onFollow: (follow: boolean) => void;
-  ink: string;
+  settings: ViewerSettings;
 }) {
+  const { theme, controls } = settings;
   return (
     <>
-      <button
-        type="button"
-        aria-label={playing ? "pause" : "play"}
-        onClick={() => onPlaying(!playing)}
-        style={{ ...buttonStyle, color: ink, width: "1.5em" }}
-      >
-        {playing ? "❚❚" : "▶"}
-      </button>
-      <select
-        aria-label="speed"
-        value={speed}
-        onChange={(event) => onSpeed(Number(event.target.value))}
-        style={plainSelect}
-      >
-        {SPEEDS.map((choice) => (
-          <option key={choice} value={choice}>
-            {choice}×
-          </option>
-        ))}
-      </select>
-      {follow !== undefined && (
+      {controls.play && (
+        <button
+          type="button"
+          aria-label={playing ? "pause" : "play"}
+          onClick={() => onPlaying(!playing)}
+          style={{ ...buttonStyle(theme, true), minWidth: "2.5em" }}
+        >
+          {playing ? "❚❚" : "▶"}
+        </button>
+      )}
+      {controls.speed && (
+        <select
+          aria-label="speed"
+          value={speed}
+          onChange={(event) => onSpeed(Number(event.target.value))}
+          style={selectStyle(theme)}
+        >
+          {SPEEDS.map((choice) => (
+            <option key={choice} value={choice}>
+              {choice}×
+            </option>
+          ))}
+        </select>
+      )}
+      {controls.follow && follow !== undefined && (
         <button
           type="button"
           aria-pressed={follow}
           onClick={() => onFollow(!follow)}
-          style={{ ...buttonStyle, color: follow ? ink : "inherit" }}
+          style={buttonStyle(theme, follow)}
         >
-          {follow ? "◉" : "○"} follow kite
+          follow kite
         </button>
       )}
     </>
+  );
+}
+
+/** One of the host's `action`s as a button: its icon alone where `narrow`, else with its label. */
+function ActionButton({ action, theme, narrow, onPress }: {
+  action: ViewerAction;
+  theme: Theme;
+  narrow: boolean;
+  onPress: () => void;
+}) {
+  const { label, icon } = action;
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={onPress}
+      style={{ ...buttonStyle(theme), display: "inline-flex", alignItems: "center", gap: "0.4em" }}
+    >
+      {icon && (
+        <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" aria-hidden fill="currentColor">
+          <path d={icon} />
+        </svg>
+      )}
+      {(!icon || !narrow) && label}
+    </button>
   );
 }
 
@@ -323,31 +353,29 @@ function SettingsRows({ title, settings, ink }: {
 }
 
 /**
- * An info button over the scene's top-right corner, or left of the inspector open there,
- * opening what produced the run: its kind, its other plain entries, and a titled group
- * for each object, such as its parameters.
+ * An info button opening what produced the run, in a box under it: its kind, its other
+ * plain entries, and a titled group for each object, such as its parameters.
  */
-export function RunInfo({ provenance, besideInspector = false, colours = CHROME }: {
+export function RunInfo({ provenance, theme = DEFAULT_SETTINGS.theme }: {
   provenance: RunProvenance;
-  besideInspector?: boolean;
-  /** The colours of the button, the box and its text. */
-  colours?: BoxColours;
+  /** The default theme where not given. */
+  theme?: Theme;
 }) {
-  const { ink, muted } = colours;
+  const { ink } = theme.text;
   const { kind, ...entries } = provenance;
   const plain = Object.entries(entries).filter(([, value]) => !isRecord(value));
   const groups = Object.entries(entries).flatMap(([title, value]) =>
     isRecord(value) ? [{ title, settings: value }] : [],
   );
   return (
-    <details style={{ ...(besideInspector ? infoBesideInspectorStyle : infoStyle), color: muted }}>
+    <details>
       <summary
         aria-label="how this run was made"
-        style={{ ...infoButtonStyle, border: `1px solid ${muted}`, color: ink }}
+        style={{ ...buttonStyle(theme), listStyle: "none", fontStyle: "italic" }}
       >
         i
       </summary>
-      <div style={{ ...boxOverScene(colours, 0.85), marginTop: "0.4rem" }}>
+      <div style={{ ...boxStyle(theme), ...infoBoxStyle }}>
         {kind && <p style={{ color: ink, margin: 0 }}>{kind}</p>}
         <table style={infoTableStyle}>
           <SettingsRows settings={Object.fromEntries(plain)} ink={ink} />
@@ -360,8 +388,42 @@ export function RunInfo({ provenance, besideInspector = false, colours = CHROME 
   );
 }
 
-/** What drawing `run` needs that stays the same over its frames. */
-function fixedOf(run: Run) {
+/**
+ * The host's `actions` and the run's info button, over the scene's top-right corner or
+ * left of the inspector open there. An action is called with the viewer's `state`.
+ */
+export function Toolbar({ actions, state, provenance, theme, narrow, besideInspector }: {
+  actions: ViewerAction[];
+  state: () => ViewerState;
+  /** What produced the run, or nothing for no info button. */
+  provenance?: RunProvenance;
+  theme: Theme;
+  /** Whether the viewer is narrow, as on a phone, where an action shows its icon alone. */
+  narrow: boolean;
+  besideInspector: boolean;
+}) {
+  if (actions.length === 0 && !provenance) return null;
+  return (
+    <div
+      role="toolbar"
+      style={{ ...toolbarStyle, ...(besideInspector ? besideInspectorStyle : {}), font: themeFont(theme) }}
+    >
+      {actions.map((action) => (
+        <ActionButton
+          key={action.label}
+          action={action}
+          theme={theme}
+          narrow={narrow}
+          onPress={() => action.onClick(state())}
+        />
+      ))}
+      {provenance && <RunInfo provenance={provenance} theme={theme} />}
+    </div>
+  );
+}
+
+/** What drawing `run` needs that stays the same over its frames, opening on `openPanels`. */
+function fixedOf(run: Run, openPanels: string[][]) {
   const forces = runForces(run);
   const { centre, span } = framing(run.frames[0]);
   return {
@@ -369,34 +431,24 @@ function fixedOf(run: Run) {
     centre,
     span,
     metresPerNewton: arrowScale(forces, span),
-    quantities: runQuantities(run),
+    quantities: runQuantities(run, openPanels),
     times: runTimes(run),
     path: kitePath(run),
   };
 }
 
-type LoadedRunProps = Pick<
-  SymAWEViewerProps,
-  "frame" | "onFrameChange" | "palette" | "theme" | "panels" | "showOverlay" | "children"
-> & { run: Run; background: string };
+type LoadedRunProps = Pick<SymAWEViewerProps, "frame" | "onFrameChange" | "actions"> & {
+  run: Run;
+  settings: ViewerSettings;
+};
 
 /** The scene, overlays and panels of a loaded `run`, playing from `frame` on load. */
-function LoadedRun({
-  run,
-  frame = 0,
-  onFrameChange,
-  background,
-  palette,
-  theme,
-  panels: panelsMode = "open",
-  showOverlay = true,
-  children,
-}: LoadedRunProps) {
-  const scene = resolveScene(theme);
-  const boxColours = { background, ink: scene.ink, muted: scene.muted };
+function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: LoadedRunProps) {
+  const { theme, controls } = settings;
+  const { scene } = theme;
   const { forces, centre, span, metresPerNewton, quantities, times, path } = useMemo(
-    () => fixedOf(run),
-    [run],
+    () => fixedOf(run, controls.open_panels),
+    [run, controls.open_panels],
   );
   const lastFrame = run.frames.length - 1;
 
@@ -419,22 +471,19 @@ function LoadedRun({
     onFrameChange?.(next);
   };
   usePlayback({ times, frame: current, playing, speed, onFrame: moveTo });
-  useSpaceToggle(() => setPlaying((was) => !was && lastFrame > 0));
+  useSpaceToggle(() => controls.play && setPlaying((was) => !was && lastFrame > 0));
+  const [sceneBox, sceneWidth] = useWidth();
 
-  const panels = panelsOfRun(panelChoice, run, quantities);
+  const panels = panelsOfRun(panelChoice, run, quantities, controls.open_panels);
   const setPanels = (next: string[][]) => setPanelChoice({ run, panels: next });
   const selectedQuantities = useMemo(
     () => (selected ? partQuantities(run, selected) : []),
     [run, selected],
   );
-  const colors = resolvePalette(palette);
-  const { compression, unloaded, tension } = colors;
   const spring = shownForces.spring ? forces.spring : undefined;
   const segmentColors = useMemo(
-    () =>
-      spring &&
-      forceColors(spring.rows[current], spring.limit, { compression, unloaded, tension }),
-    [spring, current, compression, unloaded, tension],
+    () => spring && forceColors(spring.rows[current], spring.limit, theme.forces),
+    [spring, current, theme.forces],
   );
   const arrows = useMemo(
     () =>
@@ -449,11 +498,19 @@ function LoadedRun({
     () => (follow && kite ? pathPoint(path, current) : null),
     [follow, kite, path, current],
   );
+  const select = controls.inspector ? setSelected : undefined;
+  const state = (): ViewerState => ({
+    run,
+    frame: current,
+    time: run.table.getChild("time") ? times[current] : null,
+    selection: selected,
+  });
 
   return (
     <>
-      <div style={sceneStyle}>
+      <div ref={sceneBox} style={sceneStyle}>
         <Canvas
+          flat
           camera={{
             position: [centre.x + span, centre.y + span * 0.4, centre.z + span],
             fov: 45,
@@ -466,53 +523,51 @@ function LoadedRun({
             setSelected(null);
           }}
         >
-          <color attach="background" args={[background]} />
-          {scene.fog && <fog attach="fog" args={[background, ...scene.fog]} />}
-          <ambientLight intensity={0.9} />
-          <directionalLight position={[1, 2, 1]} intensity={1.5} />
+          <color attach="background" args={[scene.sky]} />
+          {scene.fog && <fog attach="fog" args={[scene.sky, scene.fog.near, scene.fog.far]} />}
+          <Lights scene={scene} />
           <Structure
             run={run}
             frame={run.frames[current]}
-            palette={palette}
+            theme={theme}
             highlight={highlight}
-            unlit={scene.unlit}
             onPick={(pick: PointPick) => setHighlight((group) => nextGroup(pick, group))}
             segmentColors={segmentColors}
             selected={selected}
-            onSelect={setSelected}
+            onSelect={select}
           />
           {arrows.map(({ key, ends }) => (
-            <ForceArrowsView key={key} ends={ends} color={colors[key]} span={span} />
+            <ForceArrowsView key={key} ends={ends} color={theme.forces[key]} span={span} />
           ))}
           {kite && (
             <Trail
               path={path}
               from={trailStart(times, cleared, current)}
               to={current}
-              color={scene.trail}
+              color={scene.trail.colour}
+              width={scene.trail.width}
             />
           )}
-          <Ground theme={scene} span={span} />
+          <Ground scene={scene} span={span} />
           <CameraRig centre={centre} follow={followed} orbit={orbit} />
         </Canvas>
-        {showOverlay && (
+        {controls.legend && (
           <RunOverlay
             run={run}
-            palette={palette}
-            ink={scene.ink}
-            muted={scene.muted}
+            theme={theme}
             highlight={highlight}
             forceColoured={Boolean(spring)}
             inspecting={selected !== null}
           />
         )}
-        <ForceControls
-          forces={forces}
-          shown={shownForces}
-          palette={colors}
-          colours={boxColours}
-          onChange={setShownForces}
-        />
+        {controls.forces && (
+          <ForceControls
+            forces={forces}
+            shown={shownForces}
+            theme={theme}
+            onChange={setShownForces}
+          />
+        )}
         {selected && (
           <Inspector
             run={run}
@@ -520,30 +575,31 @@ function LoadedRun({
             quantities={selectedQuantities}
             frame={current}
             pinned={new Set(panels.flat())}
-            onPin={lastFrame > 0 ? (id) => setPanels([...panels, [id]]) : undefined}
+            onPin={
+              controls.pin && lastFrame > 0 ? (id) => setPanels([...panels, [id]]) : undefined
+            }
             onSelect={setSelected}
             onClose={() => setSelected(null)}
-            colours={boxColours}
+            theme={theme}
           />
         )}
-        {run.provenance && (
-          <RunInfo
-            provenance={run.provenance}
-            besideInspector={selected !== null}
-            colours={boxColours}
-          />
-        )}
-        {lastFrame > 0 && (
+        <Toolbar
+          actions={actions}
+          state={state}
+          provenance={controls.info ? run.provenance : undefined}
+          theme={theme}
+          narrow={sceneWidth < NARROW}
+          besideInspector={selected !== null}
+        />
+        {controls.readout && lastFrame > 0 && (
           <FlightReadout
             quantities={quantities}
             times={times}
             timed={Boolean(run.table.getChild("time"))}
             frame={current}
-            ink={scene.ink}
-            muted={scene.muted}
+            theme={theme}
           />
         )}
-        {children}
       </div>
       <RunPanels
         run={run}
@@ -552,9 +608,9 @@ function LoadedRun({
         onSeek={(next) => moveTo(next, true)}
         panels={panels}
         onPanelsChange={setPanels}
-        mode={panelsMode}
-        theme={scene}
-        controls={
+        controls={controls}
+        theme={theme}
+        transport={
           <Transport
             playing={playing}
             onPlaying={setPlaying}
@@ -562,7 +618,7 @@ function LoadedRun({
             onSpeed={setSpeed}
             follow={kite ? follow : undefined}
             onFollow={setFollow}
-            ink={scene.ink}
+            settings={settings}
           />
         }
       />
@@ -571,16 +627,48 @@ function LoadedRun({
 }
 
 /**
- * Drop-in run viewer: give it a `src` or `data` and size its parent. It brings
- * its own canvas, camera framing and styling, and depends on no CSS framework.
- * A run of more than one frame plays on load, looping at real time.
+ * The settings `source` gives, resolved at once where it is a built-in or the settings
+ * themselves and fetched where it is a URL, or why they were refused.
+ */
+function useSettings(source?: SettingsSource): { settings?: ViewerSettings; error?: Error } {
+  const key = typeof source === "string" ? source : JSON.stringify(source ?? {});
+  const url = typeof source === "string" && isSettingsUrl(source) ? source : null;
+  const now = useMemo(() => {
+    if (url) return {};
+    try {
+      const settings =
+        typeof source === "string" ? builtInSettings(source) : resolveSettings(source ?? {});
+      return { settings };
+    } catch (error) {
+      return { error: error as Error };
+    }
+  }, [key]);
+  const [fetched, setFetched] = useState<{ url: string; settings?: ViewerSettings; error?: Error }>();
+  useEffect(() => {
+    if (!url) return;
+    let live = true;
+    loadSettings(url).then(
+      (settings) => live && setFetched({ url, settings }),
+      (error: Error) => live && setFetched({ url, error }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  if (!url) return now;
+  return fetched?.url === url ? fetched : {};
+}
+
+/**
+ * Drop-in run viewer: give it a `src` or `data` and size its parent. Everything inside
+ * its box is its own: the scene, the panels, the controls and how they look, which
+ * `settings` choose. A run of more than one frame plays on load, looping at real time.
  */
 export function SymAWEViewer({
   src,
   data,
   fetchOptions,
-  background = CHROME.background,
-  theme,
+  settings: source,
   className,
   style,
   onLoad,
@@ -588,8 +676,9 @@ export function SymAWEViewer({
   ...view
 }: SymAWEViewerProps) {
   const [loaded, setLoaded] = useState<{ run: Run; id: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const { ink, muted } = resolveScene(theme);
+  const [runError, setRunError] = useState<string | null>(null);
+  const { settings, error: settingsError } = useSettings(source);
+  const theme = (settings ?? DEFAULT_SETTINGS).theme;
 
   const latest = useRef({ fetchOptions, onLoad, onError });
   latest.current = { fetchOptions, onLoad, onError };
@@ -606,11 +695,15 @@ export function SymAWEViewer({
   });
 
   useEffect(() => {
+    if (settingsError) latest.current.onError?.(settingsError);
+  }, [settingsError]);
+
+  useEffect(() => {
     let live = true;
     const fail = (err: unknown) => {
       if (!live) return;
       const wrapped = err instanceof Error ? err : new Error(String(err));
-      setError(wrapped.message);
+      setRunError(wrapped.message);
       latest.current.onError?.(wrapped);
     };
     const succeed = (run: Run) => {
@@ -620,7 +713,7 @@ export function SymAWEViewer({
     };
 
     setLoaded(null);
-    setError(null);
+    setRunError(null);
 
     if (data) {
       try {
@@ -639,34 +732,37 @@ export function SymAWEViewer({
     };
   }, [src, data]);
 
-  if (error) {
+  const outer: CSSProperties = {
+    background: theme.scene.sky,
+    color: theme.text.muted,
+    font: themeFont(theme, 1, 1.6),
+  };
+  const failure = settingsError
+    ? { what: "settings", message: settingsError.message }
+    : runError && { what: "run", message: runError };
+
+  if (failure) {
     return (
-      <div ref={box} className={className} style={{ ...centred, ...style }}>
+      <div ref={box} className={className} style={{ ...centred, ...outer, ...style }}>
         <div style={{ maxWidth: "36rem", padding: "2rem" }}>
-          <p style={{ color: CHROME.warning, margin: 0 }}>failed to load run</p>
-          <p style={{ color: ink, marginTop: "0.75rem" }}>{error}</p>
+          <p style={{ color: theme.text.warning, margin: 0 }}>failed to load {failure.what}</p>
+          <p style={{ color: theme.text.ink, marginTop: "0.75rem" }}>{failure.message}</p>
         </div>
       </div>
     );
   }
 
-  if (!loaded) {
+  if (!loaded || !settings) {
     return (
-      <div ref={box} className={className} style={{ ...centred, ...style }}>
-        <p style={{ color: muted, margin: 0 }}>loading…</p>
+      <div ref={box} className={className} style={{ ...centred, ...outer, ...style }}>
+        <p style={{ margin: 0 }}>loading…</p>
       </div>
     );
   }
 
   return (
-    <div ref={box} className={className} style={{ ...column, background, ...style }}>
-      <LoadedRun
-        key={loaded.id}
-        run={loaded.run}
-        background={background}
-        theme={theme}
-        {...view}
-      />
+    <div ref={box} className={className} style={{ ...column, ...outer, ...style }}>
+      <LoadedRun key={loaded.id} run={loaded.run} settings={settings} {...view} />
     </div>
   );
 }

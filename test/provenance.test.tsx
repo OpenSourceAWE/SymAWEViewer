@@ -2,7 +2,8 @@ import { tableFromIPC, tableToIPC } from "apache-arrow";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { INSPECTOR_WIDTH } from "../src/Inspector";
-import { RunInfo } from "../src/SymAWEViewer";
+import { DEFAULT_THEME, resolveSettings } from "../src/settings";
+import { RunInfo, Toolbar } from "../src/SymAWEViewer";
 import { decodeRun } from "../src/topology";
 import { fixture, V3_RUN } from "./fixtures";
 
@@ -46,7 +47,8 @@ describe("a run's provenance", () => {
 
 describe("RunInfo", () => {
   const html = renderToStaticMarkup(<RunInfo provenance={PROVENANCE} />);
-  const row = (name: string, value: string) => `>${name}</th><td style="color:#d7dae1;vertical-align:top">${value}<`;
+  const row = (name: string, value: string) =>
+    `>${name}</th><td style="color:${DEFAULT_THEME.text.ink};vertical-align:top">${value}<`;
 
   it("opens from an info button", () => {
     expect(html).toMatch(/^<details[^>]*><summary aria-label="how this run was made"/);
@@ -71,11 +73,24 @@ describe("RunInfo", () => {
     expect(html).toContain(row("packages/SymbolicAWEModels", "0.9.1"));
   });
 
-  it("sits left of an open inspector rather than over its header", () => {
-    const right = (markup: string) => markup.match(/^<details style="[^"]*right:([^;"]*)/)![1];
-    const beside = renderToStaticMarkup(<RunInfo provenance={PROVENANCE} besideInspector />);
-    expect(right(html)).toBe("1.5rem");
-    expect(right(beside)).toBe(`calc(${INSPECTOR_WIDTH} + 1.5rem)`);
+  it("sits in the toolbar, left of an open inspector rather than over its header", () => {
+    const toolbar = (besideInspector: boolean) =>
+      renderToStaticMarkup(
+        <Toolbar
+          actions={[]}
+          state={() => {
+            throw new Error("no action to call");
+          }}
+          provenance={PROVENANCE}
+          theme={DEFAULT_THEME}
+          narrow={false}
+          besideInspector={besideInspector}
+        />,
+      );
+    const right = (markup: string) => markup.match(/^<div role="toolbar" style="[^"]*right:([^;"]*)/)![1];
+    expect(toolbar(false)).toContain("how this run was made");
+    expect(right(toolbar(false))).toBe("0.75rem");
+    expect(right(toolbar(true))).toBe(`calc(${INSPECTOR_WIDTH} + 1.5rem)`);
   });
 
   it("shows only the kind of a run key that gives nothing else", () => {
@@ -85,11 +100,11 @@ describe("RunInfo", () => {
   });
 });
 
-describe("RunInfo over a themed scene", () => {
-  it("writes its entries in the host's ink", () => {
-    const colours = { background: "#d6d6e4", ink: "#505880", muted: "#8f95b8" };
-    const html = renderToStaticMarkup(<RunInfo provenance={PROVENANCE} colours={colours} />);
-    expect(html).toContain('>kite</th><td style="color:#505880;vertical-align:top">v3<');
-    expect(html).not.toContain("#d7dae1");
+describe("RunInfo in another theme", () => {
+  it("writes its entries in the theme's ink", () => {
+    const { theme } = resolveSettings({ theme: { text: { ink: "#123456" } } });
+    const html = renderToStaticMarkup(<RunInfo provenance={PROVENANCE} theme={theme} />);
+    expect(html).toContain('>kite</th><td style="color:#123456;vertical-align:top">v3<');
+    expect(html).not.toContain(DEFAULT_THEME.text.ink);
   });
 });
