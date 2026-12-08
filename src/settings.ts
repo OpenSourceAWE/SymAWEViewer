@@ -85,7 +85,9 @@ export function settingsProblems(settings: unknown): string[] {
 
 /** `override` over `base`, object by object; anything else `override` gives replaces. */
 function merged<T>(base: T, override: unknown): T {
-  if (!isRecord(base) || !isRecord(override)) return (override === undefined ? base : override) as T;
+  if (!isRecord(base) || !isRecord(override)) {
+    return (override === undefined ? base : override) as T;
+  }
   const out: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(override)) out[key] = merged(base[key], value);
   return out as T;

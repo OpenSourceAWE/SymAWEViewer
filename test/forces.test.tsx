@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { ForceControls, NO_FORCES_SHOWN, springGradient } from "../src/ForceControls";
 import { arrowMatrices, forceColors } from "../src/Structure";
-import { DEFAULT_THEME, resolveSettings } from "../src/settings";
+import { DEFAULT_THEME, resolveSettings, type ForceColours } from "../src/settings";
 import { arrowEnds, arrowScale, runForces, type RunForces } from "../src/quantities";
 import { columnValues, decodeRun, type Run } from "../src/topology";
 import type { Vec3 } from "../src/generated/structure";
@@ -77,14 +77,24 @@ describe("forceColors", () => {
   });
 
   it("passes each colour of the scale at its even share of the limit", () => {
-    const scale = { unloaded: "#000000", tension: ["#ff0000", "#00ff00"], compression: ["#0000ff"] };
+    const scale: ForceColours = {
+      ...colours,
+      unloaded: "#000000",
+      tension: ["#ff0000", "#00ff00"],
+      compression: ["#0000ff"],
+    };
     const colors = forceColors([100, 200], 200, scale);
     expectRgb(colors.subarray(0, 3), "#ff0000");
     expectRgb(colors.subarray(6, 9), "#00ff00");
   });
 
   it("gives equal forces of either sign the same share of the scale", () => {
-    const poles = { compression: ["#ff0000"], unloaded: "#000000", tension: ["#00ff00"] };
+    const poles: ForceColours = {
+      ...colours,
+      compression: ["#ff0000"],
+      unloaded: "#000000",
+      tension: ["#00ff00"],
+    };
     const colors = forceColors([-100, 100], 200, poles);
     expect(colors[0]).toBeGreaterThan(0);
     expect(colors[0]).toBeCloseTo(colors[7], 6);
@@ -106,8 +116,13 @@ describe("forceColors", () => {
   });
 
   it("draws its legend from most compressive through unloaded to most tensile", () => {
-    const scale = { unloaded: "#000000", tension: ["#111111", "#222222"], compression: ["#333333", "#444444"] };
-    expect(springGradient({ ...colours, ...scale })).toBe(
+    const scale: ForceColours = {
+      ...colours,
+      unloaded: "#000000",
+      tension: ["#111111", "#222222"],
+      compression: ["#333333", "#444444"],
+    };
+    expect(springGradient(scale)).toBe(
       "linear-gradient(to right, #444444, #333333, #000000, #111111, #222222)",
     );
   });

@@ -76,20 +76,11 @@ function spanMatrix(start: THREE.Vector3, end: THREE.Vector3, diameter: number):
 export function tubeMatrices(run: Run, ends: Float32Array): THREE.Matrix4[] {
   const diameters = optionalColumnValues<number>(run.topology.tubes, "diameter");
   if (!diameters) return [];
-  return pairMatrices(ends, diameters.map((_, i) => i), (i) => diameters[i]);
-}
-
-/** A matrix per pair `rows` of flat `ends` placing a unit cylinder `diameter` wide between them. */
-function pairMatrices(
-  ends: Float32Array,
-  rows: number[],
-  diameter: (row: number) => number,
-): THREE.Matrix4[] {
-  return rows.map((row) =>
+  return diameters.map((diameter, row) =>
     spanMatrix(
       new THREE.Vector3().fromArray(ends, row * 6),
       new THREE.Vector3().fromArray(ends, row * 6 + 3),
-      diameter(row),
+      diameter,
     ),
   );
 }

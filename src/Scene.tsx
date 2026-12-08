@@ -23,9 +23,12 @@ export function gridReach(scene: SceneTheme, span: number): number {
 /**
  * Flat `[x, y, z, ...]` ends of the grid's lines on the ground, in three.js axes, out to
  * `reach` [m] from the origin: the fine lines every `cell_size` and the bold lines every
- * `section_size`, apart.
+ * `section_size` apart, each cut into `section_size` long pieces so fog reaches along it.
  */
-export function gridLines(scene: SceneTheme, reach: number): { cells: Float32Array; sections: Float32Array } {
+export function gridLines(
+  scene: SceneTheme,
+  reach: number,
+): { cells: Float32Array; sections: Float32Array } {
   const { cell_size, section_size } = scene.grid;
   const end = Math.ceil(reach / section_size) * section_size;
   const cells: number[] = [];
@@ -33,13 +36,21 @@ export function gridLines(scene: SceneTheme, reach: number): { cells: Float32Arr
   for (let i = -Math.round(end / cell_size); i * cell_size <= end; i++) {
     const at = i * cell_size;
     const bold = Math.abs(at / section_size - Math.round(at / section_size)) < 1e-6;
-    (bold ? sections : cells).push(at, 0, -end, at, 0, end, -end, 0, at, end, 0, at);
+    const lines = bold ? sections : cells;
+    for (let from = -end; from < end; from += section_size) {
+      const to = from + section_size;
+      lines.push(at, 0, from, at, 0, to, from, 0, at, to, 0, at);
+    }
   }
   return { cells: Float32Array.from(cells), sections: Float32Array.from(sections) };
 }
 
 /** Lines between each pair of points in flat `ends`, in `color` at `opacity`. */
-function GridLines({ ends, color, opacity }: { ends: Float32Array; color: string; opacity: number }) {
+function GridLines({ ends, color, opacity }: {
+  ends: Float32Array;
+  color: string;
+  opacity: number;
+}) {
   return (
     <lineSegments>
       <bufferGeometry>

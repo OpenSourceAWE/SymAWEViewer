@@ -87,7 +87,8 @@ describe("RunInfo", () => {
           besideInspector={besideInspector}
         />,
       );
-    const right = (markup: string) => markup.match(/^<div role="toolbar" style="[^"]*right:([^;"]*)/)![1];
+    const right = (markup: string) =>
+      markup.match(/^<div role="toolbar" style="[^"]*right:([^;"]*)/)![1];
     expect(toolbar(false)).toContain("how this run was made");
     expect(right(toolbar(false))).toBe("0.75rem");
     expect(right(toolbar(true))).toBe(`calc(${INSPECTOR_WIDTH} + 1.5rem)`);

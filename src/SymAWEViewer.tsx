@@ -59,7 +59,7 @@ export interface ViewerState {
 /** A button of the host's, drawn in the viewer's toolbar in the viewer's theme. */
 export interface ViewerAction {
   label: string;
-  /** SVG path data in a 24 × 24 box, drawn in the theme's ink; on a narrow viewer, in place of the label. */
+  /** SVG path data in a 24 × 24 box, drawn in ink; on a narrow viewer it stands for the label. */
   icon?: string;
   onClick: (state: ViewerState) => void;
 }
@@ -230,7 +230,7 @@ function RunOverlay({ run, theme, highlight, forceColoured, inspecting }: {
   );
 }
 
-/** Play or pause, the playback speed, and whether the camera follows the kite, as `settings` show them. */
+/** Play or pause, the playback speed, and following the kite, those `settings` show. */
 function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, settings }: {
   playing: boolean;
   onPlaying: (playing: boolean) => void;
@@ -406,7 +406,11 @@ export function Toolbar({ actions, state, provenance, theme, narrow, besideInspe
   return (
     <div
       role="toolbar"
-      style={{ ...toolbarStyle, ...(besideInspector ? besideInspectorStyle : {}), font: themeFont(theme) }}
+      style={{
+        ...toolbarStyle,
+        ...(besideInspector ? besideInspectorStyle : {}),
+        font: themeFont(theme),
+      }}
     >
       {actions.map((action) => (
         <ActionButton
@@ -626,11 +630,17 @@ function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: Lo
   );
 }
 
+/** Settings once resolved, or why they were refused; neither while they are fetched. */
+interface LoadedSettings {
+  settings?: ViewerSettings;
+  error?: Error;
+}
+
 /**
  * The settings `source` gives, resolved at once where it is a built-in or the settings
  * themselves and fetched where it is a URL, or why they were refused.
  */
-function useSettings(source?: SettingsSource): { settings?: ViewerSettings; error?: Error } {
+function useSettings(source?: SettingsSource): LoadedSettings {
   const key = typeof source === "string" ? source : JSON.stringify(source ?? {});
   const url = typeof source === "string" && isSettingsUrl(source) ? source : null;
   const now = useMemo(() => {
@@ -643,7 +653,7 @@ function useSettings(source?: SettingsSource): { settings?: ViewerSettings; erro
       return { error: error as Error };
     }
   }, [key]);
-  const [fetched, setFetched] = useState<{ url: string; settings?: ViewerSettings; error?: Error }>();
+  const [fetched, setFetched] = useState<{ url: string } & LoadedSettings>();
   useEffect(() => {
     if (!url) return;
     let live = true;

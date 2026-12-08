@@ -14,7 +14,8 @@ import {
   settingsProblems,
 } from "../src/settings";
 import { defaultPanels, runQuantities } from "../src/quantities";
-import { SymAWEViewer, Toolbar, type ViewerState } from "../src/SymAWEViewer";
+import { gridLines } from "../src/Scene";
+import { SymAWEViewer, Toolbar, type ViewerAction, type ViewerState } from "../src/SymAWEViewer";
 import { decodeRun } from "../src/topology";
 import { fixture, V3_RUN } from "./fixtures";
 
@@ -123,12 +124,19 @@ describe("the toolbar", () => {
   const run = decodeRun(fixture(V3_RUN));
   const theme = DEFAULT_SETTINGS.theme;
   const state = (): ViewerState => ({ run, frame: 7, time: 0.35, selection: null });
-  const share = { label: "share", icon: "M0 0h24v24H0z", onClick: () => {} };
+  const toolbar = (actions: ViewerAction[], narrow = false) => (
+    <Toolbar
+      actions={actions}
+      state={state}
+      theme={theme}
+      narrow={narrow}
+      besideInspector={false}
+    />
+  );
+  const share: ViewerAction = { label: "share", icon: "M0 0h24v24H0z", onClick: () => {} };
 
   it("draws each action in the theme's outline, with its icon and label", () => {
-    const html = renderToStaticMarkup(
-      <Toolbar actions={[share]} state={state} theme={theme} narrow={false} besideInspector={false} />,
-    );
+    const html = renderToStaticMarkup(toolbar([share]));
     expect(html).toContain('aria-label="share"');
     expect(html).toContain('<path d="M0 0h24v24H0z"');
     expect(html).toContain(`border:2px solid ${theme.surface.border}`);
@@ -136,10 +144,7 @@ describe("the toolbar", () => {
   });
 
   it("shows an action's icon alone on a narrow viewer, and its label where it has none", () => {
-    const narrow = (actions: (typeof share)[]) =>
-      renderToStaticMarkup(
-        <Toolbar actions={actions} state={state} theme={theme} narrow besideInspector={false} />,
-      );
+    const narrow = (actions: ViewerAction[]) => renderToStaticMarkup(toolbar(actions, true));
     expect(narrow([share])).not.toContain(">share</button>");
     expect(narrow([{ label: "save", onClick: () => {} }])).toContain(">save</button>");
   });
@@ -150,11 +155,7 @@ describe("the toolbar", () => {
     document.body.append(container);
     const root = createRoot(container);
     const action = { label: "save", onClick: (at: ViewerState) => pressed.push(at) };
-    await act(async () =>
-      root.render(
-        <Toolbar actions={[action]} state={state} theme={theme} narrow={false} besideInspector={false} />,
-      ),
-    );
+    await act(async () => root.render(toolbar([action])));
     const button = container.querySelector('[aria-label="save"]')!;
     await act(async () => button.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(pressed).toEqual([state()]);
@@ -162,11 +163,7 @@ describe("the toolbar", () => {
   });
 
   it("is left out with no action and no info to show", () => {
-    expect(
-      renderToStaticMarkup(
-        <Toolbar actions={[]} state={state} theme={theme} narrow={false} besideInspector={false} />,
-      ),
-    ).toBe("");
+    expect(renderToStaticMarkup(toolbar([]))).toBe("");
   });
 });
 
@@ -191,5 +188,29 @@ describe("the viewer given settings it refuses", () => {
       'settings refused: theme.text.ink is "ink", but must be a colour as #rrggbb',
     ]);
     await act(async () => root.unmount());
+  });
+});
+
+describe("the ground grid", () => {
+  const scene = DEFAULT_SETTINGS.theme.scene;
+  const { cells, sections } = gridLines(scene, 250);
+  const pieces = (ends: Float32Array) =>
+    Array.from({ length: ends.length / 6 }, (_, i) => Array.from(ends.subarray(i * 6, i * 6 + 6)));
+
+  it("draws bold lines every section and fine lines every cell between them", () => {
+    const boldAt = new Set(pieces(sections).map(([x, , , x2]) => (x === x2 ? x : undefined)));
+    const fineAt = new Set(pieces(cells).map(([x, , , x2]) => (x === x2 ? x : undefined)));
+    expect([...boldAt].filter((x) => x !== undefined).sort((a, b) => a! - b!)).toEqual([
+      -300, -200, -100, 0, 100, 200, 300,
+    ]);
+    expect(fineAt.has(25)).toBe(true);
+    expect(fineAt.has(100)).toBe(false);
+  });
+
+  it("lies on the ground, cut into pieces no longer than a section so fog reaches along it", () => {
+    for (const [x, y, z, x2, y2, z2] of pieces(cells).concat(pieces(sections))) {
+      expect([y, y2]).toEqual([0, 0]);
+      expect(Math.hypot(x2 - x, z2 - z)).toBeLessThanOrEqual(scene.grid.section_size);
+    }
   });
 });

@@ -82,9 +82,10 @@ async function settingsModules() {
   }
   const builtIns = Object.fromEntries(files);
 
+  const defaults = JSON.stringify(builtIns[DEFAULT_SETTINGS], null, 2);
   const settings = `${types}
-/** The settings every field left out takes its value from, ${SETTINGS_DIR}${DEFAULT_SETTINGS}.yml. */
-export const DEFAULT_SETTINGS: ViewerSettings = ${JSON.stringify(builtIns[DEFAULT_SETTINGS], null, 2)};
+/** The settings each field left out comes from, ${SETTINGS_DIR}${DEFAULT_SETTINGS}.yml. */
+export const DEFAULT_SETTINGS: ViewerSettings = ${defaults};
 
 /** Each settings file of ${SETTINGS_DIR}, by its name. */
 export const BUILT_IN_FILES: Record<string, unknown> = ${JSON.stringify(builtIns, null, 2)};

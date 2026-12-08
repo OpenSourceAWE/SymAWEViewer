@@ -164,6 +164,20 @@ export function useWidth() {
   return [ref, width] as const;
 }
 
+const readoutStyle: CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  gap: "0.5rem",
+};
+
+/** One line that cuts off what does not fit, so the panel keeps its height as values change. */
+const readoutLineStyle: CSSProperties = {
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  minWidth: 0,
+};
+
 /** The labelled value of each line at frame `read`, the legend of a panel. */
 function PanelReadout({ quantities, read, theme, onRemove }: {
   quantities: Quantity[];
@@ -172,8 +186,8 @@ function PanelReadout({ quantities, read, theme, onRemove }: {
   onRemove?: () => void;
 }) {
   return (
-    <div style={{ ...barStyle, justifyContent: "space-between" }}>
-      <span>
+    <div style={readoutStyle}>
+      <span style={readoutLineStyle}>
         {quantities.map((quantity, line) => (
           <span key={quantity.id} style={{ marginRight: "0.75rem", whiteSpace: "nowrap" }}>
             {quantities.length > 1 && <span style={{ color: seriesColor(theme, line) }}>━ </span>}
@@ -220,7 +234,13 @@ export function PanelAxes({ valueTicks, xTicks, x, y, right, theme }: {
             stroke={muted}
             strokeOpacity={0.25}
           />
-          <text x={MARGIN.left - 4} y={y(tick) + 3} textAnchor="end" fontSize={fontSize} fill={muted}>
+          <text
+            x={MARGIN.left - 4}
+            y={y(tick) + 3}
+            textAnchor="end"
+            fontSize={fontSize}
+            fill={muted}
+          >
             {formatValue(tick)}
           </text>
         </g>
@@ -288,7 +308,12 @@ export function TimePanel({
 
   return (
     <div style={panelStyle(theme)}>
-      <PanelReadout quantities={quantities} read={hovered ?? frame} theme={theme} onRemove={onRemove} />
+      <PanelReadout
+        quantities={quantities}
+        read={hovered ?? frame}
+        theme={theme}
+        onRemove={onRemove}
+      />
       <div ref={box}>
       <svg
         width={width}
@@ -377,7 +402,7 @@ export interface RunPanelsProps {
   onPanelsChange: (panels: string[][]) => void;
   /** Drawn before the scrubber, such as play and pause. */
   transport?: ReactNode;
-  /** Whether the panels show, and which of their controls; the default settings' where not given. */
+  /** Whether the panels show, and which of their controls; the defaults where not given. */
   controls?: Controls;
   /** The default theme where not given. */
   theme?: Theme;
