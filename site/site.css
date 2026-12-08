@@ -41,23 +41,11 @@ button {
 }
 
 .viewer {
-  height: min(70vh, 44rem);
+  height: min(85vh, 56rem);
   margin-top: 1rem;
   border: 1px solid #1b2030;
   border-radius: 6px;
   overflow: hidden;
-}
-
-.frames {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  margin-top: 0.5rem;
-  color: var(--muted);
-}
-
-.frames input {
-  flex: 1;
 }
 
 article {

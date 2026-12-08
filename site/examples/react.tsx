@@ -12,23 +12,17 @@ function App() {
       {/* The viewer fills its parent: the parent is what gets a size. */}
       <div style={{ flex: 1, minHeight: 0 }}>
         <SymAWEViewer
-          src="../runs/v3_beam_structure.arrow"
-          frame={frame}
+          src="../runs/v3_psm_sim.arrow"
           onLoad={setRun}
+          onFrameChange={setFrame}
           onError={(failure) => setError(failure.message)}
         />
       </div>
       <footer style={{ padding: "0.5rem", font: "13px system-ui", color: "#c8ccd4" }}>
-        {error ?? (run ? `${run.topology.metadata.name}, ${run.frames.length} frames` : "…")}
-        {run && run.frames.length > 1 && (
-          <input
-            type="range"
-            min={0}
-            max={run.frames.length - 1}
-            value={frame}
-            onChange={(event) => setFrame(Number(event.target.value))}
-          />
-        )}
+        {error ??
+          (run
+            ? `${run.topology.metadata.name}, frame ${frame + 1} of ${run.frames.length}`
+            : "…")}
       </footer>
     </div>
   );

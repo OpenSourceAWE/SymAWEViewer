@@ -5,43 +5,64 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 
 const OUTPUT = new URL("../site/dist/images/", import.meta.url);
-const VIEWPORT = { width: 1200, height: 1000 };
+// Tall enough that the page never scrolls under a gesture.
+const VIEWPORT = { width: 1200, height: 1200 };
 const WHEEL_STEP = 100;
 // The orbit controls damp each gesture out over about this long.
 const SETTLE_MS = 1500;
 
 /**
  * Mouse gestures on the viewer, positions as fractions of its width and height:
- * `orbit` drags from the centre by [dx, dy], `pan` right-drags [from, to], and
- * `zoom` turns the wheel in that many steps.
+ * `orbit` drags from the centre by [dx, dy], `pan` right-drags [from, to], `zoom`
+ * turns the wheel in that many steps, and `click` clicks at [x, y].
  */
-const FRONT_OF_KITE = [
-  { orbit: [0.5, 0] },
-  { pan: [[0.5, 0.08], [0.5, 0.5]] },
-];
+const FRONT_OF_KITE = [{ orbit: [0.5, 0] }, { orbit: [0.187, 0] }];
 const BEAM_KITE = [
   ...FRONT_OF_KITE,
+  { pan: [[0.5, 0.078], [0.5, 0.452]] },
   { zoom: 28 },
-  { pan: [[0.5, 0.75], [0.55, 0.66]] },
+  { pan: [[0.6, 0.6], [0.544, 0.512]] },
   { zoom: 5 },
+  { pan: [[0.4, 0.3], [0.46, 0.497]] },
 ];
 
+/** The V3 flight paused at 2 s, following the kite, with spring forces and aero arrows. */
+async function flightWithForces(viewer) {
+  await viewer.getByLabel("time").fill("40");
+  await viewer.getByText("follow kite").click();
+  await viewer.getByLabel("spring force").check();
+  await viewer.getByLabel("aero force arrows").check();
+}
+
+const FLIGHT_CLOSE = [{ zoom: 35 }];
+
+/**
+ * Each image: the run it shows, what is set through the viewer's controls first,
+ * and the gestures that frame it.
+ */
 const SHOTS = [
   { file: "v3_beam_kite.png", run: "v3_beam_structure", gestures: BEAM_KITE },
   {
     file: "v3_beam_bridle.png",
     run: "v3_beam_structure",
-    gestures: [...BEAM_KITE, { pan: [[0.72, 0.7], [0.7, 0.62]] }, { zoom: 5 }],
+    gestures: [...BEAM_KITE, { zoom: 6 }, { pan: [[0.7, 0.7], [0.6766, 0.559]] }],
   },
   {
     file: "v3_psm_kite.png",
     run: "v3_psm_structure",
-    gestures: [
-      ...FRONT_OF_KITE,
-      { zoom: 20 },
-      { pan: [[0.5, 0.75], [0.56, 0.62]] },
-      { zoom: 3 },
-    ],
+    gestures: [...FRONT_OF_KITE, { pan: [[0.5, 0.106], [0.5, 0.48]] }, { zoom: 18 }],
+  },
+  {
+    file: "v3_flight.png",
+    run: "v3_psm_sim",
+    prepare: flightWithForces,
+    gestures: FLIGHT_CLOSE,
+  },
+  {
+    file: "v3_inspect.png",
+    run: "v3_psm_sim",
+    prepare: flightWithForces,
+    gestures: [...FLIGHT_CLOSE, { click: [0.459, 0.556] }],
   },
 ];
 
@@ -80,6 +101,8 @@ async function perform(page, box, gesture) {
     await drag(page, at(centre), at([0.5 + dx, 0.5 + dy]), "left");
   } else if (gesture.pan) {
     await drag(page, at(gesture.pan[0]), at(gesture.pan[1]), "right");
+  } else if (gesture.click) {
+    await page.mouse.click(...at(gesture.click));
   } else {
     await page.mouse.move(...at(centre));
     for (let step = 0; step < gesture.zoom; step++) {
@@ -99,13 +122,17 @@ try {
   mkdirSync(OUTPUT, { recursive: true });
   const site = server.resolvedUrls.local[0];
   await checkPages(await browser.newPage({ viewport: VIEWPORT }), site);
-  const page = await browser.newPage({ viewport: VIEWPORT });
+  // Paused on load, so a shot of a flight shows the frame it seeks to.
+  const page = await browser.newPage({ viewport: VIEWPORT, reducedMotion: "reduce" });
+  // Software rendering on a busy machine can take longer than the 30 s default.
+  page.setDefaultTimeout(120_000);
   for (const shot of SHOTS) {
     await page.goto(new URL(`?run=${shot.run}`, site).href);
     const viewer = page.locator(".viewer");
     await viewer.getByText("click a point").waitFor();
     // The orbit controls ignore drags until the canvas has settled.
     await page.waitForTimeout(500);
+    await shot.prepare?.(viewer);
     const box = await viewer.boundingBox();
     for (const gesture of shot.gestures) await perform(page, box, gesture);
     await viewer.screenshot({ path: new URL(shot.file, OUTPUT).pathname });

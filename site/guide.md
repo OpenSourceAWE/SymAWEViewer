@@ -1,6 +1,6 @@
 # Using SymAWEViewer from your own software
 
-SymAWEViewer is a window onto a simulation run. Your application decides where the window goes and how large it is, and hands it a run. Everything inside the window is the viewer's: the 3D scene, the camera and its controls, the overlay and legend, and what a click on the kite highlights. You change what it shows through its props, never by reaching into it.
+SymAWEViewer is a window onto a simulation run. Your application decides where the window goes and how large it is, and hands it a run. Everything inside the window is the viewer's: the 3D scene, the camera and its controls, playback and the time cursor, the 2D panels, the overlay and legend, and what a click on the kite inspects. You change what it shows through its props, never by reaching into it.
 
 Every example on this page is a file the site's own build compiles and serves, so none of them can drift from the component. Each one runs live: open it beside the code.
 
@@ -44,23 +44,26 @@ There are three ways to hand it a run:
 
 <!-- example: examples/bytes.tsx -->
 
-Changing `src` or `data` loads the new run and resets what was highlighted. A run that fails to load, decode or verify shows its reason in the window and goes to `onError`.
+Changing `src` or `data` loads the new run and resets what was inspected and which panels are open. A run that fails to load, decode or verify shows its reason in the window and goes to `onError`.
 
 ## Props and callbacks
 
 | Prop | What it does |
 | --- | --- |
 | `src`, `data`, `fetchOptions` | The run, as above. |
-| `frame` | Which of the run's frames to draw, from 0. Past the last frame it draws the last. |
+| `frame` | Moves the time cursor to this frame, from 0. Past the last frame it draws the last. |
+| `onFrameChange(frame)` | Called with the frame the cursor moved to, by playback, the scrubber or a click in a panel: the React example above shows it in its footer. |
 | `onLoad(run)` | Called once a run is decoded, with its topology and frames: use it for the frame count, the kite's name or the connectivity hash. |
 | `onError(error)` | Called when a run fails to load, decode or verify. |
 | `palette` | Recolours any part: segment roles, tubes, canopy, anchors, highlight. |
-| `background` | The scene's background colour. |
+| `background` | The scene's background colour, and its fog's. |
+| `theme` | Ground, grid, fog, trail, lighting and the colour of text and controls. |
+| `panels` | `"open"` (the default), `"collapsed"` or `"hidden"`: the 2D panels under the scene. |
 | `showOverlay` | The name, counts and legend over the top-left corner; on by default. |
 | `className`, `style` | On the viewer's outer box. |
 | `children` | Your own chrome, drawn over the scene inside the viewer's box. |
 
-The `Run` that `onLoad` gives you is the decoded file. `decodeRun` and `loadRun` give you the same without a viewer, for a host that wants a run's numbers.
+The `Run` that `onLoad` gives you is the decoded file. `decodeRun` and `loadRun` give you the same without a viewer, and `runQuantities` the quantities its panels draw, for a host that wants a run's numbers. The [README](https://github.com/OpenSourceAWE/SymAWEViewer#readme) explains each prop and lists every export.
 
 ## Where a run comes from
 
@@ -94,6 +97,6 @@ The standalone build carries its own three.js, separate from yours. The two neve
 
 ## The boundary
 
-The viewer owns everything inside its box. It frames the camera on the run when it loads, orbits, pans and zooms under the pointer, highlights what is clicked and draws its own overlay, legend and error. None of that state reaches the host, and no prop sets it.
+The viewer owns everything inside its box. It frames the camera on the run when it loads, orbits, pans and zooms under the pointer, plays the run, inspects what is clicked and draws its own panels, overlay, legend and error. None of that state reaches the host and no prop sets it, except the time cursor: `frame` moves it and `onFrameChange` reports it.
 
-The host owns everything outside: where the box goes and how large it is, which run it shows and which frame, its colours, and the chrome around it, or over it through `children`. For chrome the viewer does not draw, `Structure` is the kite alone as a `@react-three/fiber` object, to put in a `Canvas` of your own.
+The host owns everything outside: where the box goes and how large it is, which run it shows, its colours and scene, and the chrome around it, or over it through `children`. For chrome the viewer does not draw, `Structure` is the kite alone as a `@react-three/fiber` object, to put in a `Canvas` of your own.
