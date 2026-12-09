@@ -28,7 +28,8 @@ theme:
       section_colour: "#2b3348"
       section_opacity: 1
     lighting: lit
-    line_width: 2
+    line_width: 1
+    highlight_width: 5
     point_size: 4
     trail:
       colour: "#ff7a45"

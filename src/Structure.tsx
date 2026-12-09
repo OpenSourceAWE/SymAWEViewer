@@ -58,8 +58,13 @@ const HEAD_WIDTH = 0.5;
 /** How far from a point a click still picks it, as a share of the run's span. */
 const PICK_REACH = 1 / 250;
 
-/** How far beside a segment a click still picks it [px]. */
-const PICK_PIXELS = 4;
+/** How far from a segment's centre line a click still picks it [px], however thin it is drawn. */
+const PICK_PIXELS = 5;
+
+/** The `Line2` raycast threshold picking a `lineWidth` [px] segment `PICK_PIXELS` from it. */
+export function segmentPickThreshold(lineWidth: number): number {
+  return Math.max(2 * PICK_PIXELS - lineWidth, 0);
+}
 
 /** The matrix placing a unit shape along +y between `start` and `end`, `diameter` wide. */
 function spanMatrix(start: THREE.Vector3, end: THREE.Vector3, diameter: number): THREE.Matrix4 {
@@ -155,15 +160,16 @@ function roleColors(
   return out;
 }
 
-/** Flat segment `colors` with the two ends of each segment in `rows` in `color` instead. */
-function withColor(colors: Float32Array, rows: number[], color: string): Float32Array {
-  if (rows.length === 0) return colors;
-  const out = colors.slice();
-  const linear = new THREE.Color(color);
-  for (const row of rows) {
-    linear.toArray(out, row * 6);
-    linear.toArray(out, row * 6 + 3);
-  }
+/** Flat `[r, g, b, ...]` of `color` for each end of flat `ends`. */
+function solidColors(ends: Float32Array, color: string): Float32Array {
+  const { r, g, b } = new THREE.Color(color);
+  return Float32Array.from({ length: ends.length }, (_, i) => [r, g, b][i % 3]);
+}
+
+/** The ends of the segments in `rows`, out of the flat `ends` of every segment. */
+function segmentEnds(ends: Float32Array, rows: number[]): Float32Array {
+  const out = new Float32Array(rows.length * 6);
+  rows.forEach((row, i) => out.set(ends.subarray(row * 6, row * 6 + 6), i * 6));
   return out;
 }
 
@@ -187,11 +193,15 @@ function SolidMaterial({ color, theme }: { color: string; theme: Theme }) {
   return <meshStandardMaterial color={color} roughness={0.6} />;
 }
 
-/** Segments `width` [px] wide between flat `ends`, each end in its colour of flat `colors`. */
-function WideSegments({ ends, colors, width, onClick }: {
+/**
+ * Segments `width` [px] wide between flat `ends`, each end in its colour of flat `colors`,
+ * drawn after anything of a lower `renderOrder`.
+ */
+function WideSegments({ ends, colors, width, renderOrder, onClick }: {
   ends: Float32Array;
   colors: Float32Array;
   width: number;
+  renderOrder?: number;
   onClick?: (event: ThreeEvent<MouseEvent>) => void;
 }) {
   const lines = useMemo(
@@ -213,7 +223,7 @@ function WideSegments({ ends, colors, width, onClick }: {
     },
     [lines],
   );
-  return <primitive object={lines} onClick={onClick} />;
+  return <primitive object={lines} renderOrder={renderOrder} onClick={onClick} />;
 }
 
 /** One instance of the geometry and material in `children` per matrix. */
@@ -275,10 +285,7 @@ export interface ForceArrowsViewProps {
 /** Arrows between `ends`, already rotated into three.js axes: line shafts and cone heads. */
 export function ForceArrowsView({ ends, color, width, span }: ForceArrowsViewProps) {
   const { shafts, heads } = useMemo(() => arrowParts(ends, span * HEAD_LENGTH), [ends, span]);
-  const colors = useMemo(() => {
-    const { r, g, b } = new THREE.Color(color);
-    return Float32Array.from({ length: shafts.length }, (_, i) => [r, g, b][i % 3]);
-  }, [shafts, color]);
+  const colors = useMemo(() => solidColors(shafts, color), [shafts, color]);
   return (
     <group rotation={Z_UP_TO_Y_UP}>
       <WideSegments ends={shafts} colors={colors} width={width} />
@@ -311,8 +318,8 @@ export function Structure({
   const raycaster = useThree((state) => state.raycaster);
   useEffect(() => {
     raycaster.params.Points.threshold = span * PICK_REACH;
-    raycaster.params.Line2 = { threshold: PICK_PIXELS };
-  }, [raycaster, span]);
+    raycaster.params.Line2 = { threshold: segmentPickThreshold(theme.scene.line_width) };
+  }, [raycaster, span, theme.scene.line_width]);
 
   const colors = theme.structure;
   const { power, tether, pulley, bridle, highlight: highlightColor } = colors;
@@ -327,9 +334,13 @@ export function Structure({
     () => (selected ? partSegments(run, selected) : []),
     [run, selected?.kind, selected?.name],
   );
-  const lineColors = useMemo(
-    () => withColor(segmentColors ?? byRole, selectedSegments, highlightColor),
-    [segmentColors, byRole, selectedSegments, highlightColor],
+  const selectedEnds = useMemo(
+    () => segmentEnds(segments, selectedSegments),
+    [segments, selectedSegments],
+  );
+  const selectedColors = useMemo(
+    () => solidColors(selectedEnds, highlightColor),
+    [selectedEnds, highlightColor],
   );
 
   const points = useBufferAttribute(useMemo(() => pointPositions(frame), [frame]));
@@ -389,9 +400,15 @@ export function Structure({
     <group rotation={Z_UP_TO_Y_UP}>
       <WideSegments
         ends={segments}
-        colors={lineColors}
+        colors={segmentColors ?? byRole}
         width={theme.scene.line_width}
         onClick={pickSegment}
+      />
+      <WideSegments
+        ends={selectedEnds}
+        colors={selectedColors}
+        width={theme.scene.highlight_width}
+        renderOrder={1}
       />
       <Tubes run={run} frame={frame} theme={theme} />
       {canopy.count > 0 && (
@@ -425,7 +442,7 @@ export function Structure({
         </bufferGeometry>
         <pointsMaterial
           color={highlightColor}
-          size={Math.max(theme.scene.point_size, theme.scene.line_width) * 2}
+          size={Math.max(theme.scene.point_size, theme.scene.highlight_width) * 2}
           sizeAttenuation={false}
           depthTest={false}
         />
