@@ -25,6 +25,7 @@ import {
 import {
   anchorPoints,
   kitePath,
+  kitePoints,
   nextGroup,
   ROLE_LABELS,
   segmentRoles,
@@ -455,11 +456,13 @@ export function Toolbar({ actions, state, note, provenance, theme, narrow, besid
 function fixedOf(run: Run, openPanels: string[][]) {
   const forces = runForces(run);
   const { centre, span } = framing(run.frames[0]);
+  const kiteSpan = framing(run.frames[0], kitePoints(run)).span;
   return {
     forces,
     centre,
     span,
-    metresPerNewton: arrowScale(forces, span),
+    kiteSpan,
+    metresPerNewton: arrowScale(forces, kiteSpan),
     quantities: runQuantities(run, openPanels),
     times: runTimes(run),
     path: kitePath(run),
@@ -501,7 +504,7 @@ function RunScene({
   shownForces,
 }: RunSceneProps) {
   const { scene } = theme;
-  const { forces, centre, span, metresPerNewton, times, path } = fixed;
+  const { forces, centre, span, kiteSpan, metresPerNewton, times, path } = fixed;
   const [orbit] = useState(finePointer);
   const kite = path.length > 0;
   const arrows = useMemo(
@@ -544,7 +547,13 @@ function RunScene({
         onSelect={onSelect}
       />
       {arrows.map(({ key, ends }) => (
-        <ForceArrowsView key={key} ends={ends} color={theme.forces[key]} span={span} />
+        <ForceArrowsView
+          key={key}
+          ends={ends}
+          color={theme.forces[key]}
+          width={theme.forces.arrow_width}
+          span={kiteSpan}
+        />
       ))}
       {kite && (
         <Trail

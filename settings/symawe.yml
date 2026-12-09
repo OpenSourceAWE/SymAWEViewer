@@ -50,8 +50,9 @@ theme:
     unloaded: "#1f5e55" # a segment carrying no spring force
     tension: ["#e8a628", "#a3361b"] # evenly spaced up to the most tensile force of the scale
     compression: ["#8f95b8"] # evenly spaced down to the most compressive force of the scale
-    aero: "#1f5e55" # aerodynamic force arrows
+    aero: "#2b6cb0" # aerodynamic force arrows
     drag: "#e06d2a" # drag force arrows
+    arrow_width: 2 # [px] of the force arrows' shafts
   plots:
     fill: "#e2d3aa" # card behind each 2D panel, outlined as a box; null for bare panels
     series: ["#505880", "#a3361b", "#1f5e55", "#e8a628"] # lines sharing a panel, in order, repeating

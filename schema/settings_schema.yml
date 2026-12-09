@@ -238,6 +238,10 @@ definitions:
           drag:
             description: The arrows of the drag force.
             $ref: "#/definitions/colour"
+          arrow_width:
+            description: Width of the force arrows' shafts [px].
+            type: number
+            exclusiveMinimum: 0
 
       plots:
         title: PlotTheme
