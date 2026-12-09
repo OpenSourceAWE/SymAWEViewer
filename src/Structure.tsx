@@ -470,10 +470,11 @@ export function framing(
   points?: number[],
 ): { centre: THREE.Vector3; span: number } {
   const indices = points?.length ? points : Array.from(frame.x.keys());
-  const extent = (axis: Float32Array) => {
-    const values = indices.map((i) => axis[i]);
-    return { low: Math.min(...values), high: Math.max(...values) };
-  };
+  const extent = (axis: Float32Array) =>
+    indices.reduce(
+      ({ low, high }, i) => ({ low: Math.min(low, axis[i]), high: Math.max(high, axis[i]) }),
+      { low: Infinity, high: -Infinity },
+    );
   const [x, y, z] = [frame.x, frame.y, frame.z].map(extent);
   const centre = new THREE.Vector3(
     (x.low + x.high) / 2,

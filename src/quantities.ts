@@ -421,7 +421,10 @@ export function runForces(run: Run): RunForces {
   return { spring: springForces(run), arrows };
 }
 
-/** Metres per newton giving the longest arrow a fixed share of the kite's `span` [m]; 0 without arrows. */
+/**
+ * Metres per newton making the longest arrow a fixed share of the kite's `span` [m];
+ * 0 without arrows.
+ */
 export function arrowScale({ arrows }: RunForces, span: number): number {
   if (arrows.length === 0) return 0;
   return (span * LONGEST_ARROW_SHARE) / Math.max(...arrows.map(({ largest }) => largest));
