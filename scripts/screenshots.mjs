@@ -34,7 +34,7 @@ async function flightWithForces(viewer) {
   await viewer.getByLabel("aero force arrows").check();
 }
 
-const FLIGHT_CLOSE = [{ zoom: 35 }];
+const FLIGHT_CLOSE = [{ zoom: 12 }];
 
 /**
  * Each image: the run it shows, what is set through the viewer's controls first,
@@ -68,7 +68,7 @@ const SHOTS = [
     file: "v3_inspect.png",
     run: "v3_psm_sim",
     prepare: flightWithForces,
-    gestures: [...FLIGHT_CLOSE, { click: [0.4583, 0.5867] }],
+    gestures: [...FLIGHT_CLOSE, { click: [0.447, 0.4351] }],
   },
 ];
 
