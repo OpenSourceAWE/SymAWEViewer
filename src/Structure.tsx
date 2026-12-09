@@ -49,8 +49,11 @@ export interface StructureProps {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** The length of an arrow's head as a share of the kite's span. */
+const HEAD_LENGTH = 1 / 25;
+
 /** The width of an arrow's head as a share of its length. */
-const HEAD_WIDTH = 0.6;
+const HEAD_WIDTH = 0.5;
 
 /** How far from a point a click still picks it, as a share of the run's span. */
 const PICK_REACH = 1 / 250;
@@ -86,15 +89,15 @@ export function tubeMatrices(run: Run, ends: Float32Array): THREE.Matrix4[] {
 }
 
 /**
- * For each arrow of `ends`, the matrices placing a unit cylinder as its shaft and a unit
- * cone as its head, which is `headLength` long or half the arrow where that is shorter.
+ * For each arrow of `ends`, its shaft from its start to its neck, flat as `ends`, and the
+ * matrix placing a unit cone as its head from its neck to its end, `headLength` long or
+ * half the arrow where that is shorter.
  */
-export function arrowMatrices(
+export function arrowParts(
   ends: Float32Array,
-  shaftDiameter: number,
   headLength: number,
-): { shafts: THREE.Matrix4[]; heads: THREE.Matrix4[] } {
-  const shafts: THREE.Matrix4[] = [];
+): { shafts: Float32Array; heads: THREE.Matrix4[] } {
+  const shafts = Float32Array.from(ends);
   const heads: THREE.Matrix4[] = [];
   for (let i = 0; i < ends.length; i += 6) {
     const start = new THREE.Vector3().fromArray(ends, i);
@@ -102,7 +105,7 @@ export function arrowMatrices(
     const length = start.distanceTo(end);
     const head = Math.min(headLength, length / 2);
     const neck = start.clone().lerp(end, 1 - head / length);
-    shafts.push(spanMatrix(start, neck, shaftDiameter));
+    neck.toArray(shafts, i + 3);
     heads.push(spanMatrix(neck, end, head * HEAD_WIDTH));
   }
   return { shafts, heads };
@@ -263,22 +266,22 @@ export interface ForceArrowsViewProps {
   /** Each arrow's start and end, as `arrowEnds` gives them. */
   ends: Float32Array;
   color: string;
-  /** The scale of the run [m], which the arrows' thickness follows. */
+  /** Width of the shafts [px]. */
+  width: number;
+  /** The span of the kite the arrows act on [m], which their heads follow. */
   span: number;
 }
 
-/** Arrows between `ends`, already rotated into three.js axes. */
-export function ForceArrowsView({ ends, color, span }: ForceArrowsViewProps) {
-  const { shafts, heads } = useMemo(
-    () => arrowMatrices(ends, span / 600, span / 100),
-    [ends, span],
-  );
+/** Arrows between `ends`, already rotated into three.js axes: line shafts and cone heads. */
+export function ForceArrowsView({ ends, color, width, span }: ForceArrowsViewProps) {
+  const { shafts, heads } = useMemo(() => arrowParts(ends, span * HEAD_LENGTH), [ends, span]);
+  const colors = useMemo(() => {
+    const { r, g, b } = new THREE.Color(color);
+    return Float32Array.from({ length: shafts.length }, (_, i) => [r, g, b][i % 3]);
+  }, [shafts, color]);
   return (
     <group rotation={Z_UP_TO_Y_UP}>
-      <Instances matrices={shafts}>
-        <cylinderGeometry args={[0.5, 0.5, 1, 8]} />
-        <meshBasicMaterial color={color} />
-      </Instances>
+      <WideSegments ends={shafts} colors={colors} width={width} />
       <Instances matrices={heads}>
         <coneGeometry args={[0.5, 1, 12]} />
         <meshBasicMaterial color={color} />
@@ -459,22 +462,25 @@ export function Structure({
 }
 
 /**
- * Camera centre and scale for a pose, in three.js axes, so any run fills the
- * view without the caller knowing the geometry.
+ * Camera centre and scale of a pose, in three.js axes, so any run fills the view without
+ * the caller knowing the geometry: of its `points` where given, else of every point.
  */
-export function framing(frame: Frame): { centre: THREE.Vector3; span: number } {
-  const max = (v: Float32Array) => v.reduce((a, b) => Math.max(a, b), -Infinity);
-  const min = (v: Float32Array) => v.reduce((a, b) => Math.min(a, b), Infinity);
+export function framing(
+  frame: Frame,
+  points?: number[],
+): { centre: THREE.Vector3; span: number } {
+  const indices = points?.length ? points : Array.from(frame.x.keys());
+  const extent = (axis: Float32Array) =>
+    indices.reduce(
+      ({ low, high }, i) => ({ low: Math.min(low, axis[i]), high: Math.max(high, axis[i]) }),
+      { low: Infinity, high: -Infinity },
+    );
+  const [x, y, z] = [frame.x, frame.y, frame.z].map(extent);
   const centre = new THREE.Vector3(
-    (min(frame.x) + max(frame.x)) / 2,
-    (min(frame.z) + max(frame.z)) / 2,
-    -(min(frame.y) + max(frame.y)) / 2,
+    (x.low + x.high) / 2,
+    (z.low + z.high) / 2,
+    -(y.low + y.high) / 2,
   );
-  const span = Math.max(
-    max(frame.x) - min(frame.x),
-    max(frame.y) - min(frame.y),
-    max(frame.z) - min(frame.z),
-    1,
-  );
+  const span = Math.max(x.high - x.low, y.high - y.low, z.high - z.low, 1);
   return { centre, span };
 }

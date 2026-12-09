@@ -111,8 +111,8 @@ const AIR_DENSITY = 1.225;
 /** The share of a run's spring forces the colour scale spans; the largest rest saturate. */
 const SPRING_SCALE_SHARE = 0.999;
 
-/** The longest force arrow of a run, as a share of the run's scale. */
-const LONGEST_ARROW_SHARE = 0.06;
+/** The longest force arrow of a run, as a share of the kite's span. */
+const LONGEST_ARROW_SHARE = 0.5;
 
 /** The columns of a force held per slot of a frame, each drawn as arrows. */
 const ARROW_COLUMNS = [
@@ -421,7 +421,10 @@ export function runForces(run: Run): RunForces {
   return { spring: springForces(run), arrows };
 }
 
-/** Metres per newton giving the longest arrow a fixed share of `span` [m]; 0 without arrows. */
+/**
+ * Metres per newton making the longest arrow a fixed share of the kite's `span` [m];
+ * 0 without arrows.
+ */
 export function arrowScale({ arrows }: RunForces, span: number): number {
   if (arrows.length === 0) return 0;
   return (span * LONGEST_ARROW_SHARE) / Math.max(...arrows.map(({ largest }) => largest));

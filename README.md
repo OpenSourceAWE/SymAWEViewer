@@ -131,9 +131,9 @@ the roles the run has, and the run's note opens from the info button in the tool
 Toggles over the 3D view draw the forces a run carries, at the time cursor, and work on a run of any length. They are all off when a run opens, and a force the run does not hold is not offered.
 
 - **Spring force** colours each segment by `spring_force` on a diverging scale: compression, zero, tension. Off, the segments wear their role colours again. The scale spans the same force on both sides of zero, and that force is the 99.9th percentile of the run's magnitudes, so a single spike cannot turn the rest of the flight grey; anything beyond it saturates. The legend gives the scale and the range the run really reaches, in N.
-- **Aero and drag force arrows** start at each slot of `aero_force_*` or `drag_force_*` holding a force. All arrows of a run share one length per newton, so they can be compared with each other and across frames, and the legend names the longest of each.
+- **Aero and drag force arrows** start at each slot of `aero_force_*` or `drag_force_*` holding a force. All arrows of a run share one length per newton, so they can be compared with each other and across frames, and the legend names the longest of each. The longest arrow of the run is half the kite's span, and the arrows are thin lines with small heads, so the kite stays readable under them however long its tether.
 
-The settings' `theme.forces` colours them. The spring force scale runs from `unloaded` at zero through the `tension` colours to the most tensile force, and through the `compression` colours to the most compressive.
+The settings' `theme.forces` colours them and sets the arrows' line width. The spring force scale runs from `unloaded` at zero through the `tension` colours to the most tensile force, and through the `compression` colours to the most compressive.
 
 ## Time and panels
 
@@ -185,9 +185,9 @@ The same data is yours to draw in your own layout:
 | `Inspector` | the side panel on one part |
 | `runForces(run)` | the spring force and force arrows a run offers |
 | `forceColors(forces, limit, colours)` | one frame's spring forces as segment colours, for `Structure`'s `segmentColors` |
-| `arrowScale(forces, span)` | the metres per newton of a run's arrows, for `arrowEnds` |
+| `arrowScale(forces, span)` | the metres per newton of a run's arrows, for `arrowEnds`, from the kite's `span` |
 | `arrowEnds(arrows, frame, scale)` | one frame's arrows, for `ForceArrowsView` |
-| `ForceArrowsView` | arrows between `ends` in `color`, as thick as the run's `span` asks |
+| `ForceArrowsView` | arrows between `ends` in `color`: shafts `width` px wide, heads sized to the kite's `span` |
 | `ForceControls`, `NO_FORCES_SHOWN` | the force toggles with their legends, and all of them off |
 | `springGradient(colours)` | the spring force scale as a CSS gradient |
 

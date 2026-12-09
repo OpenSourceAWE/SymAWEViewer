@@ -2,9 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { ForceControls, NO_FORCES_SHOWN, springGradient } from "../src/ForceControls";
-import { arrowMatrices, forceColors } from "../src/Structure";
+import { arrowParts, forceColors, framing } from "../src/Structure";
 import { DEFAULT_THEME, resolveSettings, type ForceColours } from "../src/settings";
 import { arrowEnds, arrowScale, runForces, type RunForces } from "../src/quantities";
+import { kitePoints } from "../src/parts";
 import { columnValues, decodeRun, type Run } from "../src/topology";
 import type { Vec3 } from "../src/generated/structure";
 import { example, fixture, runOf, V3_RUN } from "./fixtures";
@@ -163,8 +164,14 @@ describe("force arrows of the V3 run", () => {
 });
 
 describe("arrows of any run", () => {
-  it("makes the longest arrow of a run the same share of its span", () => {
-    expect(arrowScale(forces, 100) * forces.arrows[0].largest).toBeCloseTo(6, 6);
+  it("makes the longest arrow of a run half the span of its kite", () => {
+    expect(arrowScale(forces, 10) * forces.arrows[0].largest).toBeCloseTo(5, 6);
+  });
+
+  it("sizes the V3 run's arrows to its kite, not to its tether", () => {
+    const kite = framing(run.frames[0], kitePoints(run)).span;
+    expect(kite).toBeCloseTo(8.9, 1);
+    expect(framing(run.frames[0]).span).toBeGreaterThan(10 * kite);
   });
 
   it("gives a run without arrows no scale", () => {
@@ -183,23 +190,24 @@ describe("arrows of any run", () => {
   });
 });
 
-describe("arrowMatrices", () => {
+describe("arrowParts", () => {
   const tipOfCone = new THREE.Vector3(0, 0.5, 0);
-  const baseOfShaft = new THREE.Vector3(0, -0.5, 0);
+  const baseOfCone = new THREE.Vector3(0, -0.5, 0);
   const ends = new Float32Array([1, 2, 3, 1, 2, 13]);
 
-  it("runs the shaft from the arrow's start and puts the head's tip on its end", () => {
-    const { shafts, heads } = arrowMatrices(ends, 0.1, 1);
-    const start = baseOfShaft.clone().applyMatrix4(shafts[0]).toArray();
+  it("runs the shaft from the arrow's start to its head and puts the head's tip on its end", () => {
+    const { shafts, heads } = arrowParts(ends, 1);
+    const base = baseOfCone.clone().applyMatrix4(heads[0]).toArray();
     const tip = tipOfCone.clone().applyMatrix4(heads[0]).toArray();
-    [1, 2, 3].forEach((value, i) => expect(start[i]).toBeCloseTo(value, 5));
+    expect(Array.from(shafts)).toEqual([1, 2, 3, ...base.map((value) => Math.fround(value))]);
+    [1, 2, 12].forEach((value, i) => expect(base[i]).toBeCloseTo(value, 5));
     [1, 2, 13].forEach((value, i) => expect(tip[i]).toBeCloseTo(value, 5));
   });
 
   it("keeps a short arrow's head inside the arrow", () => {
     const short = new Float32Array([0, 0, 0, 0, 0, 0.5]);
-    const { heads } = arrowMatrices(short, 0.1, 1);
-    const base = baseOfShaft.clone().applyMatrix4(heads[0]);
+    const { heads } = arrowParts(short, 1);
+    const base = baseOfCone.clone().applyMatrix4(heads[0]);
     expect(base.z).toBeCloseTo(0.25, 5);
   });
 });
