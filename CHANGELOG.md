@@ -4,6 +4,8 @@
 
 ### Added
 
+- A documentation site on GitHub Pages: the viewer live on the test fixtures, the README's images rendered from it, and a guide to using it from your own software, whose examples run live.
+- `mount(element, props)` draws a viewer into any element, and the standalone build `@symawe/viewer/standalone` carries React and three.js inside it, for a plain HTML page or a three.js application.
 - One settings file, YAML or JSON and checked against `schema/settings_schema.yml`, sets how the viewer looks and which of its controls show: scene, ground and grid, fog, lighting, line widths, structure and force colours, trail, fonts, boxes and panels, and the panels a run opens on. `settings` takes a built-in's name, a file's URL or the settings; fields left out take the default, and an unknown field or a bad value is refused by name. symawe.com's look is the default, and `dark` ships beside it.
 - `actions` adds the host's own buttons to the viewer's toolbar, each called with the run, the frame and time at the cursor and the selected part.
 - `SweepView` draws a chosen quantity at the last frame of each run of a sweep against each parameter that varies: one panel per parameter, with a curve for each combination of the others. Clicking a point calls `onOpen` with it. `sweepQuantities`, `sweepAxes` and `axisCurves` give the same data.

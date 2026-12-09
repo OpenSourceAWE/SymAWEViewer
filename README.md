@@ -8,7 +8,12 @@ Browser viewer for SymbolicAWEModels runs. Reads the `.arrow` files SymAWE
 exports: frame columns plus an awesIO structure topology carried in the schema
 metadata.
 
-Consumed by `symawe.com`.
+Consumed by `symawe.com`. See it run live on the test fixtures at
+[opensourceawe.github.io/SymAWEViewer](https://opensourceawe.github.io/SymAWEViewer/).
+
+| V3 kite, beam model | V3 kite, point-mass model |
+| --- | --- |
+| ![The V3 kite's beam model: wing tubes, canopy and bridle above the tether](https://opensourceawe.github.io/SymAWEViewer/images/v3_beam_kite.png) | ![The V3 kite's point-mass model: wing points, canopy and bridle above the tether](https://opensourceawe.github.io/SymAWEViewer/images/v3_psm_kite.png) |
 
 ## Use
 
@@ -20,14 +25,11 @@ import { SymAWEViewer } from "@symawe/viewer";
 </div>;
 ```
 
-**Size the parent, not the viewer.** The component sets `height: 100%` inline,
-which a `className` cannot override — so `<SymAWEViewer className="h-dvh" />`
-collapses to nothing. Give the wrapper the height, or pass `style`, which does
-win. It warns on the console when it lands in a zero-height box.
-
-It brings its own canvas and camera framing, and depends on no CSS framework.
-Pass `data` instead of `src` when the host has already fetched the bytes behind
-authentication, or `fetchOptions` to let the component send credentials itself.
+Size the parent: the viewer fills it. [Using SymAWEViewer from your own
+software](https://opensourceawe.github.io/SymAWEViewer/guide.html) covers
+installing it, loading a run by URL, as bytes or behind a login, its callbacks,
+and hosts that are not React, such as a plain HTML page or a three.js app, with
+examples that run live.
 
 Everything inside the viewer's box is the viewer's: the 3D scene, the panels, the
 scrubber, the readout, the inspector, the legend and every button, and how they all
@@ -122,6 +124,8 @@ names:
 The settings' `theme.structure` colours each of these; the overlay carries a legend of
 the roles the run has, and the run's note opens from the info button in the toolbar.
 
+![The V3 beam model's bridle up close, pulley lines and fixed bridle in their role colours beside the legend](https://opensourceawe.github.io/SymAWEViewer/images/v3_beam_bridle.png)
+
 ## Forces
 
 Toggles over the 3D view draw the forces a run carries, at the time cursor, and work on a run of any length. They are all off when a run opens, and a force the run does not hold is not offered.
@@ -134,6 +138,8 @@ The settings' `theme.forces` colours them. The spring force scale runs from `unl
 ## Time and panels
 
 A run of more than one frame gets a scrubber and 2D panels under the 3D view, all on one time cursor: drag the scrubber, or click or drag in a panel, to seek. `frame` moves the cursor from the host and `onFrameChange` reports where it went. A run with no `time` column runs its cursor in frame numbers.
+
+![The V3 kite's flight paused at 2 s: segments coloured by spring force and aero force arrows on the kite, the readout beside it, and six panels on one time cursor under the scrubber](https://opensourceawe.github.io/SymAWEViewer/images/v3_flight.png)
 
 A run of one frame, such as a steady state, has no timeline: the same quantities are listed under the 3D view as a table of name, value and unit.
 
@@ -154,6 +160,8 @@ Click a point, a segment, the anchor of a winch or a wing's marker to open a sid
 - **Wing**: position, velocity and speed of its origin, and roll, pitch and yaw from its quaternion.
 - **Winch**: its slot of tether length, reel-out speed, winch force and the winch settings.
 - **Tether**: the length of its segments together, its strain, and the force in the segment at each end.
+
+![The inspector on a clicked tether segment: its role, points, rest length and tether, and its force, length and strain at 2 s](https://opensourceawe.github.io/SymAWEViewer/images/v3_inspect.png)
 
 A part the document names beside the selected one, such as a segment's tether or a winch's winch point, is a link to that part. **pin** adds a quantity as a 2D panel, named after its part, and **CSV** above the panels saves every panel's quantities over time, one row per frame, the time first.
 
@@ -226,13 +234,6 @@ It draws one panel per parameter that differs between points, plotting the chose
 | `sweepAxes(points)` | the parameters that vary |
 | `axisCurves(points, axis)` | the curves along one parameter: the points of each, in its order, and the other parameters it holds |
 
-## Peer dependencies
-
-`react`, `react-dom`, `three`, `@react-three/fiber` and `@react-three/drei` are
-peer dependencies on purpose. A consumer that bundles its own copy of three.js
-alongside one from here gets two `THREE` namespaces, and every `instanceof`
-check silently fails. Hosts should `resolve.dedupe` all five.
-
 ## Run format
 
 A run is one Arrow IPC file, uncompressed. `decodeRun` refuses a compressed one
@@ -263,10 +264,16 @@ and an absent optional column as absent, and refuses a document whose
 pnpm install
 pnpm test        # generates the types, then runs vitest
 pnpm typecheck
+pnpm site        # builds the documentation site and its examples into site/dist
+pnpm screenshots # writes the README's images into site/dist/images
 ```
 
 `test/fixtures/v3_psm_sim.arrow` is 3 s of real V3 flight. `scripts/export_v3_fixture.jl`
 flies it and `scripts/v3_fixture_document.mjs` brings its document to the vendored schema.
+
+`pnpm exec playwright install chromium` fetches the browser the screenshots
+need. Every push to `main` builds the site and its images and publishes them
+with GitHub Pages.
 
 ## Versioning
 

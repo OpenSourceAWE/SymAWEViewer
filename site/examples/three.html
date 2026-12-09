@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SymAWEViewer beside a three.js scene</title>
+    <style>
+      body { margin: 0; display: flex; height: 100dvh; background: #07070b; }
+      #scene, #viewer { flex: 1; position: relative; }
+      #other-run { position: absolute; bottom: 1rem; left: 1rem; }
+    </style>
+  </head>
+  <body>
+    <div id="scene"><button id="other-run">show the point-mass kite</button></div>
+    <div id="viewer"></div>
+    <script type="module" src="./three.ts"></script>
+  </body>
+</html>

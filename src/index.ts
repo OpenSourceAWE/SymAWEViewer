@@ -4,6 +4,7 @@ export {
   type ViewerAction,
   type ViewerState,
 } from "./SymAWEViewer";
+export { mount, type MountedViewer } from "./mount";
 export {
   BUILT_IN_SETTINGS,
   builtInSettings,

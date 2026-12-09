@@ -13,15 +13,21 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/SymAWEViewer.js"
+    },
+    "./standalone": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/standalone.js"
     }
   },
   "sideEffects": false,
   "scripts": {
     "generate": "node scripts/generate-types.mjs",
-    "build": "pnpm generate && vite build && tsc -p tsconfig.build.json",
+    "build": "pnpm generate && vite build && vite build --config vite.standalone.config.ts && tsc -p tsconfig.build.json",
     "typecheck": "pnpm generate && tsc -p tsconfig.build.json --noEmit && tsc --noEmit",
     "test": "pnpm generate && vitest run",
-    "prepare": "pnpm build"
+    "prepare": "pnpm build",
+    "site": "pnpm generate && vite build --config vite.standalone.config.ts && vite build --config site/vite.config.ts",
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
@@ -46,6 +52,8 @@
     "ajv": "^8.20.0",
     "happy-dom": "^20.14.6",
     "json-schema-to-typescript": "^16.0.0",
+    "marked": "^18.4.0",
+    "playwright": "^1.65.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "^0.174.0",

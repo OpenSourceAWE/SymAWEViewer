@@ -1,0 +1,74 @@
+:root {
+  --background: #ecdfc0;
+  --text: #353b5c;
+  --muted: #606a98;
+  --accent: #a3361b;
+  --code: #e2d3aa;
+  --border: #505880;
+  color-scheme: light;
+  accent-color: var(--accent);
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 15px/1.6 system-ui, sans-serif;
+}
+
+main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 4rem;
+}
+
+h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.6rem;
+}
+
+a {
+  color: var(--accent);
+}
+
+select,
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--code);
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  padding: 0.2rem 0.5rem;
+}
+
+.viewer {
+  height: min(85vh, 56rem);
+  margin-top: 1rem;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+article {
+  margin-top: 2rem;
+}
+
+pre,
+code {
+  background: var(--code);
+  border-radius: 4px;
+  font: 13px/1.5 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+pre {
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+}
+
+code {
+  padding: 0.1rem 0.3rem;
+}
+
+pre code {
+  padding: 0;
+}
