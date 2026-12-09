@@ -120,7 +120,7 @@ names:
   highlights its body, clicking again each station it belongs to.
 
 The settings' `theme.structure` colours each of these; the overlay carries a legend of
-the roles the run has.
+the roles the run has, and the run's note opens from the info button in the toolbar.
 
 ## Forces
 
@@ -247,7 +247,7 @@ registers none.
 - `spring_force` holds one force per row of the `segments` block, tension positive.
 - `aero_force_*` and `drag_force_*` hold one force per slot of `X`, `Y` and `Z`.
 - Any other `KiteUtils` `sysstate.yaml` column feeds the panels.
-- Schema metadata key `run`, optional, says how the run was made, as a JSON object: its `kind` of job, and whatever else the producer records, such as the SymbolicAWEModels job runner's kite, parameters, job key, runner version with its commits, and wall time. The viewer shows it under an info button in the toolbar over the scene's top-right corner, left of the inspector while one is open: the kind, then each plain entry, then a titled group for each object, its nested entries named by their path.
+- Schema metadata key `run`, optional, says how the run was made, as a JSON object: its `kind` of job, and whatever else the producer records, such as the SymbolicAWEModels job runner's kite, parameters, job key, runner version with its commits, and wall time. The viewer shows it under an info button in the toolbar over the scene's top-right corner, left of the inspector while one is open: the run's `note` from its structure document first, then the kind, then each plain entry, then a titled group for each object, its nested entries named by their path.
 
 The document is read against `schema/structure_schema.yml`, vendored from
 1-Bart-1/awesIO@99a36e2, awesIO 0.1.0; `pnpm generate` writes its TypeScript

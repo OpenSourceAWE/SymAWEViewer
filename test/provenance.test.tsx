@@ -51,7 +51,7 @@ describe("RunInfo", () => {
     `>${name}</th><td style="color:${DEFAULT_THEME.text.ink};vertical-align:top">${value}<`;
 
   it("opens from an info button", () => {
-    expect(html).toMatch(/^<details[^>]*><summary aria-label="how this run was made"/);
+    expect(html).toMatch(/^<details[^>]*><summary aria-label="about this run"/);
   });
 
   it("heads it with the kind and lists the plain entries", () => {
@@ -89,7 +89,7 @@ describe("RunInfo", () => {
       );
     const right = (markup: string) =>
       markup.match(/^<div role="toolbar" style="[^"]*right:([^;"]*)/)![1];
-    expect(toolbar(false)).toContain("how this run was made");
+    expect(toolbar(false)).toContain("about this run");
     expect(right(toolbar(false))).toBe("0.75rem");
     expect(right(toolbar(true))).toBe(`calc(${INSPECTOR_WIDTH} + 1.5rem)`);
   });
@@ -98,6 +98,33 @@ describe("RunInfo", () => {
     const bare = renderToStaticMarkup(<RunInfo provenance={{ kind: "sim" }} />);
     expect(bare).toContain(">sim</p>");
     expect(bare).not.toContain("<tbody");
+  });
+});
+
+describe("RunInfo of a run's note", () => {
+  const note = "A short flight of the V3 kite.";
+
+  it("opens the note from the info button, above what made the run", () => {
+    const html = renderToStaticMarkup(<RunInfo note={note} provenance={PROVENANCE} />);
+    expect(html).toMatch(/^<details[^>]*><summary aria-label="about this run"/);
+    expect(html.indexOf(note)).toBeLessThan(html.indexOf(">steady</p>"));
+  });
+
+  it("puts the info button in the toolbar for a run with a note and no run key", () => {
+    const toolbar = renderToStaticMarkup(
+      <Toolbar
+        actions={[]}
+        state={() => {
+          throw new Error("no action to call");
+        }}
+        note={note}
+        theme={DEFAULT_THEME}
+        narrow={false}
+        besideInspector={false}
+      />,
+    );
+    expect(toolbar).toContain(note);
+    expect(toolbar).not.toContain("<tbody");
   });
 });
 
