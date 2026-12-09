@@ -68,11 +68,11 @@ export function segmentPickThreshold(lineWidth: number): number {
   return Math.max(2 * PICK_PIXELS - lineWidth, 0);
 }
 
-/** The width on screen of one pixel at `distance` [m] from `camera`, in a view `height` [px] tall [m]. */
+/** The size [m] of one pixel at `distance` [m] from `camera`, in a view `height` [px] tall. */
 export function pixelSize(camera: THREE.Camera, distance: number, height: number): number {
   if (camera instanceof THREE.OrthographicCamera)
     return (camera.top - camera.bottom) / camera.zoom / height;
-  const fov = camera instanceof THREE.PerspectiveCamera ? camera.getEffectiveFOV() : 50;
+  const fov = (camera as THREE.PerspectiveCamera).getEffectiveFOV();
   return (2 * distance * Math.tan(THREE.MathUtils.degToRad(fov) / 2)) / height;
 }
 
