@@ -45,6 +45,12 @@ export interface ViewerView {
   forces: ForcesShown;
 }
 
+/** A view given in part: any field, or any field of its `camera` and `forces`, left out. */
+export type PartialView = Partial<Omit<ViewerView, "camera" | "forces">> & {
+  camera?: Partial<CameraView>;
+  forces?: Partial<ForcesShown>;
+};
+
 /** What a view is checked against: a run and what the viewer derives from it. */
 export interface ViewContext {
   run: Run;

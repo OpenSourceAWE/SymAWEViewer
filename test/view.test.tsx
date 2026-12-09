@@ -5,64 +5,81 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import type { RootState } from "@react-three/fiber";
+import TestRenderer from "@react-three/test-renderer";
 import { SymAWEViewer, type SymAWEViewerProps } from "../src/SymAWEViewer";
-import { decodeRun, columnValues } from "../src/topology";
-import { runOf, example, fixture, V3_RUN } from "./fixtures";
 import { kitePath } from "../src/parts";
 import { framing } from "../src/Structure";
+import { columnValues, decodeRun } from "../src/topology";
 import { kiteAt, threePoint, type ViewerView } from "../src/view";
+import { example, fixture, runOf, V3_RUN } from "./fixtures";
 
-/** The scene the stub canvas last drew, its three.js state, and when it is drawn. */
+/** A canvas the viewer rendered: what it holds, and whether it is still mounted. */
+interface StubCanvas {
+  content: ReactNode;
+  camera?: object;
+  mounted: boolean;
+}
+
+/**
+ * The canvases the viewer rendered, drawn by the test renderer when a test settles, and
+ * the scene and three.js state of the one drawn last.
+ */
 const drawn = vi.hoisted(() => ({
+  canvases: [] as StubCanvas[],
   scene: null as THREE.Scene | null,
   state: null as RootState | null,
-  ready: Promise.resolve() as Promise<unknown>,
 }));
 
 vi.mock("@react-three/fiber", async (original) => {
   const fiber = await original<typeof import("@react-three/fiber")>();
-  // Imported once the mock is in place: the test renderer imports this module.
-  const testRenderer = () => import("@react-three/test-renderer").then((module) => module.default);
-  type Renderer = Awaited<ReturnType<Awaited<ReturnType<typeof testRenderer>>["create"]>>;
 
   function Probe() {
     drawn.state = fiber.useThree();
     return null;
   }
 
-  /** The canvas drawn by the test renderer: no WebGL, the same scene graph. */
+  /** A canvas holding its content for the test renderer to draw. */
   function Canvas({ children, camera }: { children: ReactNode; camera?: object }) {
-    const content = (
+    const canvas = useRef<StubCanvas>({ content: null, camera, mounted: true });
+    canvas.current.content = (
       <>
         {children}
         <Probe />
       </>
     );
-    const renderer = useRef<Promise<Renderer> | null>(null);
-    const latest = useRef(content);
-    latest.current = content;
     useEffect(() => {
-      const created = testRenderer().then((TestRenderer) =>
-        TestRenderer.create(latest.current, { camera } as never),
-      );
-      renderer.current = created;
-      drawn.ready = created.then((made) => {
-        drawn.scene = made.scene.instance as unknown as THREE.Scene;
-      });
+      drawn.canvases.push(canvas.current);
       return () => {
-        created.then((made) => made.unmount());
+        canvas.current.mounted = false;
       };
     }, []);
-    useEffect(() => {
-      const created = renderer.current!;
-      drawn.ready = Promise.all([drawn.ready, created]).then(([, made]) =>
-        made.update(latest.current),
-      );
-    });
     return null;
   }
   return { ...fiber, Canvas };
 });
+
+type Renderer = Awaited<ReturnType<typeof TestRenderer.create>>;
+const renderers = new Map<StubCanvas, Renderer>();
+
+/** Draws each canvas the viewer holds and takes down each it let go of. */
+async function draw() {
+  for (const canvas of drawn.canvases) {
+    const renderer = renderers.get(canvas);
+    if (!canvas.mounted) {
+      await renderer?.unmount();
+      renderers.delete(canvas);
+    } else if (renderer) {
+      await renderer.update(canvas.content as never);
+    } else {
+      const made = await TestRenderer.create(canvas.content as never, {
+        camera: canvas.camera,
+      } as never);
+      renderers.set(canvas, made);
+      drawn.scene = made.scene.instance as unknown as THREE.Scene;
+    }
+  }
+  drawn.canvases = drawn.canvases.filter((canvas) => canvas.mounted);
+}
 
 const v3 = fixture(V3_RUN);
 const segmentNames = columnValues<string>(decodeRun(v3).topology.segments, "name");
@@ -71,6 +88,7 @@ let root: Root;
 let container: HTMLDivElement;
 
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("pointer: fine") || query.includes("reduced-motion"),
     addEventListener: () => {},
@@ -83,6 +101,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  await draw();
   container.remove();
   drawn.scene = null;
   drawn.state = null;
@@ -90,12 +109,17 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-/** Waits for the test renderer to draw what the viewer last rendered. */
-const settle = () => act(() => drawn.ready);
+/** Draws the scene the viewer last rendered, and lets the viewer take in what it reports. */
+async function settle() {
+  for (let round = 0; round < 2; round++) {
+    await act(async () => {});
+    await draw();
+  }
+  await act(async () => {});
+}
 
 async function show(props: SymAWEViewerProps) {
   await act(async () => root.render(<SymAWEViewer {...props} />));
-  await settle();
   await settle();
 }
 
@@ -137,8 +161,8 @@ function segmentColours(): number[] {
   const segments = lines.reduce((most, line) =>
     line.geometry.instanceCount > most.geometry.instanceCount ? line : most,
   );
-  const colours = segments.geometry.getAttribute("instanceColorStart") as THREE.InterleavedBufferAttribute;
-  return Array.from(colours.data.array as Float32Array);
+  const colours = segments.geometry.getAttribute("instanceColorStart");
+  return Array.from((colours as THREE.InterleavedBufferAttribute).data.array);
 }
 
 const target = () =>
@@ -198,6 +222,12 @@ describe("the viewer's view", () => {
     await scrubTo(10);
     expect(times.at(-1)).toBeCloseTo(0.5, 9);
     expect(scrubberFrame()).toBe(50);
+    const plot = find("svg[style*='crosshair']")!;
+    Object.assign(plot, { setPointerCapture: () => {} });
+    await act(async () =>
+      plot.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 44 })),
+    );
+    expect(times.at(-1)).toBe(0);
   });
 
   it("drops with a warning what the run cannot show, keeping the rest", async () => {

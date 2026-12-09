@@ -3,7 +3,12 @@ export {
   type SymAWEViewerProps,
   type ViewerAction,
 } from "./SymAWEViewer";
-export { type CameraView, type ViewerView, type ViewPoint } from "./view";
+export {
+  type CameraView,
+  type PartialView,
+  type ViewerView,
+  type ViewPoint,
+} from "./view";
 export { mount, type MountedViewer } from "./mount";
 export {
   BUILT_IN_SETTINGS,

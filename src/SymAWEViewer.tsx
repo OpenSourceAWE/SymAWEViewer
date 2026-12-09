@@ -48,6 +48,7 @@ import {
   threePoint,
   toggleFollow,
   type CameraView,
+  type PartialView,
   type ViewerView,
 } from "./view";
 
@@ -71,9 +72,9 @@ export interface SymAWEViewerProps {
    * What the viewer shows, set by the host: fields left out take the run's opening view,
    * and fields the run cannot show are dropped with a warning. Changes go to `onViewChange`.
    */
-  view?: Partial<ViewerView>;
+  view?: PartialView;
   /** The view each run opens on, where `view` is not given; the viewer keeps it after. */
-  initialView?: Partial<ViewerView>;
+  initialView?: PartialView;
   /** Called with the whole view at every change: playback, a seek, the camera or a control. */
   onViewChange?: (view: ViewerView) => void;
   /**

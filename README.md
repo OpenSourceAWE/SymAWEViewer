@@ -110,7 +110,7 @@ What the viewer shows is one plain object, `ViewerView`, which survives JSON:
 | --- | --- |
 | `time` | the time at the cursor [s], or the frame number for a run with no `time` column |
 | `playing`, `speed` | whether the run plays, and at which of `SPEEDS` |
-| `camera` | `mode`, `follow` or `free`, and the camera's `position` and `target` as east, north and up [m]: measured from the kite while following, from the origin when free |
+| `camera` | a `CameraView`: `mode`, `follow` or `free`, and the camera's `position` and `target`, each a `ViewPoint` of east, north and up [m]: measured from the kite while following, from the origin when free |
 | `selection` | the part the inspector is open on, as `{ kind, name }`, or `null` |
 | `panels`, `panelsOpen` | the panels under the scene, each a list of quantity ids sharing an axis, and whether they are unfolded |
 | `forces` | which force toggles are on: `spring`, `aero` and `drag` |
@@ -118,11 +118,11 @@ What the viewer shows is one plain object, `ViewerView`, which survives JSON:
 It works like a React input. `initialView` opens each run on it and leaves the viewer
 to change it; `view` sets it, so the viewer shows that view and nothing else until the
 host passes another; `onViewChange` hears the whole view at every change, from
-playback, a seek, the camera, a toggle or a panel. Either takes part of a view: the
-fields left out are those the run opens with.
+playback, a seek, the camera, a toggle or a panel. Either takes part of a view, a
+`PartialView`: the fields left out are those the run opens with.
 
 ```tsx
-const [view, setView] = useState<Partial<ViewerView>>(() => JSON.parse(location.hash.slice(1) || "{}"));
+const [view, setView] = useState<PartialView>(() => JSON.parse(location.hash.slice(1) || "{}"));
 <SymAWEViewer src={run} view={view} onViewChange={setView} />;
 ```
 
