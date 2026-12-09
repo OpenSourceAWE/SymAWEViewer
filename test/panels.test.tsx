@@ -5,8 +5,10 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
+  MARGIN,
   niceTicks,
   panelsOfRun,
+  PLOT_HEIGHT,
   RunPanels,
   seriesPath,
   TimePanel,
@@ -15,7 +17,7 @@ import {
 import { defaultPanels, runQuantities, runTimes } from "../src/quantities";
 import { DEFAULT_SETTINGS, type Controls } from "../src/settings";
 import { decodeRun, type Run } from "../src/topology";
-import { example, fixture, runOf, V3_RUN } from "./fixtures";
+import { example, fixture, loopingV3Run, runOf, V3_RUN } from "./fixtures";
 
 const run = decodeRun(fixture(V3_RUN));
 const quantities = runQuantities(run);
@@ -170,6 +172,35 @@ describe("seriesPath", () => {
       "M0.0 170.0L1.0 179.0M2.0 -179.0L3.0 -170.0",
     );
     expect(seriesPath(wrapping, steps, identity, identity, false)).toContain("L2.0 -179.0");
+  });
+});
+
+describe("a heading/course panel of a looping flight", () => {
+  const looped = runQuantities(loopingV3Run(-6222, 1906)).filter(
+    ({ id }) => id === "heading" || id === "course",
+  );
+  const panel = renderToStaticMarkup(
+    <TimePanel quantities={looped} times={times} frame={60} onSeek={() => {}} />,
+  );
+
+  it("reads each angle within one turn", () => {
+    expect(panel).toContain("heading</span> -102<");
+    expect(panel).toContain("course</span> 106<");
+  });
+
+  it("draws no line across the panel where an angle wraps", () => {
+    const plotHeight = PLOT_HEIGHT - MARGIN.top - MARGIN.bottom;
+    for (const [, path] of panel.matchAll(/<path data-series="[^"]+" d="([^"]+)"/g)) {
+      const points = [...path.matchAll(/([ML])[\d.-]+ ([\d.-]+)/g)];
+      expect(points.filter(([, move]) => move === "M").length).toBeGreaterThan(1);
+      points.forEach(([, move, y], i) => {
+        if (move === "L") expect(Math.abs(+y - +points[i - 1][2])).toBeLessThan(plotHeight / 2);
+      });
+    }
+  });
+
+  it("labels its time axis in seconds", () => {
+    expect(panel).toMatch(/data-axis="x"[^>]*>t \[s\]</);
   });
 });
 

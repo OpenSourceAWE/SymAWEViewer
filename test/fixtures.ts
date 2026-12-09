@@ -12,6 +12,8 @@ import { parse } from "yaml";
 import {
   column,
   columnValues,
+  decodeRun,
+  type Run,
   type StructureDocument,
   type TopologyTable,
 } from "../src/topology";
@@ -62,3 +64,22 @@ export function withoutColumn(table: TopologyTable, name: string) {
   const index = column(table, name);
   for (const row of [table.headers, table.units, ...table.data]) row.splice(index, 1);
 }
+
+/**
+ * The V3 run flown as a loop: heading and course logged unwrapped, as a looping kite logs
+ * them, running to `heading` and `course` [deg] by the last frame on a ±60° swing.
+ */
+export function loopingV3Run(heading = -6222, course = 1906): Run {
+  const run = decodeRun(fixture(V3_RUN));
+  const looping = (end: number) =>
+    vectorFromArray(
+      Float64Array.from({ length: run.table.numRows }, (_, i) => {
+        const share = i / (run.table.numRows - 1);
+        return (end * share + 60 * Math.sin(2 * Math.PI * share)) / DEGREES;
+      }),
+    );
+  const loops = new Table({ heading: looping(heading), course: looping(course) });
+  return { ...run, table: run.table.assign(loops) };
+}
+
+const DEGREES = 180 / Math.PI;

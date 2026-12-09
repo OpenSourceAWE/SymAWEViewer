@@ -212,10 +212,14 @@ function PanelReadout({ quantities, read, theme, onRemove }: {
   );
 }
 
-/** Horizontal gridlines with their values, and the ticks of `x` along the bottom. */
-export function PanelAxes({ valueTicks, xTicks, x, y, right, theme }: {
+/**
+ * Horizontal gridlines with their values, and the ticks of `x` along the bottom with
+ * `xLabel`, what `x` is and its unit, in the corner below the values.
+ */
+export function PanelAxes({ valueTicks, xTicks, xLabel, x, y, right, theme }: {
   valueTicks: number[];
   xTicks: number[];
+  xLabel?: string;
   x: (time: number) => number;
   y: (value: number) => number;
   right: number;
@@ -258,6 +262,16 @@ export function PanelAxes({ valueTicks, xTicks, x, y, right, theme }: {
           {formatValue(tick)}
         </text>
       ))}
+      <text
+        data-axis="x"
+        x={MARGIN.left - fontSize}
+        y={PLOT_HEIGHT - 5}
+        textAnchor="end"
+        fontSize={fontSize}
+        fill={muted}
+      >
+        {xLabel}
+      </text>
     </>
   );
 }
@@ -334,6 +348,7 @@ export function TimePanel({
         <PanelAxes
           valueTicks={valueTicks}
           xTicks={niceTicks(start, end, 4)}
+          xLabel="t [s]"
           x={x}
           y={y}
           right={width - MARGIN.right}
