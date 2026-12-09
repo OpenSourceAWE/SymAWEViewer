@@ -78,9 +78,7 @@ describe("RunInfo", () => {
       renderToStaticMarkup(
         <Toolbar
           actions={[]}
-          state={() => {
-            throw new Error("no action to call");
-          }}
+          press={() => {}}
           provenance={PROVENANCE}
           theme={DEFAULT_THEME}
           narrow={false}
@@ -114,9 +112,7 @@ describe("RunInfo of a run's note", () => {
     const toolbar = renderToStaticMarkup(
       <Toolbar
         actions={[]}
-        state={() => {
-          throw new Error("no action to call");
-        }}
+        press={() => {}}
         note={note}
         theme={DEFAULT_THEME}
         narrow={false}

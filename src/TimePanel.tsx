@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  defaultPanels,
   findQuantity,
   nearestFrame,
   quantitiesCsv,
@@ -416,28 +415,16 @@ export interface RunPanelsProps {
   /** The panels to draw, each a list of quantity ids sharing an axis. */
   panels: string[][];
   onPanelsChange: (panels: string[][]) => void;
+  /** Whether the panels are unfolded; as `controls.panels` opens them where not given. */
+  open?: boolean;
+  /** Called with whether the panels were unfolded or folded. */
+  onOpenChange?: (open: boolean) => void;
   /** Drawn before the scrubber, such as play and pause. */
   transport?: ReactNode;
   /** Whether the panels show, and which of their controls; the defaults where not given. */
   controls?: Controls;
   /** The default theme where not given. */
   theme?: Theme;
-}
-
-/** The panels someone chose on `run`, each a list of quantity ids sharing an axis. */
-export interface PanelChoice {
-  run: Run;
-  panels: string[][];
-}
-
-/** The panels of `choice` if it was made on `run`, else the default panels of `run`. */
-export function panelsOfRun(
-  choice: PanelChoice | null,
-  run: Run,
-  quantities: Quantity[],
-  openPanels: string[][] = DEFAULT_SETTINGS.controls.open_panels,
-): string[][] {
-  return choice?.run === run ? choice.panels : defaultPanels(quantities, openPanels);
 }
 
 /** Hand the browser `text` to save as `filename`. */
@@ -460,13 +447,17 @@ export function RunPanels({
   onSeek,
   panels,
   onPanelsChange,
+  open: given,
+  onOpenChange,
   transport,
   controls = DEFAULT_SETTINGS.controls,
   theme = DEFAULT_THEME,
 }: RunPanelsProps) {
   const mode = controls.panels;
   const times = useMemo(() => runTimes(run), [run]);
-  const [open, setOpen] = useState(mode === "open");
+  const [ownOpen, setOwnOpen] = useState(mode === "open");
+  const open = given ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
   const lines = useMemo(
     () => panels.map((panel) => panel.flatMap((id) => findQuantity(run, quantities, id) ?? [])),
     [run, panels, quantities],

@@ -20,7 +20,6 @@ import {
   SymAWEViewer,
   Toolbar,
   type ViewerAction,
-  type ViewerState,
 } from "../src/SymAWEViewer";
 import { decodeRun } from "../src/topology";
 import { fixture, V3_RUN } from "./fixtures";
@@ -136,13 +135,15 @@ describe("the panels a run opens on", () => {
 });
 
 describe("the toolbar", () => {
-  const run = decodeRun(fixture(V3_RUN));
   const theme = DEFAULT_SETTINGS.theme;
-  const state = (): ViewerState => ({ run, frame: 7, time: 0.35, selection: null });
-  const toolbar = (actions: ViewerAction[], narrow = false) => (
+  const toolbar = (
+    actions: ViewerAction[],
+    narrow = false,
+    press: (action: ViewerAction) => void = () => {},
+  ) => (
     <Toolbar
       actions={actions}
-      state={state}
+      press={press}
       theme={theme}
       narrow={narrow}
       besideInspector={false}
@@ -164,16 +165,16 @@ describe("the toolbar", () => {
     expect(narrow([{ label: "save", onClick: () => {} }])).toContain(">save</button>");
   });
 
-  it("calls an action with the run, frame, time and selection it stands at", async () => {
-    const pressed: ViewerState[] = [];
+  it("reports the action pressed", async () => {
+    const pressed: ViewerAction[] = [];
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
-    const action = { label: "save", onClick: (at: ViewerState) => pressed.push(at) };
-    await act(async () => root.render(toolbar([action])));
+    const action = { label: "save", onClick: () => {} };
+    await act(async () => root.render(toolbar([action], false, (at) => pressed.push(at))));
     const button = container.querySelector('[aria-label="save"]')!;
     await act(async () => button.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(pressed).toEqual([state()]);
+    expect(pressed).toEqual([action]);
     await act(async () => root.unmount());
   });
 

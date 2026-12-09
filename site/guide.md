@@ -44,22 +44,56 @@ There are three ways to hand it a run:
 
 <!-- example: examples/bytes.tsx -->
 
-Changing `src` or `data` loads the new run and resets what was inspected and which panels are open. A run that fails to load, decode or verify shows its reason in the window and goes to `onError`.
+Changing `src` or `data` loads the new run and opens it on `initialView`, or where none is given on what the run opens with: nothing inspected, the default panels and every force toggle off. A `view` the host sets carries over to the new run. A run that fails to load, decode or verify shows its reason in the window and goes to `onError`.
 
 ## Props and callbacks
 
 | Prop | What it does |
 | --- | --- |
 | `src`, `data`, `fetchOptions` | The run, as above. |
-| `frame` | Moves the time cursor to this frame, from 0. Past the last frame it draws the last. |
-| `onFrameChange(frame)` | Called with the frame the cursor moved to, by playback, the scrubber or a click in a panel: the React example above shows it in its footer. |
+| `view` | What the viewer shows, set by the host: see The view, below. |
+| `initialView` | The view each run opens on, which the viewer then changes itself. |
+| `onViewChange(view)` | Called with the whole view at every change, by playback, a seek, the camera or a control: the React example above shows its time in its footer. |
 | `onLoad(run)` | Called once a run is decoded, with its topology and frames: use it for the frame count, the kite's name or the connectivity hash. |
 | `onError(error)` | Called when a run fails to load, decode or verify. |
 | `settings` | How the viewer looks and which of its controls show: a built-in's name, a settings file's URL, or the settings themselves. See below. |
-| `actions` | Your own buttons, drawn in the viewer's toolbar in its theme. Each gets a `label`, an optional `icon` and an `onClick(state)` called with the run, the frame and time at the cursor and the part the inspector is open on: the React example's **mark** button is one. |
+| `actions` | Your own buttons, drawn in the viewer's toolbar in its theme. Each gets a `label`, an optional `icon` and an `onClick(view, run)` called with the view and the run: the React example's **mark** button is one. |
 | `className`, `style` | On the viewer's outer box. |
 
 The `Run` that `onLoad` gives you is the decoded file. `decodeRun` and `loadRun` give you the same without a viewer, and `runQuantities` the quantities its panels draw, for a host that wants a run's numbers. The [README](https://github.com/OpenSourceAWE/SymAWEViewer#readme) explains each prop and lists every export.
+
+## The view
+
+What the viewer shows is one object that survives JSON, so a host can keep it in a URL and open the same view again: "this flight, at 2.3 s, tether segment 3 selected, the force panel open, following the kite".
+
+```json
+{
+  "time": 2.3,
+  "playing": false,
+  "speed": 1,
+  "camera": { "mode": "follow", "position": [-12.4, -40.1, 13.9], "target": [0, 0, 0] },
+  "selection": { "kind": "segment", "name": "3" },
+  "panels": [["winch_force"], ["v_app"]],
+  "panelsOpen": true,
+  "forces": { "spring": true, "aero": false, "drag": false }
+}
+```
+
+`time` is in seconds, or the frame number for a run with no `time` column. The camera's `position` and `target` are east, north and up in metres: measured from the kite while it follows the kite, from the origin when it stands free. `selection` is the part the inspector is open on, `panels` the panels under the scene as lists of quantity ids sharing an axis, and `forces` the force toggles.
+
+The props work like those of a React input:
+
+- **`initialView`** opens each run on that view, then the viewer changes it as the user plays, seeks, orbits and toggles.
+- **`view`** sets it. The viewer shows that view and no other, and the user's changes reach the host through `onViewChange` only, so a host that does not pass them back holds the viewer still.
+- **`onViewChange(view)`** hears the whole view at every change.
+
+Either takes part of a view: `{ time: 2.3 }` opens at 2.3 s and takes the rest from what the run opens with. A view taken from one run opens on another: its time goes to the nearest frame, and whatever that run cannot show, such as a panel of a column it lacks or a part it does not name, is dropped with a warning on the console rather than refused.
+
+```tsx
+const [view, setView] = useState(() => JSON.parse(decodeURIComponent(location.hash.slice(1)) || "{}"));
+useEffect(() => history.replaceState(null, "", `#${encodeURIComponent(JSON.stringify(view))}`), [view]);
+<SymAWEViewer src={run} view={view} onViewChange={setView} />;
+```
 
 ## Settings
 
@@ -105,6 +139,6 @@ The standalone build carries its own three.js, separate from yours. The two neve
 
 ## The boundary
 
-The viewer owns everything inside its box. It frames the camera on the run when it loads, orbits, pans and zooms under the pointer, plays the run, inspects what is clicked and draws its own panels, overlay, legend and error. None of that state reaches the host and no prop sets it, except the time cursor: `frame` moves it and `onFrameChange` reports it.
+The viewer owns everything inside its box. It opens the camera on the kite or the structure, orbits, pans and zooms under the pointer, plays the run, inspects what is clicked and draws its own panels, overlay, legend and error. Of that state, what it shows is the view: `view` and `initialView` set it and `onViewChange` reports it. Nothing else reaches the host and no other prop sets it.
 
 The host owns everything outside: where the box goes and how large it is, which run it shows and in which settings, and the page around it. A button of the host's goes into the viewer's toolbar through `actions`, drawn in the viewer's theme, rather than over the scene. Software that builds something other than a run viewer can put `Structure`, the kite alone as a `@react-three/fiber` object, into a `Canvas` of its own.

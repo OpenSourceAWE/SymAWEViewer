@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { SymAWEViewer, type Run, type ViewerState } from "@symawe/viewer";
+import { SymAWEViewer, type Run, type ViewerView } from "@symawe/viewer";
 
-/** One line on where the viewer stood when "mark" was pressed. */
-function describe({ time, frame, selection }: ViewerState): string {
-  const when = time === null ? `frame ${frame + 1}` : `t = ${time.toFixed(2)} s`;
+/** One line on what the viewer showed when "mark" was pressed. */
+function describe({ time, selection }: ViewerView): string {
+  const when = `t = ${time.toFixed(2)} s`;
   return selection ? `${when}, ${selection.kind} ${selection.name}` : when;
 }
 
 function App() {
   const [run, setRun] = useState<Run | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [frame, setFrame] = useState(0);
+  const [view, setView] = useState<ViewerView | null>(null);
   const [marks, setMarks] = useState<string[]>([]);
 
   return (
@@ -21,17 +21,15 @@ function App() {
         <SymAWEViewer
           src="../runs/v3_psm_sim.arrow"
           settings={{ controls: { csv: false } }}
-          actions={[{ label: "mark", onClick: (state) => setMarks([...marks, describe(state)]) }]}
+          actions={[{ label: "mark", onClick: (shown) => setMarks([...marks, describe(shown)]) }]}
           onLoad={setRun}
-          onFrameChange={setFrame}
+          onViewChange={setView}
           onError={(failure) => setError(failure.message)}
         />
       </div>
       <footer style={{ padding: "0.5rem", font: "13px system-ui", color: "#353b5c" }}>
         {error ??
-          (run
-            ? `${run.topology.metadata.name}, frame ${frame + 1} of ${run.frames.length}`
-            : "…")}
+          (run ? `${run.topology.metadata.name}${view ? `, ${describe(view)}` : ""}` : "…")}
         {marks.map((mark) => (
           <div key={mark}>marked {mark}</div>
         ))}

@@ -4,11 +4,7 @@ import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { SceneTheme } from "./settings";
 import { Z_UP_TO_Y_UP } from "./Structure";
-
-/** The point at `frame` of a flat `[x, y, z, ...]` simulation-frame path, in three.js axes. */
-export function pathPoint(path: Float32Array, frame: number): THREE.Vector3 {
-  return new THREE.Vector3(path[frame * 3], path[frame * 3 + 2], -path[frame * 3 + 1]);
-}
+import { threePoint, viewPoint, type CameraView } from "./view";
 
 /** How far the scene reaches from the camera [m], for a system of size `span` [m]. */
 export function sceneDepth(scene: SceneTheme, span: number): number {
@@ -109,43 +105,72 @@ export function Trail({ path, from, to, color, width }: {
   );
 }
 
-/**
- * How far to move the camera and its target as the followed kite moves from `last` to
- * `kite`: by the kite's own step, or onto the kite where following has just started.
- */
-export function followShift(
-  target: THREE.Vector3,
-  kite: THREE.Vector3,
-  last: THREE.Vector3 | null,
-): THREE.Vector3 {
-  return kite.clone().sub(last ?? target);
+/** Three.js's orbit controls, as far as the camera rig uses them. */
+interface Orbit extends THREE.EventDispatcher<{ change: object }> {
+  target: THREE.Vector3;
+  update: () => boolean;
 }
 
 /**
- * Orbit controls round `centre`, where `orbit` allows them, and, given `follow`, the
- * camera and its target carried along with the kite at that point, so it stays in view
- * at the offset the user orbited or panned to.
+ * The camera standing where `camera` says, with orbit controls where `orbit` allows them.
+ * Following, it is carried along with the kite at `kite` [three.js axes], so it stays at
+ * the offset the user orbited or panned to; every move of the user's goes to `onCamera`.
+ * A `camera` equal to the one last reported or applied leaves the camera where it is.
  */
-export function CameraRig({ centre, follow, orbit }: {
-  centre: THREE.Vector3;
-  follow: THREE.Vector3 | null;
+export function CameraRig({ camera, kite, orbit, onCamera }: {
+  camera: CameraView;
+  kite: THREE.Vector3 | null;
   orbit: boolean;
+  onCamera: (camera: CameraView) => void;
 }) {
-  const camera = useThree((state) => state.camera);
-  const controls = useThree((state) => state.controls) as { target: THREE.Vector3 } | null;
-  const target = useRef(centre.clone());
+  const lens = useThree((state) => state.camera);
+  const controls = useThree((state) => state.controls) as unknown as Orbit | null;
+  const ownTarget = useRef(new THREE.Vector3());
+  const shown = useRef<{ key: string; controls: Orbit | null } | null>(null);
   const followed = useRef<THREE.Vector3 | null>(null);
+  const latest = useRef({ camera, kite, onCamera });
+  latest.current = { camera, kite, onCamera };
+  const key = JSON.stringify(camera);
 
   useEffect(() => {
-    const aim = controls?.target ?? target.current;
-    if (follow) {
-      const shift = followShift(aim, follow, followed.current);
-      camera.position.add(shift);
-      aim.add(shift);
-    }
-    followed.current = follow;
-    camera.lookAt(aim);
-  }, [follow?.x, follow?.y, follow?.z, camera, controls]);
+    if (shown.current?.key === key && shown.current.controls === controls) return;
+    shown.current = { key, controls };
+    const origin = camera.mode === "follow" && kite ? kite : new THREE.Vector3();
+    const target = controls?.target ?? ownTarget.current;
+    lens.position.copy(threePoint(camera.position).add(origin));
+    target.copy(threePoint(camera.target).add(origin));
+    lens.lookAt(target);
+    followed.current = camera.mode === "follow" ? kite : null;
+    controls?.update();
+  }, [key, controls, lens]);
 
-  return orbit ? <OrbitControls target={centre} makeDefault /> : null;
+  useEffect(() => {
+    const last = followed.current;
+    if (latest.current.camera.mode !== "follow" || !kite || !last) return;
+    const shift = kite.clone().sub(last);
+    lens.position.add(shift);
+    (controls?.target ?? ownTarget.current).add(shift);
+    followed.current = kite;
+  }, [kite?.x, kite?.y, kite?.z, controls, lens]);
+
+  useEffect(() => {
+    if (!controls) return;
+    const report = () => {
+      const { camera: given, kite: at, onCamera: tell } = latest.current;
+      const origin = given.mode === "follow" && at ? at : new THREE.Vector3();
+      const moved: CameraView = {
+        mode: given.mode,
+        position: viewPoint(lens.position.clone().sub(origin)),
+        target: viewPoint(controls.target.clone().sub(origin)),
+      };
+      const movedKey = JSON.stringify(moved);
+      if (movedKey === shown.current?.key) return;
+      shown.current = { key: movedKey, controls };
+      tell(moved);
+    };
+    controls.addEventListener("change", report);
+    return () => controls.removeEventListener("change", report);
+  }, [controls, lens]);
+
+  return orbit ? <OrbitControls makeDefault /> : null;
 }

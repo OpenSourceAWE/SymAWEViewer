@@ -1,24 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Canvas } from "@react-three/fiber";
-import { ForceControls, NO_FORCES_SHOWN, type ForcesShown } from "./ForceControls";
+import { ForceControls, type ForcesShown } from "./ForceControls";
 import { ForceArrowsView, forceColors, framing, Structure } from "./Structure";
 import { boxStyle, buttonStyle, selectStyle, themeFont } from "./chrome";
 import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
-import { panelsOfRun, RunPanels, useWidth, type PanelChoice } from "./TimePanel";
+import { RunPanels, useWidth } from "./TimePanel";
 import { FlightReadout } from "./Readout";
-import { CameraRig, Ground, Lights, pathPoint, sceneDepth, Trail } from "./Scene";
-import {
-  prefersReducedMotion,
-  SPEEDS,
-  trailStart,
-  usePlayback,
-  useSpaceToggle,
-} from "./playback";
+import { CameraRig, Ground, Lights, sceneDepth, Trail } from "./Scene";
+import { SPEEDS, trailStart, usePlayback, useSpaceToggle } from "./playback";
 import {
   arrowEnds,
   arrowScale,
   partQuantities,
   runForces,
+  nearestFrame,
   runQuantities,
   runTimes,
 } from "./quantities";
@@ -46,24 +41,23 @@ import {
   type ViewerSettings,
 } from "./settings";
 import { decodeRun, isRecord, loadRun, type Run, type RunProvenance } from "./topology";
-
-/** Where the viewer stands when a host's action is pressed. */
-export interface ViewerState {
-  run: Run;
-  /** The index of the frame at the time cursor. */
-  frame: number;
-  /** The time at the cursor [s], or null for a run with no `time` column. */
-  time: number | null;
-  /** The part the inspector is open on, if any. */
-  selection: Part | null;
-}
+import {
+  kiteAt,
+  openingView,
+  resolveView,
+  threePoint,
+  toggleFollow,
+  type CameraView,
+  type ViewerView,
+} from "./view";
 
 /** A button of the host's, drawn in the viewer's toolbar in the viewer's theme. */
 export interface ViewerAction {
   label: string;
   /** SVG path data in a 24 × 24 box, drawn in ink; on a narrow viewer it stands for the label. */
   icon?: string;
-  onClick: (state: ViewerState) => void;
+  /** Called with what the viewer shows and the run it shows. */
+  onClick: (view: ViewerView, run: Run) => void;
 }
 
 export interface SymAWEViewerProps {
@@ -73,10 +67,15 @@ export interface SymAWEViewerProps {
   data?: ArrayBuffer | Uint8Array;
   /** Passed to `fetch`, e.g. `{ credentials: "include" }`. */
   fetchOptions?: RequestInit;
-  /** Moves the time cursor to this index into the run's frames. */
-  frame?: number;
-  /** Called with the frame the time cursor moved to, by playback, the scrubber or a panel. */
-  onFrameChange?: (frame: number) => void;
+  /**
+   * What the viewer shows, set by the host: fields left out take the run's opening view,
+   * and fields the run cannot show are dropped with a warning. Changes go to `onViewChange`.
+   */
+  view?: Partial<ViewerView>;
+  /** The view each run opens on, where `view` is not given; the viewer keeps it after. */
+  initialView?: Partial<ViewerView>;
+  /** Called with the whole view at every change: playback, a seek, the camera or a control. */
+  onViewChange?: (view: ViewerView) => void;
   /**
    * How the viewer looks and which of its controls show: the name of a built-in, the URL
    * of a YAML or JSON settings file, or the settings. Fields left out take the default's.
@@ -257,7 +256,7 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, setti
   onSpeed: (speed: number) => void;
   /** Whether the camera follows the kite, or undefined for a run with no kite. */
   follow?: boolean;
-  onFollow: (follow: boolean) => void;
+  onFollow: () => void;
   settings: ViewerSettings;
 }) {
   const { theme, controls } = settings;
@@ -291,7 +290,7 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, setti
         <button
           type="button"
           aria-pressed={follow}
-          onClick={() => onFollow(!follow)}
+          onClick={onFollow}
           style={buttonStyle(theme, follow)}
         >
           follow kite
@@ -413,11 +412,12 @@ export function RunInfo({ note, provenance = {}, theme = DEFAULT_THEME }: {
 
 /**
  * The host's `actions` and the run's info button, over the scene's top-right corner or
- * left of the inspector open there. An action is called with the viewer's `state`.
+ * left of the inspector open there.
  */
-export function Toolbar({ actions, state, note, provenance, theme, narrow, besideInspector }: {
+export function Toolbar({ actions, press, note, provenance, theme, narrow, besideInspector }: {
   actions: ViewerAction[];
-  state: () => ViewerState;
+  /** Called with the action pressed. */
+  press: (action: ViewerAction) => void;
   /** The run's description; with no `note` and no `provenance`, no info button. */
   note?: string;
   /** What produced the run. */
@@ -444,7 +444,7 @@ export function Toolbar({ actions, state, note, provenance, theme, narrow, besid
           action={action}
           theme={theme}
           narrow={narrow}
-          onPress={() => action.onClick(state())}
+          onPress={() => press(action)}
         />
       ))}
       {info && <RunInfo note={note} provenance={provenance} theme={theme} />}
@@ -455,11 +455,10 @@ export function Toolbar({ actions, state, note, provenance, theme, narrow, besid
 /** What drawing `run` needs that stays the same over its frames, opening on `openPanels`. */
 function fixedOf(run: Run, openPanels: string[][]) {
   const forces = runForces(run);
-  const { centre, span } = framing(run.frames[0]);
+  const { span } = framing(run.frames[0]);
   const kiteSpan = framing(run.frames[0], kitePoints(run)).span;
   return {
     forces,
-    centre,
     span,
     kiteSpan,
     metresPerNewton: arrowScale(forces, kiteSpan),
@@ -477,8 +476,8 @@ interface RunSceneProps {
   frame: number;
   /** The frame the trail was last cleared at, by a seek. */
   cleared: number;
-  /** Whether the camera follows the kite. */
-  follow: boolean;
+  camera: CameraView;
+  onCamera: (camera: CameraView) => void;
   highlight: PointGroup | null;
   onHighlight: (group: PointGroup | null) => void;
   selected: Part | null;
@@ -495,7 +494,8 @@ function RunScene({
   theme,
   frame,
   cleared,
-  follow,
+  camera,
+  onCamera,
   highlight,
   onHighlight,
   selected,
@@ -504,7 +504,7 @@ function RunScene({
   shownForces,
 }: RunSceneProps) {
   const { scene } = theme;
-  const { forces, centre, span, kiteSpan, metresPerNewton, times, path } = fixed;
+  const { forces, span, kiteSpan, metresPerNewton, times, path } = fixed;
   const [orbit] = useState(finePointer);
   const kite = path.length > 0;
   const arrows = useMemo(
@@ -514,15 +514,11 @@ function RunScene({
         .map((force) => ({ key: force.key, ends: arrowEnds(force, frame, metresPerNewton) })),
     [forces, shownForces, frame, metresPerNewton],
   );
-  const followed = useMemo(
-    () => (follow && kite ? pathPoint(path, frame) : null),
-    [follow, kite, path, frame],
-  );
+  const kiteNow = useMemo(() => (kite ? threePoint(kiteAt(path, frame)) : null), [path, frame]);
   return (
     <Canvas
       flat
       camera={{
-        position: [centre.x + span, centre.y + span * 0.4, centre.z + span],
         fov: 45,
         near: 0.1,
         far: sceneDepth(scene, span),
@@ -565,65 +561,90 @@ function RunScene({
         />
       )}
       <Ground scene={scene} span={span} />
-      <CameraRig centre={centre} follow={followed} orbit={orbit} />
+      <CameraRig camera={camera} kite={kiteNow} orbit={orbit} onCamera={onCamera} />
     </Canvas>
   );
 }
 
-type LoadedRunProps = Pick<SymAWEViewerProps, "frame" | "onFrameChange" | "actions"> & {
+type LoadedRunProps = Pick<
+  SymAWEViewerProps,
+  "view" | "initialView" | "onViewChange" | "actions"
+> & {
   run: Run;
   settings: ViewerSettings;
 };
 
-/** The scene, overlays and panels of a loaded `run`, playing from `frame` on load. */
-function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: LoadedRunProps) {
+/**
+ * The scene, overlays and panels of a loaded `run`, showing `view` where the host sets it,
+ * else its own view, opening on `initialView`.
+ */
+function LoadedRun({
+  run,
+  view: given,
+  initialView,
+  onViewChange,
+  actions = [],
+  settings,
+}: LoadedRunProps) {
   const { theme, controls } = settings;
   const fixed = useMemo(() => fixedOf(run, controls.open_panels), [run, controls.open_panels]);
-  const { forces, quantities, times } = fixed;
+  const { forces, quantities, times, path } = fixed;
+  const context = useMemo(() => ({ run, ...fixed }), [run, fixed]);
+  const opening = useMemo(() => openingView(context, controls), [context, controls]);
   const lastFrame = run.frames.length - 1;
 
-  const [highlight, setHighlight] = useState<PointGroup | null>(null);
-  const [selected, setSelected] = useState<Part | null>(null);
-  const [shownForces, setShownForces] = useState<ForcesShown>(NO_FORCES_SHOWN);
-  const [panelChoice, setPanelChoice] = useState<PanelChoice | null>(null);
-  const [cursor, setCursor] = useState(frame);
-  const [cleared, setCleared] = useState(frame);
-  const [playing, setPlaying] = useState(
-    () => controls.play && lastFrame > 0 && !prefersReducedMotion(),
+  const [initial] = useState(() => resolveView(initialView, context, opening));
+  const [own, setOwn] = useState(initial.view);
+  const givenKey = JSON.stringify(given);
+  const controlled = useMemo(
+    () => (given === undefined ? null : resolveView(given, context, opening)),
+    [givenKey, context, opening],
   );
-  const [speed, setSpeed] = useState(1);
-  const [follow, setFollow] = useState(false);
-  useEffect(() => setCursor(frame), [frame]);
+  const view = controlled?.view ?? own;
+  const dropped = (controlled ?? initial).dropped.join(", ");
+  useEffect(() => {
+    if (dropped) {
+      console.warn(`SymAWEViewer dropped from the view what this run cannot show: ${dropped}`);
+    }
+  }, [dropped]);
 
-  const current = Math.min(cursor, lastFrame);
-  const moveTo = (next: number, clear: boolean) => {
-    setCursor(next);
-    if (clear) setCleared(next);
-    onFrameChange?.(next);
+  const latest = useRef(view);
+  latest.current = view;
+  const change = (patch: Partial<ViewerView>) => {
+    const next = { ...latest.current, ...patch };
+    latest.current = next;
+    if (given === undefined) setOwn(next);
+    onViewChange?.(next);
   };
-  usePlayback({ times, frame: current, playing, speed, onFrame: moveTo });
-  useSpaceToggle(() => controls.play && setPlaying((was) => !was && lastFrame > 0));
+
+  const [highlight, setHighlight] = useState<PointGroup | null>(null);
+  const current = nearestFrame(times, view.time);
+  const [cleared, setCleared] = useState(current);
+  const moveTo = (next: number, clear: boolean) => {
+    if (clear) setCleared(next);
+    change({ time: times[next] });
+  };
+  usePlayback({ times, frame: current, playing: view.playing, speed: view.speed, onFrame: moveTo });
+  useSpaceToggle(() => {
+    if (controls.play && lastFrame > 0) change({ playing: !latest.current.playing });
+  });
   const [sceneBox, sceneWidth] = useWidth();
 
-  const panels = panelsOfRun(panelChoice, run, quantities, controls.open_panels);
-  const setPanels = (next: string[][]) => setPanelChoice({ run, panels: next });
+  const { panels } = view;
+  const setPanels = (next: string[][]) => change({ panels: next });
+  const selected = controls.inspector ? view.selection : null;
+  const setSelected = (selection: Part | null) => change({ selection });
   const selectedQuantities = useMemo(
     () => (selected ? partQuantities(run, selected) : []),
     [run, selected],
   );
-  const spring = shownForces.spring ? forces.spring : undefined;
+  const spring = view.forces.spring ? forces.spring : undefined;
   const segmentColors = useMemo(
     () => spring && forceColors(spring.rows[current], spring.limit, theme.forces),
     [spring, current, theme.forces],
   );
-  const kite = fixed.path.length > 0;
+  const kite = path.length > 0;
   const timed = Boolean(run.table.getChild("time"));
-  const state = (): ViewerState => ({
-    run,
-    frame: current,
-    time: timed ? fixed.times[current] : null,
-    selection: selected,
-  });
 
   return (
     <>
@@ -634,13 +655,14 @@ function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: Lo
           theme={theme}
           frame={current}
           cleared={cleared}
-          follow={follow}
+          camera={view.camera}
+          onCamera={(camera) => change({ camera })}
           highlight={highlight}
           onHighlight={setHighlight}
           selected={selected}
           onSelect={controls.inspector ? setSelected : undefined}
           segmentColors={segmentColors}
-          shownForces={shownForces}
+          shownForces={view.forces}
         />
         {controls.legend && (
           <RunOverlay
@@ -655,9 +677,9 @@ function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: Lo
         {controls.forces && (
           <ForceControls
             forces={forces}
-            shown={shownForces}
+            shown={view.forces}
             theme={theme}
-            onChange={setShownForces}
+            onChange={(shown) => change({ forces: shown })}
           />
         )}
         {selected && (
@@ -677,7 +699,7 @@ function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: Lo
         )}
         <Toolbar
           actions={actions}
-          state={state}
+          press={(action) => action.onClick(view, run)}
           note={controls.info ? run.topology.metadata.note : undefined}
           provenance={controls.info ? run.provenance : undefined}
           theme={theme}
@@ -701,16 +723,18 @@ function LoadedRun({ run, frame = 0, onFrameChange, actions = [], settings }: Lo
         onSeek={(next) => moveTo(next, true)}
         panels={panels}
         onPanelsChange={setPanels}
+        open={view.panelsOpen}
+        onOpenChange={(panelsOpen) => change({ panelsOpen })}
         controls={controls}
         theme={theme}
         transport={
           <Transport
-            playing={playing}
-            onPlaying={setPlaying}
-            speed={speed}
-            onSpeed={setSpeed}
-            follow={kite ? follow : undefined}
-            onFollow={setFollow}
+            playing={view.playing}
+            onPlaying={(playing) => change({ playing })}
+            speed={view.speed}
+            onSpeed={(speed) => change({ speed })}
+            follow={kite ? view.camera.mode === "follow" : undefined}
+            onFollow={() => change({ camera: toggleFollow(view.camera, kiteAt(path, current)) })}
             settings={settings}
           />
         }
@@ -775,6 +799,7 @@ export function SymAWEViewer({
   ...view
 }: SymAWEViewerProps) {
   const [loaded, setLoaded] = useState<{ run: Run; id: number } | null>(null);
+  const loads = useRef(0);
   const [runError, setRunError] = useState<string | null>(null);
   const { settings, error: settingsError } = useSettings(source);
   const theme = (settings ?? DEFAULT_SETTINGS).theme;
@@ -807,7 +832,8 @@ export function SymAWEViewer({
     };
     const succeed = (run: Run) => {
       if (!live) return;
-      setLoaded((last) => ({ run, id: (last?.id ?? 0) + 1 }));
+      loads.current += 1;
+      setLoaded({ run, id: loads.current });
       latest.current.onLoad?.(run);
     };
 
