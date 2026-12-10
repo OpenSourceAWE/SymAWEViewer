@@ -16,6 +16,7 @@ import {
   type Quantity,
 } from "./quantities";
 import { buttonStyle, plainButton, selectStyle, themeBorder, themeFont } from "./chrome";
+import { framesWithin, type LoadedReference } from "./references";
 import { DEFAULT_SETTINGS, DEFAULT_THEME, type Controls, type Theme } from "./settings";
 import type { Run } from "./topology";
 
@@ -28,6 +29,9 @@ export function seriesColor(theme: Theme, line: number): string {
 export const PLOT_HEIGHT = 96;
 export const MARGIN = { left: 44, right: 8, top: 6, bottom: 18 };
 const DEFAULT_WIDTH = 400;
+/** The value axis [deg] of a panel of angles held within one turn, and its inner gridlines. */
+const ONE_TURN: [number, number] = [-180, 180];
+const QUARTER_TURNS = [-90, 0, 90];
 
 /** The strip under the scene holding the scrubber and the panels, in `theme`. */
 export function stripStyle(theme: Theme): CSSProperties {
@@ -275,10 +279,44 @@ export function PanelAxes({ valueTicks, xTicks, xLabel, x, y, right, theme }: {
   );
 }
 
+/** The lines of one reference on a panel: its quantities of the same ids as the panel's. */
+export interface PanelReference {
+  name: string;
+  colour: string;
+  /** The time of each of the reference's frames [s]. */
+  times: Float64Array;
+  quantities: Quantity[];
+}
+
+/** A reference loaded and the colour it is drawn in. */
+export interface ColouredReference {
+  reference: LoadedReference;
+  colour: string;
+}
+
+const NO_REFERENCES: PanelReference[] = [];
+
+/** Each of `reference`'s lines cut to its frames within `start..end`. */
+function referenceLines(
+  { times, quantities }: PanelReference,
+  [start, end]: [number, number],
+) {
+  const [first, last] = framesWithin(times, start, end);
+  return quantities.map(({ values, periodic }) => ({
+    values: values.subarray(first, last),
+    times: times.subarray(first, last),
+    periodic,
+  }));
+}
+
 export interface TimePanelProps {
   /** The lines to draw on one axis, all in the first one's unit. */
   quantities: Quantity[];
   times: Float64Array;
+  /** Lines of references, each dashed in its colour where its times overlap `times`. */
+  references?: PanelReference[];
+  /** Times [s] marked by a line across the panel, such as where pumping cycles begin. */
+  marks?: number[];
   /** The frame the cursor stands at. */
   frame: number;
   onSeek: (frame: number) => void;
@@ -291,6 +329,8 @@ export interface TimePanelProps {
 export function TimePanel({
   quantities,
   times,
+  references = NO_REFERENCES,
+  marks = [],
   frame,
   onSeek,
   onRemove,
@@ -304,16 +344,26 @@ export function TimePanel({
   const end = times[times.length - 1];
   const bottom = PLOT_HEIGHT - MARGIN.bottom;
 
-  const { x, y, valueTicks, paths } = useMemo(() => {
-    const [min, max] = valueRange(quantities.map(({ values }) => values));
+  const { x, y, valueTicks, paths, referencePaths } = useMemo(() => {
+    const overlaid = references.map((reference) => referenceLines(reference, [start, end]));
+    const turn = quantities.every(({ periodic }) => periodic);
+    const [min, max] = turn
+      ? ONE_TURN
+      : valueRange([
+          ...quantities.map(({ values }) => values),
+          ...overlaid.flat().map(({ values }) => values),
+        ]);
     const { x, y } = plotScales(width, [start, end], [min, max]);
     return {
       x,
       y,
-      valueTicks: niceTicks(min, max, 2),
+      valueTicks: turn ? QUARTER_TURNS : niceTicks(min, max, 2),
       paths: quantities.map(({ values, periodic }) => seriesPath(values, times, x, y, periodic)),
+      referencePaths: overlaid.map((lines) =>
+        lines.map((line) => seriesPath(line.values, line.times, x, y, line.periodic)),
+      ),
     };
-  }, [quantities, times, width, start, end]);
+  }, [quantities, times, references, width, start, end]);
 
   const frameUnder = (event: PointerEvent<SVGSVGElement>) => {
     const left = event.currentTarget.getBoundingClientRect().left;
@@ -353,6 +403,33 @@ export function TimePanel({
           right={width - MARGIN.right}
           theme={theme}
         />
+        {marks.map((time) => (
+          <line
+            key={time}
+            data-mark={time}
+            x1={x(time)}
+            x2={x(time)}
+            y1={MARGIN.top}
+            y2={bottom}
+            stroke={muted}
+            strokeOpacity={0.6}
+          />
+        ))}
+        {referencePaths.map((lines, index) =>
+          lines.map((path, line) => (
+            <path
+              key={`${references[index].name}/${references[index].quantities[line].id}`}
+              data-reference={references[index].name}
+              data-series={references[index].quantities[line].id}
+              d={path}
+              fill="none"
+              stroke={references[index].colour}
+              strokeWidth={theme.plots.line_width}
+              strokeDasharray="4 3"
+              strokeLinejoin="round"
+            />
+          )),
+        )}
         {paths.map((path, line) => (
           <path
             key={quantities[line].id}
@@ -410,6 +487,10 @@ export interface RunPanelsProps {
   run: Run;
   /** The quantities of the whole run, as `runQuantities` gives them. */
   quantities: Quantity[];
+  /** References whose quantities of a panel's ids are drawn on it beside the run's. */
+  references?: ColouredReference[];
+  /** Times [s] marked on every panel, such as where pumping cycles begin. */
+  marks?: number[];
   frame: number;
   onSeek: (frame: number) => void;
   /** The panels to draw, each a list of quantity ids sharing an axis. */
@@ -425,6 +506,15 @@ export interface RunPanelsProps {
   controls?: Controls;
   /** The default theme where not given. */
   theme?: Theme;
+}
+
+/** The lines of each run reference holding a quantity of `panel`'s ids, those that hold one. */
+function panelReferences(panel: string[], references: ColouredReference[]): PanelReference[] {
+  return references.flatMap(({ reference: { name, run, times, quantities }, colour }) => {
+    if (!run) return [];
+    const found = panel.flatMap((id) => findQuantity(run, quantities, id) ?? []);
+    return found.length > 0 ? [{ name, colour, times, quantities: found }] : [];
+  });
 }
 
 /** Hand the browser `text` to save as `filename`. */
@@ -443,6 +533,8 @@ function download(filename: string, text: string) {
 export function RunPanels({
   run,
   quantities,
+  references = [],
+  marks,
   frame,
   onSeek,
   panels,
@@ -461,6 +553,10 @@ export function RunPanels({
   const lines = useMemo(
     () => panels.map((panel) => panel.flatMap((id) => findQuantity(run, quantities, id) ?? [])),
     [run, panels, quantities],
+  );
+  const overlays = useMemo(
+    () => panels.map((panel) => panelReferences(panel, references)),
+    [panels, references],
   );
   const cursor = Math.min(frame, times.length - 1);
   const shown = new Set(panels.flat());
@@ -549,6 +645,8 @@ export function RunPanels({
                   key={panel.join()}
                   quantities={lines[i]}
                   times={times}
+                  references={overlays[i]}
+                  marks={marks}
                   frame={cursor}
                   onSeek={onSeek}
                   onRemove={

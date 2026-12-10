@@ -33,7 +33,9 @@ interface ColumnSpec {
   names: string[];
   label: string;
   unit: string;
-  /** Factor from the column's unit to `unit`. */
+  /** The unit KiteUtils logs it in, read where the column declares none; `unit` where absent. */
+  logged?: string;
+  /** Factor from `logged` to `unit`. */
   scale?: number;
   periodic?: boolean;
   /** Names of a vector's elements; an element is otherwise named by its number. */
@@ -49,11 +51,11 @@ function withinTurn(degrees: number): number {
 }
 
 function angle(label: string, names: string | string[], periodic = false): ColumnSpec {
-  return { names: [names].flat(), label, unit: "deg", scale: DEGREES, periodic };
+  return { names: [names].flat(), label, unit: "deg", logged: "rad", scale: DEGREES, periodic };
 }
 
 function rate(label: string, name: string, elements?: string[]): ColumnSpec {
-  return { names: [name], label, unit: "deg/s", scale: DEGREES, elements };
+  return { names: [name], label, unit: "deg/s", logged: "rad/s", scale: DEGREES, elements };
 }
 
 function plain(label: string, name: string, unit: string, elements?: string[]): ColumnSpec {
@@ -185,11 +187,28 @@ function columnSeries(run: Run, name: string): Float64Array[] {
   );
 }
 
+/**
+ * The factor from values in `declared` to `spec.unit`: none where they are in it already,
+ * `spec.scale` where they are in KiteUtils' unit or declare none, undefined for any other.
+ */
+function unitScale(declared: string | undefined, spec: ColumnSpec): number | undefined {
+  if (declared === spec.unit) return 1;
+  if (declared === undefined || declared === (spec.logged ?? spec.unit)) return spec.scale ?? 1;
+  return undefined;
+}
+
 function fromColumn(run: Run, spec: ColumnSpec): Quantity[] {
   const name = spec.names.find((candidate) => run.table.getChild(candidate));
   if (!name) return [];
+  const declared = run.table.schema.fields
+    .find((field) => field.name === name)!
+    .metadata.get("unit");
+  const scale = unitScale(declared, spec);
+  if (scale === undefined) {
+    console.warn(`SymAWEViewer leaves out column ${name}, whose unit ${declared} it cannot read`);
+    return [];
+  }
   const series = columnSeries(run, name);
-  const scale = spec.scale ?? 1;
   const convert = spec.periodic
     ? (value: number) => withinTurn(value * scale)
     : (value: number) => value * scale;
@@ -348,6 +367,112 @@ function aeroQuantities(run: Run): Quantity[] {
   ];
 }
 
+/** One complete pumping cycle: a reel-out phase and the reel-in phase after it. */
+export interface PumpingCycle {
+  /** The frame its reel-out starts at. */
+  start: number;
+  /** The frame the next reel-out starts at, where this cycle ends. */
+  end: number;
+  /** Mechanical power at the winches averaged over the cycle's time [W]. */
+  power: number;
+}
+
+/** Mechanical power at the winches and the pumping cycles it makes. */
+export interface PumpingPower {
+  /** Winch force times reel-out speed, summed over the winches, per frame [W]. */
+  power: Float64Array;
+  /** Each complete cycle, in order; the first winch's reel-out speed sets the phases. */
+  cycles: PumpingCycle[];
+}
+
+/** Reel-out speed [m/s] a winch must pass, either way, before its phase counts as changed. */
+const REEL_BAND = 0.2;
+
+/** Shortest phase [s]; a briefer one counts as part of the phase around it. */
+const MIN_PHASE = 1;
+
+/** A stretch of frames from `start` on reeling one way. */
+interface Phase {
+  start: number;
+  reelingOut: boolean;
+}
+
+/**
+ * The phases of `speed` over `times`: the speed reels out once it passes `REEL_BAND` and in
+ * once it passes `-REEL_BAND`, and a phase shorter than `MIN_PHASE` counts as part of the
+ * phase around it.
+ */
+function reelPhases(times: Float64Array, speed: Float64Array): Phase[] {
+  const crossings: Phase[] = [];
+  speed.forEach((value, frame) => {
+    const reelingOut = value > 0;
+    if (Math.abs(value) > REEL_BAND && crossings.at(-1)?.reelingOut !== reelingOut) {
+      crossings.push({ start: frame, reelingOut });
+    }
+  });
+  const phases: Phase[] = [];
+  crossings.forEach((phase, i) => {
+    const end = times[crossings[i + 1]?.start ?? times.length - 1];
+    if (end - times[phase.start] < MIN_PHASE) return;
+    if (phases.at(-1)?.reelingOut !== phase.reelingOut) phases.push(phase);
+  });
+  return phases;
+}
+
+/**
+ * The complete cycles of `speed` over `times`, each from the start of a reel-out phase after
+ * a reel-in phase to the next, phases as `REEL_BAND` and `MIN_PHASE` set them, a start being
+ * the frame the speed last turned positive; `power` averaged over each by the trapezoidal
+ * rule.
+ */
+export function pumpingCycles(
+  times: Float64Array,
+  speed: Float64Array,
+  power: Float64Array,
+): PumpingCycle[] {
+  const starts = reelPhases(times, speed).flatMap(({ start, reelingOut }, i) => {
+    if (!reelingOut || i === 0) return [];
+    let frame = start;
+    while (frame > 0 && speed[frame - 1] > 0) frame--;
+    return [frame];
+  });
+  return starts.slice(1).map((end, i) => {
+    const start = starts[i];
+    let energy = 0;
+    for (let frame = start; frame < end; frame++) {
+      energy += ((power[frame] + power[frame + 1]) / 2) * (times[frame + 1] - times[frame]);
+    }
+    return { start, end, power: energy / (times[end] - times[start]) };
+  });
+}
+
+/**
+ * The mechanical power at `run`'s winches and its pumping cycles, where it logs a winch
+ * force and a reel-out speed per winch; else undefined.
+ */
+export function pumpingPower(run: Run): PumpingPower | undefined {
+  const force = columnSeries(run, "winch_force");
+  const speed = columnSeries(run, "v_reelout");
+  if (force.length === 0 || force.length !== speed.length) return undefined;
+  const power = new Float64Array(run.table.numRows);
+  force.forEach((winchForce, winch) =>
+    winchForce.forEach((value, frame) => (power[frame] += value * speed[winch][frame])),
+  );
+  return { power, cycles: pumpingCycles(runTimes(run), speed[0], power) };
+}
+
+/** Pumping power, and each complete cycle's average power over its frames, NaN elsewhere. */
+function powerQuantities(run: Run): Quantity[] {
+  const pumping = pumpingPower(run);
+  if (!pumping) return [];
+  const average = new Float64Array(run.table.numRows).fill(NaN);
+  for (const { start, end, power } of pumping.cycles) average.fill(power, start, end);
+  return [
+    derived("power", "pumping power", "W", pumping.power),
+    derived("cycle_power", "cycle average power", "W", average),
+  ];
+}
+
 /**
  * Everything of `run` that can be plotted over time, in degrees where it is an angle:
  * the columns of `openPanels`, those a run opens on, and any other holding a value besides
@@ -359,6 +484,7 @@ export function runQuantities(run: Run, openPanels: string[][] = OPEN_PANELS): Q
     ...flightQuantities(run),
     ...attitudeQuantities(run),
     ...aeroQuantities(run),
+    ...powerQuantities(run),
     ...genericVariables(run),
   ];
   const kept = new Set(openPanels.flat());
@@ -569,11 +695,15 @@ const WINCH_COLUMNS = [
 ];
 
 function winchQuantities(run: Run, row: number, make: Make): Quantity[] {
-  return WINCH_COLUMNS.flatMap((name) => {
+  const quantities = WINCH_COLUMNS.flatMap((name) => {
     const spec = COLUMNS.find(({ names }) => names[0] === name)!;
     const values = slotSeries(run, name, row);
     return values ? [make(name, spec.label, spec.unit, values)] : [];
   });
+  const force = slotSeries(run, "winch_force", row);
+  const speed = slotSeries(run, "v_reelout", row);
+  if (!force || !speed) return quantities;
+  return [...quantities, make("power", "power", "W", force.map((value, i) => value * speed[i]))];
 }
 
 function tetherQuantities(run: Run, row: number, make: Make): Quantity[] {
@@ -609,7 +739,7 @@ const PART_QUANTITIES: Record<PartKind, (run: Run, row: number, make: Make) => Q
 /**
  * The state of `part` in every frame: position and velocity of a point; force, length
  * and strain of a segment or a tether; position, velocity and attitude of a wing; and
- * the logged state of a winch. Empty for a part `run` does not hold.
+ * the logged state and power of a winch. Empty for a part `run` does not hold.
  */
 export function partQuantities(run: Run, part: Part): Quantity[] {
   const row = partRow(run, part);

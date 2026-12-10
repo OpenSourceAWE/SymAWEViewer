@@ -17,14 +17,16 @@ const LINES: ReadoutLine[] = [
   { column: "kite_speed", label: "speed", unit: "m/s", scale: 1, digits: 1 },
   { column: "height", label: "height", unit: "m", scale: 1, digits: 0 },
   { column: "winch_force", label: "force", unit: "kN", scale: 1e-3, digits: 2 },
+  { column: "power", label: "power", unit: "kW", scale: 1e-3, digits: 2 },
+  { column: "cycle_power", label: "cycle average", unit: "kW", scale: 1e-3, digits: 2 },
 ];
 
-/** Each line of the readout `quantities` carry, with its value at `frame`. */
+/** Each line of the readout that `quantities` give a finite value at `frame`, with that value. */
 export function readoutValues(quantities: Quantity[], frame: number) {
   return LINES.flatMap(({ column, label, unit, scale, digits }) => {
-    const quantity = quantities.find((candidate) => candidate.column === column);
-    if (!quantity) return [];
-    return [{ label, unit, value: (quantity.values[frame] * scale).toFixed(digits) }];
+    const value = quantities.find((candidate) => candidate.column === column)?.values[frame];
+    if (value === undefined || !Number.isFinite(value)) return [];
+    return [{ label, unit, value: (value * scale).toFixed(digits) }];
   });
 }
 
@@ -37,18 +39,26 @@ const readoutStyle: CSSProperties = {
   textAlign: "right",
 };
 
-/** Kite speed, height, winch force and time at `frame`, those the run carries. */
-export function FlightReadout({ quantities, times, timed, frame, theme }: {
+/**
+ * Kite speed, height, winch force, pumping power, the average power of the cycle `frame` is
+ * in, and time at `frame`, those the run carries, the time marked ◀ while the run plays
+ * `backwards`.
+ */
+export function FlightReadout({ quantities, times, timed, backwards = false, frame, theme }: {
   quantities: Quantity[];
   times: Float64Array;
   /** Whether `times` are seconds rather than frame numbers. */
   timed: boolean;
+  backwards?: boolean;
   frame: number;
   theme: Theme;
 }) {
   const { ink, muted } = theme.text;
   const lines = readoutValues(quantities, frame);
-  if (timed) lines.push({ label: "time", unit: "s", value: times[frame].toFixed(2) });
+  if (timed) {
+    const value = `${backwards ? "◀ " : ""}${times[frame].toFixed(2)}`;
+    lines.push({ label: "time", unit: "s", value });
+  }
   return (
     <dl style={{ ...readoutStyle, color: muted, font: themeFont(theme, 1, 1.7) }}>
       {lines.map(({ label, unit, value }) => (

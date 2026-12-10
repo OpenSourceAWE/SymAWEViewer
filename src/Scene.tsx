@@ -87,7 +87,10 @@ export function Lights({ scene }: { scene: SceneTheme }) {
   );
 }
 
-/** The kite's path from frame `from` to frame `to`, of a flat path in the simulation frame. */
+/**
+ * The kite's path between frames `from` and `to`, in either order, of a flat path in the
+ * simulation frame.
+ */
 export function Trail({ path, from, to, color, width }: {
   path: Float32Array;
   from: number;
@@ -96,8 +99,12 @@ export function Trail({ path, from, to, color, width }: {
   /** [px] */
   width: number;
 }) {
-  const points = useMemo(() => Array.from(path.subarray(from * 3, (to + 1) * 3)), [path, from, to]);
-  if (to - from < 1) return null;
+  const [first, last] = from <= to ? [from, to] : [to, from];
+  const points = useMemo(
+    () => Array.from(path.subarray(first * 3, (last + 1) * 3)),
+    [path, first, last],
+  );
+  if (last - first < 1) return null;
   return (
     <group rotation={Z_UP_TO_Y_UP}>
       <Line points={points} color={color} lineWidth={width} />

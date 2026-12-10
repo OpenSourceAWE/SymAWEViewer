@@ -30,7 +30,8 @@ theme:
       section_colour: "#8f95b8" # bold lines
       section_opacity: 0.45 # [0-1] of the bold lines
     lighting: flat # flat: solids in their own colour; lit: shaded by a light from above
-    line_width: 5 # [px] of the structure's segments
+    line_width: 1 # [px] of the structure's segments
+    highlight_width: 5 # [px] of the selected part's segments, drawn over them
     point_size: 4 # [px] diameter of the structure's points; 0 hides them
     trail:
       colour: "#e06d2a" # the trail
@@ -53,6 +54,11 @@ theme:
     aero: "#2b6cb0" # aerodynamic force arrows
     drag: "#e06d2a" # drag force arrows
     arrow_width: 2 # [px] of the force arrows' shafts
+  references:
+    colours: ["#2b6cb0", "#1f5e55", "#e8a628"] # each reference's path, structure and legend entry, in order, repeating
+    width: 2 # [px] of a reference's kite path
+    fade: 0.55 # [0-1] how far a reference's structure is blended from its colour to the sky
+    structure: true # draw a reference run's structure at the cursor's time; false: its path alone
   plots:
     fill: "#e2d3aa" # card behind each 2D panel, outlined as a box; null for bare panels
     series: ["#505880", "#a3361b", "#1f5e55", "#e8a628"] # lines sharing a panel, in order, repeating
@@ -60,7 +66,7 @@ theme:
 
 controls:
   play: true # play/pause button, and Space toggling it; false: the run stands still
-  speed: true # list of playback speeds
+  speed: true # list of playback speeds, and shift+arrows stepping through it
   follow: true # switch carrying the camera along with the kite
   forces: true # toggles for spring force colours and force arrows
   add_panel: true # list adding a quantity as a panel, and the × removing one
@@ -69,7 +75,7 @@ controls:
   inspector: true # clicking a part opens the inspector on it
   info: true # button showing the run's note and how the run was made
   legend: true # run name, counts and colour legend over the scene
-  readout: true # kite speed, height, winch force and time over the scene
+  readout: true # kite speed, height, winch force, pumping power and time over the scene
   panels: open # open, collapsed or hidden
   open_panels: # each a list of column names on one axis; a column the run lacks is skipped
     - [winch_force]

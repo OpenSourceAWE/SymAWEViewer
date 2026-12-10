@@ -164,6 +164,9 @@ definitions:
           line_width:
             description: Width of the structure's segments [px].
             $ref: "#/definitions/pixels"
+          highlight_width:
+            description: Width of the selected part's segments, drawn over them in the highlight colour [px].
+            $ref: "#/definitions/pixels"
           point_size:
             description: Diameter of the structure's points [px]; 0 hides them.
             $ref: "#/definitions/pixels"
@@ -243,6 +246,27 @@ definitions:
             type: number
             exclusiveMinimum: 0
 
+      references:
+        title: ReferenceTheme
+        description: The runs and kite paths a host gives to compare against, drawn faded beside the run.
+        type: object
+        additionalProperties: false
+        properties:
+          colours:
+            description: Each reference's path, structure and legend entry, in the order the host gives them, repeating.
+            $ref: "#/definitions/colours"
+          width:
+            description: Width of a reference's kite path [px].
+            $ref: "#/definitions/pixels"
+          fade:
+            description: How far a reference's structure is blended from its colour towards the sky, from 0 (its colour) to 1 (the sky).
+            type: number
+            minimum: 0
+            maximum: 1
+          structure:
+            description: Whether a reference run's structure is drawn at the cursor's time; without it only its path and a marker at its kite.
+            type: boolean
+
       plots:
         title: PlotTheme
         description: The 2D panels over time.
@@ -269,7 +293,7 @@ definitions:
         description: The play/pause button, and Space toggling it; without it a run stands still.
         type: boolean
       speed:
-        description: The list of playback speeds.
+        description: The list of playback speeds, forwards and backwards, and shift with the arrow keys stepping through it.
         type: boolean
       follow:
         description: The switch carrying the camera along with the kite.
@@ -296,7 +320,7 @@ definitions:
         description: The run's name, counts and a legend of its colours, over the scene.
         type: boolean
       readout:
-        description: Kite speed, height, winch force and time at the cursor, over the scene.
+        description: Kite speed, height, winch force, pumping power and its cycle average, and time at the cursor, over the scene.
         type: boolean
       panels:
         description: "open: the 2D panels show; collapsed: they start folded behind a toggle; hidden: left out."

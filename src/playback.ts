@@ -1,8 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { nearestFrame } from "./quantities";
 
-/** The playback speeds offered, as multiples of real time. */
-export const SPEEDS = [0.25, 0.5, 1, 2, 4];
+/** The playback speeds offered, as multiples of real time, slowest backwards first. */
+export const SPEEDS = [-4, -2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2, 4];
+
+/** How far an arrow key moves the time cursor [s]. */
+export const STEP_SECONDS = 1;
 
 /** How far back the trail reaches behind the time cursor [s]. */
 export const TRAIL_SECONDS = 3;
@@ -17,13 +20,34 @@ export function advanceTime(times: Float64Array, time: number, step: number): nu
 }
 
 /**
- * The first frame of the trail drawn behind `frame`: `TRAIL_SECONDS` back, but never
- * before `cleared`, the frame of the last seek, unless the cursor has since passed back
- * over it.
+ * The far end of the trail drawn behind `frame`: `TRAIL_SECONDS` before it, or after it
+ * when playing `backwards`, but never beyond `cleared`, the frame of the last seek, unless
+ * the cursor has since passed back over it.
  */
-export function trailStart(times: Float64Array, cleared: number, frame: number): number {
-  const reach = nearestFrame(times, times[frame] - TRAIL_SECONDS);
+export function trailStart(
+  times: Float64Array,
+  cleared: number,
+  frame: number,
+  backwards = false,
+): number {
+  const reach = nearestFrame(times, times[frame] + (backwards ? TRAIL_SECONDS : -TRAIL_SECONDS));
+  if (backwards) return cleared >= frame ? Math.min(cleared, reach) : frame;
   return cleared <= frame ? Math.max(cleared, reach) : frame;
+}
+
+/**
+ * The frame `STEP_SECONDS` on from `frame` towards `direction`, 1 or -1, at least one frame
+ * on and kept within the run.
+ */
+export function stepFrame(times: Float64Array, frame: number, direction: 1 | -1): number {
+  const next = nearestFrame(times, times[frame] + direction * STEP_SECONDS);
+  const moved = next === frame ? frame + direction : next;
+  return Math.min(Math.max(moved, 0), times.length - 1);
+}
+
+/** The speed of `SPEEDS` next to `speed` towards `direction`, 1 or -1, stopping at either end. */
+export function nextSpeed(speed: number, direction: 1 | -1): number {
+  return SPEEDS[SPEEDS.indexOf(speed) + direction] ?? speed;
 }
 
 /** Whether the user asked the system for less motion. */
@@ -35,13 +59,16 @@ interface PlaybackOptions {
   times: Float64Array;
   frame: number;
   playing: boolean;
-  /** Multiple of real time. */
+  /** Multiple of real time; negative plays backwards. */
   speed: number;
   /** Called with the frame playback moved the cursor to; `wrapped` when it looped. */
   onFrame: (frame: number, wrapped: boolean) => void;
 }
 
-/** Moves the time cursor through `times` at `speed` times real time while `playing`. */
+/**
+ * Moves the time cursor through `times` at `speed` times real time while `playing`,
+ * backwards where `speed` is negative.
+ */
 export function usePlayback({ times, frame, playing, speed, onFrame }: PlaybackOptions) {
   const clock = useRef({ time: times[frame], frame });
   if (clock.current.frame !== frame) clock.current = { time: times[frame], frame };
@@ -59,7 +86,7 @@ export function usePlayback({ times, frame, playing, speed, onFrame }: PlaybackO
       const time = advanceTime(times, before.time, step);
       const next = nearestFrame(times, time);
       clock.current = { time, frame: next };
-      if (next !== before.frame) latest.current.onFrame(next, time < before.time);
+      if (next !== before.frame) latest.current.onFrame(next, (time - before.time) * step < 0);
       request = requestAnimationFrame(tick);
     };
     request = requestAnimationFrame(tick);
@@ -67,19 +94,72 @@ export function usePlayback({ times, frame, playing, speed, onFrame }: PlaybackO
   }, [playing, times]);
 }
 
-/** Calls `toggle` on Space, unless a text field, list or button has the key. */
-export function useSpaceToggle(toggle: () => void) {
-  const latest = useRef(toggle);
-  latest.current = toggle;
+/** What the playback keys do; a key whose action is left out is left to the page. */
+export interface TransportKeys {
+  /** Space: play or pause. */
+  toggle?: () => void;
+  /** The left or right arrow: step back or on. */
+  step?: (direction: 1 | -1) => void;
+  /** Shift with the left or right arrow: slower or faster. */
+  speed?: (direction: 1 | -1) => void;
+}
+
+/** Where a key belongs to the element that has it rather than to playback. */
+const KEEPS_KEYS = "input, select, textarea, [contenteditable]";
+
+/** The action `event` asks of `keys`, if any. */
+function transportAction(event: KeyboardEvent, keys: TransportKeys) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return undefined;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest?.(KEEPS_KEYS)) return undefined;
+  if (event.code === "Space") {
+    const { toggle } = keys;
+    return toggle && !event.repeat && !target?.closest?.("button") ? toggle : undefined;
+  }
+  const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.code] as 1 | -1 | undefined;
+  const act = event.shiftKey ? keys.speed : keys.step;
+  return direction && act ? () => act(direction) : undefined;
+}
+
+/** The boxes of the viewers on the page. */
+const viewers = new Set<RefObject<HTMLElement | null>>();
+
+/** The box of the viewer the user last pressed or focused, if any. */
+let chosen: RefObject<HTMLElement | null> | null = null;
+
+/** Whether the viewer in `box` takes the keys: it was chosen, or it is alone and none was. */
+function takesKeys(box: RefObject<HTMLElement | null>): boolean {
+  return chosen === box || (chosen === null && viewers.size === 1);
+}
+
+/**
+ * Runs the action of `keys` each key pressed on the page asks for, while the viewer in `box`
+ * is the one last pressed or focused, or the only one on the page with none chosen.
+ */
+export function useTransportKeys(keys: TransportKeys, box: RefObject<HTMLElement | null>) {
+  const latest = useRef(keys);
+  latest.current = keys;
   useEffect(() => {
-    const press = (event: KeyboardEvent) => {
-      if (event.code !== "Space" || event.repeat || event.altKey || event.ctrlKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest?.("input, select, textarea, button, [contenteditable]")) return;
-      event.preventDefault();
-      latest.current();
+    viewers.add(box);
+    const choose = (event: Event) => {
+      if (box.current?.contains(event.target as Node)) chosen = box;
+      else if (chosen === box) chosen = null;
     };
+    const press = (event: KeyboardEvent) => {
+      const action = takesKeys(box) && transportAction(event, latest.current);
+      if (!action) return;
+      event.preventDefault();
+      action();
+    };
+    window.addEventListener("pointerdown", choose, true);
+    window.addEventListener("focusin", choose, true);
     window.addEventListener("keydown", press);
-    return () => window.removeEventListener("keydown", press);
-  }, []);
+    return () => {
+      viewers.delete(box);
+      if (chosen === box) chosen = null;
+      window.removeEventListener("pointerdown", choose, true);
+      window.removeEventListener("focusin", choose, true);
+      window.removeEventListener("keydown", press);
+    };
+  }, [box]);
 }

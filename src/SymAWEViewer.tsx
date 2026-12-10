@@ -1,17 +1,34 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import { Canvas } from "@react-three/fiber";
 import { ForceControls, type ForcesShown } from "./ForceControls";
 import { ForceArrowsView, forceColors, framing, Structure } from "./Structure";
 import { boxStyle, buttonStyle, selectStyle, themeFont } from "./chrome";
 import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
-import { RunPanels, useWidth } from "./TimePanel";
+import { RunPanels, stripStyle, useWidth, type ColouredReference } from "./TimePanel";
+import { ReferenceGhost, ReferenceLegend, referenceColour } from "./ReferenceView";
+import { useReferences, type LoadedReference, type Reference } from "./references";
 import { FlightReadout } from "./Readout";
 import { CameraRig, Ground, Lights, sceneDepth, Trail } from "./Scene";
-import { SPEEDS, trailStart, usePlayback, useSpaceToggle } from "./playback";
+import {
+  nextSpeed,
+  SPEEDS,
+  stepFrame,
+  trailStart,
+  usePlayback,
+  useTransportKeys,
+} from "./playback";
 import {
   arrowEnds,
   arrowScale,
   partQuantities,
+  pumpingPower,
   runForces,
   nearestFrame,
   runQuantities,
@@ -84,13 +101,20 @@ export interface SymAWEViewerProps {
   settings?: SettingsSource;
   /** The host's own buttons, drawn in the viewer's toolbar. */
   actions?: ViewerAction[];
+  /**
+   * Runs and kite paths to compare against, drawn faded on the same time cursor where
+   * their times overlap, each in the legend and switched there.
+   */
+  references?: Reference[];
   className?: string;
   style?: CSSProperties;
   onLoad?: (run: Run) => void;
   onError?: (error: Error) => void;
 }
 
-/** Below this scene width [px] an action shows its icon alone and the legend its colours. */
+const NO_REFERENCES: Reference[] = [];
+
+/** Below this scene width [px] actions show icons alone and the legend moves under the scene. */
 const NARROW = 720;
 
 const fill: CSSProperties = { position: "relative", width: "100%", height: "100%" };
@@ -188,11 +212,36 @@ function RunCounts({ run }: { run: Run }) {
   );
 }
 
+const bandRowStyle: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "0 1rem",
+};
+
+const nameLineStyle: CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  gap: "1rem",
+  margin: 0,
+  whiteSpace: "nowrap",
+};
+
 /**
- * Name, counts, connectivity hash and a legend of `run`, and what is highlighted; on a
- * narrow viewer only the name, the legend and a highlight.
+ * Name, counts, connectivity hash and a legend of `run`, and what is highlighted, over the
+ * scene; on a narrow viewer only the name, the legend and a highlight, in a band to place
+ * under the scene.
  */
-export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, narrow }: {
+export function RunOverlay({
+  run,
+  theme,
+  highlight,
+  forceColoured,
+  inspecting,
+  narrow,
+  references = [],
+  hiddenReferences = [],
+  onToggleReference,
+}: {
   run: Run;
   theme: Theme;
   highlight: PointGroup | null;
@@ -200,8 +249,13 @@ export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, n
   forceColoured: boolean;
   /** Whether the inspector is open, whose width the overlay leaves free. */
   inspecting: boolean;
-  /** Whether the viewer is narrow, as on a phone, where only the name and colours show. */
+  /** Whether the viewer is narrow, as on a phone, where the overlay is a band. */
   narrow: boolean;
+  /** References listed under the colours, each a switch. */
+  references?: LoadedReference[];
+  /** The names of the references hidden. */
+  hiddenReferences?: string[];
+  onToggleReference?: (name: string) => void;
 }) {
   const meta = run.topology.metadata;
   const { ink, muted } = theme.text;
@@ -214,6 +268,42 @@ export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, n
     anchorCount === 1
       ? "1 fixed point, the ground anchor"
       : `${anchorCount} fixed points, the ground anchors`;
+  const highlighted =
+    highlight && `${highlight.block === "bodies" ? "body" : "station"} ${highlight.name}`;
+  const legend = (
+    <div style={narrow ? bandRowStyle : { margin: "0.6rem 0 0" }}>
+      {(Object.keys(ROLE_LABELS) as SegmentRole[])
+        .filter((role) => roles.has(role) && !forceColoured)
+        .map((role) => (
+          <Swatch key={role} color={colors[role]} label={ROLE_LABELS[role]} />
+        ))}
+      {tubeCount > 0 && <Swatch color={colors.tube} label={`${tubeCount} tubes between bodies`} />}
+      {faceCount > 0 && (
+        <Swatch color={colors.canopy} glyph="▬" label={`${faceCount} canopy faces`} />
+      )}
+      {anchorCount > 0 && <Swatch color={colors.anchor} glyph="▲" label={anchorLabel} />}
+    </div>
+  );
+  const referenceLegend = references.length > 0 && onToggleReference && (
+    <ReferenceLegend
+      references={references}
+      hidden={hiddenReferences}
+      theme={theme}
+      onToggle={onToggleReference}
+    />
+  );
+  if (narrow) {
+    return (
+      <div style={{ ...stripStyle(theme), paddingBottom: 0 }}>
+        <p style={nameLineStyle}>
+          <span style={{ color: ink }}>{meta.name}</span>
+          <span style={{ color: colors.highlight }}>{highlighted}</span>
+        </p>
+        {legend}
+        {referenceLegend}
+      </div>
+    );
+  }
   return (
     <div
       style={{
@@ -223,31 +313,18 @@ export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, n
       }}
     >
       <p style={{ color: ink, margin: 0 }}>{meta.name}</p>
-      {!narrow && <RunCounts run={run} />}
-      <div style={{ margin: "0.6rem 0 0" }}>
-        {(Object.keys(ROLE_LABELS) as SegmentRole[])
-          .filter((role) => roles.has(role) && !forceColoured)
-          .map((role) => (
-            <Swatch key={role} color={colors[role]} label={ROLE_LABELS[role]} />
-          ))}
-        {tubeCount > 0 && (
-          <Swatch color={colors.tube} label={`${tubeCount} tubes between bodies`} />
-        )}
-        {faceCount > 0 && (
-          <Swatch color={colors.canopy} glyph="▬" label={`${faceCount} canopy faces`} />
-        )}
-        {anchorCount > 0 && <Swatch color={colors.anchor} glyph="▲" label={anchorLabel} />}
-      </div>
-      {(highlight || !narrow) && (
-        <p style={{ margin: "0.6rem 0 0", color: colors.highlight }}>
-          {highlight
-            ? `${highlight.block === "bodies" ? "body" : "station"} ${highlight.name}`
-            : "click a point, segment, anchor or wing to inspect it"}
-        </p>
-      )}
+      <RunCounts run={run} />
+      {legend}
+      {referenceLegend}
+      <p style={{ margin: "0.6rem 0 0", color: colors.highlight }}>
+        {highlighted ?? "click a point, segment, anchor or wing to inspect it"}
+      </p>
     </div>
   );
 }
+
+/** `speed` as the speed list shows it, marked ◀ where it plays backwards. */
+const speedLabel = (speed: number) => `${speed < 0 ? "◀ " : ""}${Math.abs(speed)}×`;
 
 /** Play or pause, the playback speed, and following the kite, those `settings` show. */
 function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, settings }: {
@@ -282,7 +359,7 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, setti
         >
           {SPEEDS.map((choice) => (
             <option key={choice} value={choice}>
-              {choice}×
+              {speedLabel(choice)}
             </option>
           ))}
         </select>
@@ -466,7 +543,16 @@ function fixedOf(run: Run, openPanels: string[][]) {
     quantities: runQuantities(run, openPanels),
     times: runTimes(run),
     path: kitePath(run),
+    cycleMarks: cycleMarks(run),
   };
+}
+
+/** The time where each complete pumping cycle of `run` begins, and where the last ends [s]. */
+function cycleMarks(run: Run): number[] {
+  const cycles = pumpingPower(run)?.cycles ?? [];
+  if (cycles.length === 0) return [];
+  const times = runTimes(run);
+  return [...cycles.map(({ start }) => times[start]), times[cycles[cycles.length - 1].end]];
 }
 
 /** What a run's scene draws at `frame` beside the structure, and how. */
@@ -477,6 +563,8 @@ interface RunSceneProps {
   frame: number;
   /** The frame the trail was last cleared at, by a seek. */
   cleared: number;
+  /** Whether the run plays backwards, so the trail lies ahead of the cursor in time. */
+  backwards: boolean;
   camera: CameraView;
   onCamera: (camera: CameraView) => void;
   highlight: PointGroup | null;
@@ -486,6 +574,8 @@ interface RunSceneProps {
   onSelect?: (part: Part | null) => void;
   segmentColors?: Float32Array;
   shownForces: ForcesShown;
+  /** The references drawn beside the run. */
+  references: ColouredReference[];
 }
 
 /** The 3D scene of `run` at `frame`: sky, ground, structure, force arrows, trail and camera. */
@@ -495,6 +585,7 @@ function RunScene({
   theme,
   frame,
   cleared,
+  backwards,
   camera,
   onCamera,
   highlight,
@@ -503,6 +594,7 @@ function RunScene({
   onSelect,
   segmentColors,
   shownForces,
+  references,
 }: RunSceneProps) {
   const { scene } = theme;
   const { forces, span, kiteSpan, metresPerNewton, times, path } = fixed;
@@ -525,10 +617,6 @@ function RunScene({
         far: sceneDepth(scene, span),
       }}
       style={orbit ? undefined : { touchAction: "pan-y" }}
-      onPointerMissed={() => {
-        onHighlight(null);
-        onSelect?.(null);
-      }}
     >
       <color attach="background" args={[scene.sky]} />
       {scene.fog && <fog attach="fog" args={[scene.sky, scene.fog.near, scene.fog.far]} />}
@@ -542,6 +630,10 @@ function RunScene({
         segmentColors={segmentColors}
         selected={selected}
         onSelect={onSelect}
+        onMiss={() => {
+          onHighlight(null);
+          onSelect?.(null);
+        }}
       />
       {arrows.map(({ key, ends }) => (
         <ForceArrowsView
@@ -555,12 +647,22 @@ function RunScene({
       {kite && (
         <Trail
           path={path}
-          from={trailStart(times, cleared, frame)}
+          from={trailStart(times, cleared, frame, backwards)}
           to={frame}
           color={scene.trail.colour}
           width={scene.trail.width}
         />
       )}
+      {references.map(({ reference, colour }) => (
+        <ReferenceGhost
+          key={reference.name}
+          reference={reference}
+          colour={colour}
+          time={times[frame]}
+          theme={theme}
+          kiteSpan={kiteSpan}
+        />
+      ))}
       <Ground scene={scene} span={span} />
       <CameraRig camera={camera} kite={kiteNow} orbit={orbit} onCamera={onCamera} />
     </Canvas>
@@ -573,6 +675,12 @@ type LoadedRunProps = Pick<
 > & {
   run: Run;
   settings: ViewerSettings;
+  /** The viewer's box, where a press or focus gives it the playback keys. */
+  box: RefObject<HTMLDivElement | null>;
+  /** The names of the references the host gives, which a view may hide. */
+  referenceNames: string[];
+  /** Those references loaded so far. */
+  references: LoadedReference[];
 };
 
 /**
@@ -586,11 +694,18 @@ function LoadedRun({
   onViewChange,
   actions = [],
   settings,
+  box,
+  referenceNames,
+  references,
 }: LoadedRunProps) {
   const { theme, controls } = settings;
   const fixed = useMemo(() => fixedOf(run, controls.open_panels), [run, controls.open_panels]);
   const { forces, quantities, times, path } = fixed;
-  const context = useMemo(() => ({ run, ...fixed }), [run, fixed]);
+  const namesKey = JSON.stringify(referenceNames);
+  const context = useMemo(
+    () => ({ run, ...fixed, references: referenceNames }),
+    [run, fixed, namesKey],
+  );
   const opening = useMemo(() => openingView(context, controls), [context, controls]);
   const lastFrame = run.frames.length - 1;
 
@@ -625,11 +740,24 @@ function LoadedRun({
     if (clear) setCleared(next);
     change({ time: times[next] });
   };
+  const backwards = view.speed < 0;
+  useEffect(() => setCleared(current), [backwards]);
   usePlayback({ times, frame: current, playing: view.playing, speed: view.speed, onFrame: moveTo });
-  useSpaceToggle(() => {
-    if (controls.play && lastFrame > 0) change({ playing: !latest.current.playing });
-  });
+  const moving = lastFrame > 0;
+  const step = (direction: 1 | -1) => {
+    moveTo(stepFrame(times, nearestFrame(times, latest.current.time), direction), true);
+  };
+  const faster = (direction: 1 | -1) => {
+    change({ speed: nextSpeed(latest.current.speed, direction) });
+  };
+  const toggle = () => change({ playing: !latest.current.playing });
+  useTransportKeys({
+    toggle: controls.play && moving ? toggle : undefined,
+    step: moving ? step : undefined,
+    speed: controls.speed && moving ? faster : undefined,
+  }, box);
   const [sceneBox, sceneWidth] = useWidth();
+  const narrow = sceneWidth < NARROW;
 
   const { panels } = view;
   const setPanels = (next: string[][]) => change({ panels: next });
@@ -646,6 +774,36 @@ function LoadedRun({
   );
   const kite = path.length > 0;
   const timed = Boolean(run.table.getChild("time"));
+  const shownReferences = useMemo(
+    () =>
+      references.flatMap((reference, index) =>
+        view.hiddenReferences.includes(reference.name)
+          ? []
+          : [{ reference, colour: referenceColour(theme, index) }],
+      ),
+    [references, view.hiddenReferences, theme],
+  );
+  const toggleReference = (name: string) => {
+    const hidden = latest.current.hiddenReferences;
+    change({
+      hiddenReferences: hidden.includes(name)
+        ? hidden.filter((other) => other !== name)
+        : [...hidden, name],
+    });
+  };
+  const legend = controls.legend && (
+    <RunOverlay
+      run={run}
+      theme={theme}
+      highlight={highlight}
+      forceColoured={Boolean(spring)}
+      inspecting={selected !== null}
+      narrow={narrow}
+      references={references}
+      hiddenReferences={view.hiddenReferences}
+      onToggleReference={toggleReference}
+    />
+  );
 
   return (
     <>
@@ -656,6 +814,7 @@ function LoadedRun({
           theme={theme}
           frame={current}
           cleared={cleared}
+          backwards={backwards}
           camera={view.camera}
           onCamera={(camera) => change({ camera })}
           highlight={highlight}
@@ -664,17 +823,9 @@ function LoadedRun({
           onSelect={controls.inspector ? setSelected : undefined}
           segmentColors={segmentColors}
           shownForces={view.forces}
+          references={shownReferences}
         />
-        {controls.legend && (
-          <RunOverlay
-            run={run}
-            theme={theme}
-            highlight={highlight}
-            forceColoured={Boolean(spring)}
-            inspecting={selected !== null}
-            narrow={sceneWidth < NARROW}
-          />
-        )}
+        {!narrow && legend}
         {controls.forces && (
           <ForceControls
             forces={forces}
@@ -704,7 +855,7 @@ function LoadedRun({
           note={controls.info ? run.topology.metadata.note : undefined}
           provenance={controls.info ? run.provenance : undefined}
           theme={theme}
-          narrow={sceneWidth < NARROW}
+          narrow={narrow}
           besideInspector={selected !== null}
         />
         {controls.readout && lastFrame > 0 && (
@@ -712,14 +863,18 @@ function LoadedRun({
             quantities={quantities}
             times={times}
             timed={timed}
+            backwards={backwards}
             frame={current}
             theme={theme}
           />
         )}
       </div>
+      {narrow && legend}
       <RunPanels
         run={run}
         quantities={quantities}
+        references={shownReferences}
+        marks={fixed.cycleMarks}
         frame={current}
         onSeek={(next) => moveTo(next, true)}
         panels={panels}
@@ -793,6 +948,7 @@ export function SymAWEViewer({
   data,
   fetchOptions,
   settings: source,
+  references = NO_REFERENCES,
   className,
   style,
   onLoad,
@@ -807,6 +963,9 @@ export function SymAWEViewer({
 
   const latest = useRef({ fetchOptions, onLoad, onError });
   latest.current = { fetchOptions, onLoad, onError };
+  const loadedReferences = useReferences(references, fetchOptions, (error) =>
+    latest.current.onError?.(error),
+  );
 
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -888,7 +1047,15 @@ export function SymAWEViewer({
 
   return (
     <div ref={box} className={className} style={{ ...column, ...outer, ...style }}>
-      <LoadedRun key={loaded.id} run={loaded.run} settings={settings} {...view} />
+      <LoadedRun
+        key={loaded.id}
+        run={loaded.run}
+        settings={settings}
+        box={box}
+        referenceNames={references.map(({ name }) => name)}
+        references={loadedReferences}
+        {...view}
+      />
     </div>
   );
 }

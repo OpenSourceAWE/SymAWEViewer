@@ -57,6 +57,7 @@ Changing `src` or `data` loads the new run and opens it on `initialView`, or whe
 | `onLoad(run)` | Called once a run is decoded, with its topology and frames: use it for the frame count, the kite's name or the connectivity hash. |
 | `onError(error)` | Called when a run fails to load, decode or verify. |
 | `settings` | How the viewer looks and which of its controls show: a built-in's name, a settings file's URL, or the settings themselves. See below. |
+| `references` | Other runs or bare kite paths to compare against, drawn faded on the same time cursor: see Comparing runs, below. |
 | `actions` | Your own buttons, drawn in the viewer's toolbar in its theme. Each gets a `label`, an optional `icon` and an `onClick(view, run)` called with the view and the run: the React example's **mark** button is one. |
 | `className`, `style` | On the viewer's outer box. |
 
@@ -75,11 +76,12 @@ What the viewer shows is one object that survives JSON, so a host can keep it in
   "selection": { "kind": "segment", "name": "3" },
   "panels": [["winch_force"], ["v_app"]],
   "panelsOpen": true,
-  "forces": { "spring": true, "aero": false, "drag": false }
+  "forces": { "spring": true, "aero": false, "drag": false },
+  "hiddenReferences": []
 }
 ```
 
-`time` is in seconds, or the frame number for a run with no `time` column. The camera's `position` and `target` are east, north and up in metres: measured from the kite while it follows the kite, from the origin when it stands free. `selection` is the part the inspector is open on, `panels` the panels under the scene as lists of quantity ids sharing an axis, and `forces` the force toggles.
+`time` is in seconds, or the frame number for a run with no `time` column. The camera's `position` and `target` are east, north and up in metres: measured from the kite while it follows the kite, from the origin when it stands free. `selection` is the part the inspector is open on, `panels` the panels under the scene as lists of quantity ids sharing an axis, `forces` the force toggles, and `hiddenReferences` the references switched off.
 
 The props work like those of a React input:
 
@@ -94,6 +96,26 @@ const [view, setView] = useState(() => JSON.parse(decodeURIComponent(location.ha
 useEffect(() => history.replaceState(null, "", `#${encodeURIComponent(JSON.stringify(view))}`), [view]);
 <SymAWEViewer src={run} view={view} onViewChange={setView} />;
 ```
+
+## Comparing runs
+
+`references` draws other runs, or kite paths alone, beside the run: an optimiser's ideal cycle, the flight log a simulation should reproduce, the previous run. Each is named in the legend, where a click hides or shows it, and drawn on the run's time cursor where their times overlap: its whole kite path, its structure faded at the cursor's time, or a marker at its kite for a path alone. Where a reference run has a panel's quantities, the panel draws them dashed in its colour.
+
+```tsx
+const optimum = { times: [0, 0.1, 0.2 /* … */], positions: [0, 0, 150, 1, 0, 150 /* x, y, z per time [m] */] };
+<SymAWEViewer
+  src="/runs/today.arrow"
+  references={[
+    { name: "yesterday", src: "/runs/yesterday.arrow" },
+    { name: "measured", data: logBytes },
+    { name: "optimum", path: optimum },
+  ]}
+/>;
+```
+
+A reference is fetched or decoded once: handing the same `src`, `data` or `path` again draws it at once. Times are compared as given, so shift a reference that started at another time before handing it over. One that fails to load, has a path whose lengths do not match, or repeats a name goes to `onError`, and the others are drawn.
+
+A run logging `winch_force` and `v_reelout` also gets pumping power, the force times the reel-out speed summed over the winches, as a panel quantity and in the readout, with the average over each complete pumping cycle and a line on every panel where a cycle begins.
 
 ## Settings
 

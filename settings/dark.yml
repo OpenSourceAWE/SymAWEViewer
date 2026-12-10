@@ -28,7 +28,8 @@ theme:
       section_colour: "#2b3348"
       section_opacity: 1
     lighting: lit
-    line_width: 2
+    line_width: 1
+    highlight_width: 5
     point_size: 4
     trail:
       colour: "#ff7a45"
@@ -50,6 +51,11 @@ theme:
     compression: ["#3987e5"]
     aero: "#17a98c"
     drag: "#9a6ff0"
+  references:
+    colours: ["#9aa6bf", "#4fd1c5", "#e8c547"]
+    width: 2
+    fade: 0.55
+    structure: true
   plots:
     fill: null
     series: ["#3987e5", "#d95926", "#199e70", "#c98500"]
