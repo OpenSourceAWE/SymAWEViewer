@@ -4,6 +4,8 @@
 
 ### Added
 
+- `references` draws other runs, or bare kite paths, beside the run on the same time cursor where their times overlap: each kite path in its colour, a run's structure faded at the cursor's time or a marker at a path's kite, a legend entry that hides and shows it, and a run's matching quantities dashed on the panels. The view's `hiddenReferences` holds those switched off, and the settings' `theme.references` styles them.
+- Pumping power, winch force times reel-out speed summed over the winches, as a panel quantity, a readout line and a winch's inspector quantity, for any run logging both columns; and the average power of each complete pumping cycle, with a line on every panel where a cycle begins. A phase changes once the speed passes 0.2 m/s the other way and lasts at least 1 s, so a measured speed jittering around zero does not split a cycle. `pumpingPower` and `pumpingCycles` give the same.
 - A documentation site on GitHub Pages: the viewer live on the test fixtures, the README's images rendered from it, and a guide to using it from your own software, whose examples run live.
 - `mount(element, props)` draws a viewer into any element, and the standalone build `@symawe/viewer/standalone` carries React and three.js inside it, for a plain HTML page or a three.js application.
 - One settings file, YAML or JSON and checked against `schema/settings_schema.yml`, sets how the viewer looks and which of its controls show: scene, ground and grid, fog, lighting, line widths, structure and force colours, trail, fonts, boxes and panels, and the panels a run opens on. `settings` takes a built-in's name, a file's URL or the settings; fields left out take the default, and an unknown field or a bad value is refused by name. symawe.com's look is the default, and `dark` ships beside it.
@@ -30,6 +32,7 @@
 - Force arrows no longer hide the kite they act on: they are sized to the kite rather than to the whole run, so the longest is half the kite's span whatever the tether's length, and drawn as thin lines of `theme.forces.arrow_width` px with small heads, the aero arrows in a blue no segment wears. `ForceArrowsView` takes the shafts' `width` and the kite's `span`, and `framing` frames a subset of points, such as `kitePoints`.
 - A run's note opens from the info button rather than covering the top of the 3D view on a desktop; the overlay keeps the run's name, counts and legend. `RunInfo` and `Toolbar` take the `note`, and `RunInfo`'s `provenance` is optional.
 - A log written by SymbolicAWEModels is read: its frames carry panel corners and wing and body origins after the points, which were refused before.
+- A run whose structure document names its wing's points only through canopy faces, with no spanwise station and no point fixed to a body, now has a kite: the corners of its canopy faces count as the kite's points, so it gets the trail, "follow kite", the height and a camera that follows it. symawe.com's 200 s V3 figure-of-eight run is one.
 - A pan or orbit of the 3D view is kept when the cursor moves; any redraw used to put the camera's target back on the run's centre.
 
 ### Changed

@@ -21,6 +21,7 @@ const DOCS = readmeSections(
   "What it draws",
   "Playing a run",
   "Time and panels",
+  "Comparing runs",
   "Forces",
   "Inspecting a part",
 );
