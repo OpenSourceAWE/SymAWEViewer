@@ -90,7 +90,8 @@ corner, drawn in the viewer's theme. Each has a label, an optional icon as SVG p
 in a 24 × 24 box, and a callback that receives what the viewer shows, its
 [view](#the-view), and the run. On a viewer
 narrower than 720 px a button with an icon shows the icon alone, its label as its tooltip,
-and the legend over the scene keeps only the run's name and colours.
+and the legend keeps only the run's name and colours and moves out of the scene to a band
+above the scrubber, so it never covers the kite.
 
 ```tsx
 <SymAWEViewer
@@ -172,7 +173,7 @@ A run of more than one frame gets a scrubber and 2D panels under the 3D view, al
 
 A run of one frame, such as a steady state, has no timeline: the same quantities are listed under the 3D view as a table of name, value and unit.
 
-The panels open on the settings' `open_panels`, by default winch force, apparent wind, AoA, heading/course, tether length and depower/steering, and the list above them adds the run's other named scalar and vector columns and generic variables. Angles are shown in degrees. The list leaves out a column holding only zeros or NaN, unless a default panel opens on it.
+The panels open on the settings' `open_panels`, by default winch force, apparent wind, AoA, heading/course, tether length and depower/steering, and the list above them adds the run's other named scalar and vector columns and generic variables. Angles are shown in degrees, and a panel of heading, course or another angle held within one turn spans -180° to 180°. The list leaves out a column holding only zeros or NaN, unless a default panel opens on it.
 
 Three kinds of quantity are computed rather than read:
 
@@ -276,7 +277,7 @@ registers none.
   those draw no point.
 - `spring_force` holds one force per row of the `segments` block, tension positive.
 - `aero_force_*` and `drag_force_*` hold one force per slot of `X`, `Y` and `Z`.
-- Any other `KiteUtils` `sysstate.yaml` column feeds the panels.
+- Any other `KiteUtils` `sysstate.yaml` column feeds the panels, its angles in radians as KiteUtils logs them. A column whose field metadata key `unit` says `deg` or `deg/s` is read in degrees instead; one declaring a unit the viewer cannot convert is left out of the panels with a console warning.
 - Schema metadata key `run`, optional, says how the run was made, as a JSON object: its `kind` of job, and whatever else the producer records, such as the SymbolicAWEModels job runner's kite, parameters, job key, runner version with its commits, and wall time. The viewer shows it under an info button in the toolbar over the scene's top-right corner, left of the inspector while one is open: the run's `note` from its structure document first, then the kind, then each plain entry, then a titled group for each object, its nested entries named by their path.
 
 The document is read against `schema/structure_schema.yml`, vendored from
