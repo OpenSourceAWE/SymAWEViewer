@@ -11,6 +11,7 @@ import { SPEEDS, trailStart, usePlayback, useSpaceToggle } from "./playback";
 import {
   arrowEnds,
   arrowScale,
+  partPanels,
   partQuantities,
   runForces,
   nearestFrame,
@@ -639,6 +640,10 @@ function LoadedRun({
     () => (selected ? partQuantities(run, selected) : []),
     [run, selected],
   );
+  const selectedPanels = useMemo(
+    () => (selected ? partPanels(selected, selectedQuantities) : []),
+    [selected, selectedQuantities],
+  );
   const spring = view.forces.spring ? forces.spring : undefined;
   const segmentColors = useMemo(
     () => spring && forceColors(spring.rows[current], spring.limit, theme.forces),
@@ -723,6 +728,7 @@ function LoadedRun({
         frame={current}
         onSeek={(next) => moveTo(next, true)}
         panels={panels}
+        partPanels={selectedPanels}
         onPanelsChange={setPanels}
         open={view.panelsOpen}
         onOpenChange={(panelsOpen) => change({ panelsOpen })}

@@ -195,7 +195,7 @@ describe("the viewer's view", () => {
     expect(reported).toEqual([]);
   });
 
-  it("shows the frame, selection and panels a host sets", async () => {
+  it("shows the frame, selection and panels a host sets, the selection's plots first", async () => {
     const segment = segmentNames[3];
     await show({
       data: v3,
@@ -209,7 +209,11 @@ describe("the viewer's view", () => {
     expect(scrubberFrame()).toBe(40);
     expect(container.textContent).toContain("2.00 s");
     expect(find("[data-inspector]")!.getAttribute("data-inspector")).toBe(`segment ${segment}`);
-    expect(panelSeries()).toEqual(["v_app"]);
+    expect(panelSeries()).toEqual([
+      `segment:${segment}/force`,
+      `segment:${segment}/stretch`,
+      "v_app",
+    ]);
   });
 
   it("moves the cursor where the host's view moves it, and reports seeks", async () => {

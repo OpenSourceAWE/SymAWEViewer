@@ -288,7 +288,6 @@ function segmentFacts({ topology, name, row }: FactSource): PartFact[] {
   return [
     { label: "role", value: ROLE_LABELS[segmentRoles(topology)[row]] },
     { label: "points", parts: parts("point", ends) },
-    { label: "rest length", value: withUnit(segments, "rest_length", row) },
     { label: "diameter", value: withUnit(segments, "diameter", row) },
     { label: "tether", parts: parts("tether", holders(tethers, "segments", name)) },
     { label: "pulley", value: holders(pulleys, "segments", name).join(", ") },
