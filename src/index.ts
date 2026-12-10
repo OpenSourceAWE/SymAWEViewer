@@ -10,6 +10,7 @@ export {
   type ViewPoint,
 } from "./view";
 export { mount, type MountedViewer } from "./mount";
+export { type LoadedReference, type Reference, type ReferencePath } from "./references";
 export {
   BUILT_IN_SETTINGS,
   builtInSettings,
@@ -24,6 +25,7 @@ export {
   type GridTheme,
   type PartialSettings,
   type PlotTheme,
+  type ReferenceTheme,
   type SceneTheme,
   type SettingsSource,
   type StructureColours,
@@ -79,12 +81,16 @@ export {
   nearestFrame,
   partPanels,
   partQuantities,
+  pumpingCycles,
+  pumpingPower,
   quantitiesCsv,
   quantityLabel,
   runForces,
   runQuantities,
   runTimes,
   type ForceArrows,
+  type PumpingCycle,
+  type PumpingPower,
   type Quantity,
   type RunForces,
   type SpringForces,
@@ -92,6 +98,8 @@ export {
 export {
   RunPanels,
   TimePanel,
+  type ColouredReference,
+  type PanelReference,
   type RunPanelsProps,
   type TimePanelProps,
 } from "./TimePanel";

@@ -1,154 +1,39 @@
 // @vitest-environment happy-dom
-import { act, useEffect, useRef, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
-import type { RootState } from "@react-three/fiber";
-import TestRenderer from "@react-three/test-renderer";
-import { SymAWEViewer, type SymAWEViewerProps } from "../src/SymAWEViewer";
 import { kitePath } from "../src/parts";
+import { SymAWEViewer } from "../src/SymAWEViewer";
 import { framing } from "../src/Structure";
 import { columnValues, decodeRun } from "../src/topology";
 import { kiteAt, threePoint, type ViewerView } from "../src/view";
 import { example, fixture, runOf, V3_RUN } from "./fixtures";
+import { mountedViewer } from "./mounted";
+import { drawn } from "./stubCanvas";
 
-/** A canvas the viewer rendered: what it holds, and whether it is still mounted. */
-interface StubCanvas {
-  content: ReactNode;
-  camera?: object;
-  mounted: boolean;
-}
-
-/**
- * The canvases the viewer rendered, drawn by the test renderer when a test settles, and
- * the scene and three.js state of the one drawn last.
- */
-const drawn = vi.hoisted(() => ({
-  canvases: [] as StubCanvas[],
-  scene: null as THREE.Scene | null,
-  state: null as RootState | null,
-}));
-
-vi.mock("@react-three/fiber", async (original) => {
-  const fiber = await original<typeof import("@react-three/fiber")>();
-
-  function Probe() {
-    drawn.state = fiber.useThree();
-    return null;
-  }
-
-  /** A canvas holding its content for the test renderer to draw. */
-  function Canvas({ children, camera }: { children: ReactNode; camera?: object }) {
-    const canvas = useRef<StubCanvas>({ content: null, camera, mounted: true });
-    canvas.current.content = (
-      <>
-        {children}
-        <Probe />
-      </>
-    );
-    useEffect(() => {
-      drawn.canvases.push(canvas.current);
-      return () => {
-        canvas.current.mounted = false;
-      };
-    }, []);
-    return null;
-  }
-  return { ...fiber, Canvas };
-});
-
-type Renderer = Awaited<ReturnType<typeof TestRenderer.create>>;
-const renderers = new Map<StubCanvas, Renderer>();
-
-/** Draws each canvas the viewer holds and takes down each it let go of. */
-async function draw() {
-  for (const canvas of drawn.canvases) {
-    const renderer = renderers.get(canvas);
-    if (!canvas.mounted) {
-      await renderer?.unmount();
-      renderers.delete(canvas);
-    } else if (renderer) {
-      await renderer.update(canvas.content as never);
-    } else {
-      const made = await TestRenderer.create(canvas.content as never, {
-        camera: canvas.camera,
-      } as never);
-      renderers.set(canvas, made);
-      drawn.scene = made.scene.instance as unknown as THREE.Scene;
-    }
-  }
-  drawn.canvases = drawn.canvases.filter((canvas) => canvas.mounted);
-}
+vi.mock("@react-three/fiber", async (original) =>
+  (await import("./stubCanvas")).stubFiber(await original()),
+);
 
 const v3 = fixture(V3_RUN);
 const segmentNames = columnValues<string>(decodeRun(v3).topology.segments, "name");
 
-let root: Root;
-let container: HTMLDivElement;
-
-beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query.includes("pointer: fine") || query.includes("reduced-motion"),
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }));
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(async () => {
-  await act(async () => root.unmount());
-  await draw();
-  container.remove();
-  drawn.scene = null;
-  drawn.state = null;
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
-
-/** Draws the scene the viewer last rendered, and lets the viewer take in what it reports. */
-async function settle() {
-  for (let round = 0; round < 2; round++) {
-    await act(async () => {});
-    await draw();
-  }
-  await act(async () => {});
-}
-
-async function show(props: SymAWEViewerProps) {
-  await act(async () => root.render(<SymAWEViewer {...props} />));
-  await settle();
-}
-
-const find = <T extends Element>(selector: string) => container.querySelector<T>(selector);
-
-/** The scrubber's frame. */
-const scrubberFrame = () => Number(find<HTMLInputElement>('[aria-label="time"]')!.value);
-
-/** The quantity ids of every series in the panels shown. */
-const panelSeries = () =>
-  [...container.querySelectorAll("[data-series]")].map((path) => path.getAttribute("data-series"));
-
-async function click(element: Element | null) {
-  await act(async () => element!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-  await settle();
-}
-
-async function scrubTo(frame: number) {
-  const scrubber = find<HTMLInputElement>('[aria-label="time"]')!;
-  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-  await act(async () => {
-    setValue.call(scrubber, String(frame));
-    scrubber.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await settle();
-}
+const {
+  show,
+  render,
+  find,
+  click,
+  scrubTo,
+  settle,
+  scrubberFrame,
+  panelSeries,
+  container,
+  remount,
+} = mountedViewer();
 
 const forceToggle = (label: string) =>
-  [...container.querySelectorAll("label")]
+  [...container().querySelectorAll("label")]
     .find((element) => element.textContent?.includes(label))
     ?.querySelector("input") ?? null;
 
@@ -191,8 +76,7 @@ describe("the viewer's view", () => {
 
     const pressed: ViewerView[] = [];
     const reported: ViewerView[] = [];
-    await act(async () => root.unmount());
-    root = createRoot(container);
+    await remount();
     await show({
       data: v3,
       view: copy,
@@ -218,7 +102,7 @@ describe("the viewer's view", () => {
       },
     });
     expect(scrubberFrame()).toBe(40);
-    expect(container.textContent).toContain("2.00 s");
+    expect(container().textContent).toContain("2.00 s");
     expect(find("[data-inspector]")!.getAttribute("data-inspector")).toBe(`segment ${segment}`);
     expect(panelSeries()).toEqual([
       `segment:${segment}/force`,
@@ -357,7 +241,7 @@ describe("the viewer's playback keys and reverse play", () => {
     for (let i = 0; i < 3; i++) await press("ArrowLeft", { shift: true });
     expect(views.at(-1)!.speed).toBe(-0.25);
     expect(speedShown()).toBe("◀ 0.25×");
-    expect(container.textContent).toContain("◀ 0.00 s");
+    expect(container().textContent).toContain("◀ 0.00 s");
     for (let i = 0; i < 9; i++) await press("ArrowRight", { shift: true });
     expect(views.at(-1)!.speed).toBe(4);
     expect(scrubberFrame()).toBe(0);
@@ -378,19 +262,16 @@ describe("the viewer's playback keys and reverse play", () => {
   it("sends the keys only to the viewer last pressed on a page with two", async () => {
     const first: ViewerView[] = [];
     const second: ViewerView[] = [];
-    await act(async () =>
-      root.render(
-        <>
-          <div id="first">
-            <SymAWEViewer data={v3} onViewChange={(view) => first.push(view)} />
-          </div>
-          <div id="second">
-            <SymAWEViewer data={v3} onViewChange={(view) => second.push(view)} />
-          </div>
-        </>,
-      ),
+    await render(
+      <>
+        <div id="first">
+          <SymAWEViewer data={v3} onViewChange={(view) => first.push(view)} />
+        </div>
+        <div id="second">
+          <SymAWEViewer data={v3} onViewChange={(view) => second.push(view)} />
+        </div>
+      </>,
     );
-    await settle();
     await press("ArrowRight");
     expect([first.length, second.length]).toEqual([0, 0]);
     await pressOn(find('#second [aria-label="time"]')!);
@@ -426,12 +307,12 @@ describe("the viewer's playback keys and reverse play", () => {
 describe("the legend on a phone", () => {
   it("lies beside the scene rather than over the kite", async () => {
     await show({ data: v3 });
-    const legend = [...container.querySelectorAll("p")].find((line) =>
+    const legend = [...container().querySelectorAll("p")].find((line) =>
       line.textContent?.includes("tether, reeled by a winch"),
     );
     expect(legend).toBeDefined();
     const overlaid: HTMLElement[] = [];
-    for (let element = legend!.parentElement; element && element !== container; ) {
+    for (let element = legend!.parentElement; element && element !== container(); ) {
       if (element.style.position === "absolute") overlaid.push(element);
       element = element.parentElement;
     }

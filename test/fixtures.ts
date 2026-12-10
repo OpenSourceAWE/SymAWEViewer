@@ -87,4 +87,11 @@ export function withColumns(run: Run, columns: Record<string, Vector>): Run {
   return { ...run, table: run.table.assign(new Table(columns)) };
 }
 
+/** The V3 run with its times made `retime` of them [s], as an Arrow file. */
+export function retimedV3(retime: (time: number) => number): Uint8Array {
+  const run = decodeRun(fixture(V3_RUN));
+  const times = Float64Array.from(run.table.getChild("time")!.toArray(), retime);
+  return tableToIPC(run.table.assign(new Table({ time: vectorFromArray(times) })), "file");
+}
+
 const DEGREES = 180 / Math.PI;
