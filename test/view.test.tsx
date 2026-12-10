@@ -165,6 +165,17 @@ function segmentColours(): number[] {
   return Array.from((colours as THREE.InterleavedBufferAttribute).data.array);
 }
 
+/** How many segments of the kite's path the trail draws, or 0 where it draws none. */
+function trailSegments(): number {
+  let segments = 0;
+  drawn.scene!.traverse((object) => {
+    if (object.type === "Line2") {
+      segments = (object as LineSegments2).geometry.getAttribute("instanceStart").count;
+    }
+  });
+  return segments;
+}
+
 const target = () =>
   (drawn.state!.controls as unknown as { target: THREE.Vector3 }).target.clone();
 
@@ -306,6 +317,71 @@ describe("the viewer's view", () => {
     expect(views.at(-1)!.camera).toEqual(camera);
     const kite = threePoint(kiteAt(kitePath(decodeRun(v3)), 40));
     expect(target().distanceTo(kite.add(threePoint(camera.target)))).toBeLessThan(1e-3);
+  });
+});
+
+describe("the viewer's playback keys and reverse play", () => {
+  /** Presses `code` on `target`, with shift where `shift` says. */
+  async function press(code: string, { shift = false, target = document.body as Element } = {}) {
+    await act(async () =>
+      target.dispatchEvent(new KeyboardEvent("keydown", { code, shiftKey: shift, bubbles: true })),
+    );
+    await settle();
+  }
+  const speedShown = () => {
+    const list = find<HTMLSelectElement>('[aria-label="speed"]')!;
+    return list.selectedOptions[0].textContent;
+  };
+
+  it("steps a second either way with the arrows, stopping at the run's ends", async () => {
+    await show({ data: v3 });
+    await press("ArrowRight");
+    expect(scrubberFrame()).toBe(20);
+    await press("ArrowLeft");
+    await press("ArrowLeft");
+    expect(scrubberFrame()).toBe(0);
+  });
+
+  it("changes speed with shift and the arrows, through the list into reverse", async () => {
+    const views: ViewerView[] = [];
+    await show({ data: v3, onViewChange: (view) => views.push(view) });
+    for (let i = 0; i < 3; i++) await press("ArrowLeft", { shift: true });
+    expect(views.at(-1)!.speed).toBe(-0.25);
+    expect(speedShown()).toBe("◀ 0.25×");
+    expect(container.textContent).toContain("◀ 0.00 s");
+    for (let i = 0; i < 9; i++) await press("ArrowRight", { shift: true });
+    expect(views.at(-1)!.speed).toBe(4);
+    expect(scrubberFrame()).toBe(0);
+  });
+
+  it("leaves the keys to a form field outside the viewer", async () => {
+    const views: ViewerView[] = [];
+    await show({ data: v3, onViewChange: (view) => views.push(view) });
+    const field = document.createElement("input");
+    document.body.append(field);
+    await press("ArrowRight", { target: field });
+    await press("ArrowLeft", { shift: true, target: field });
+    await press("Space", { target: field });
+    field.remove();
+    expect(views).toEqual([]);
+  });
+
+  it("plays backwards at a negative speed, looping from the start to the end", async () => {
+    const ticks: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (tick: FrameRequestCallback) => ticks.push(tick));
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    await show({ data: v3, initialView: { time: 1, speed: -1, playing: true } });
+    const tickAt = async (now: number) => {
+      await act(async () => ticks.shift()!(now));
+      await settle();
+    };
+    await tickAt(500);
+    expect(scrubberFrame()).toBe(10);
+    expect(trailSegments()).toBe(10);
+    await tickAt(1000);
+    expect(scrubberFrame()).toBe(0);
+    await tickAt(1100);
+    expect(scrubberFrame()).toBe(58);
   });
 });
 

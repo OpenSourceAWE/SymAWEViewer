@@ -109,7 +109,7 @@ What the viewer shows is one plain object, `ViewerView`, which survives JSON:
 | Field | What it holds |
 | --- | --- |
 | `time` | the time at the cursor [s], or the frame number for a run with no `time` column |
-| `playing`, `speed` | whether the run plays, and at which of `SPEEDS` |
+| `playing`, `speed` | whether the run plays, and at which of `SPEEDS`, negative playing backwards |
 | `camera` | a `CameraView`: `mode`, `follow` or `free`, and the camera's `position` and `target`, each a `ViewPoint` of east, north and up [m]: measured from the kite while following, from the origin when free |
 | `selection` | the part the inspector is open on, as `{ kind, name }`, or `null` |
 | `panels`, `panelsOpen` | the panels under the scene, each a list of quantity ids sharing an axis, and whether they are unfolded |
@@ -230,9 +230,9 @@ import { framing, loadRun, Structure } from "@symawe/viewer";
 
 ## Playing a run
 
-A run of more than one frame starts playing as soon as it loads, at real time, and loops. Play/pause, the speed list (0.25× to 4×), Space and the scrubber all move the same time cursor. Space is ignored while a text field, list or button has the key. A visitor whose system asks for reduced motion gets the run paused on its first frame.
+A run of more than one frame starts playing as soon as it loads, at real time, and loops. Play/pause, the speed list, the keys and the scrubber all move the same time cursor. The list runs from 0.25× to 4× forwards and backwards; a backwards speed, and the clock in the readout while it is chosen, are marked ◀, and a run playing backwards loops from its start to its end. Space plays and pauses, the left and right arrows step a second back or on, and shift with an arrow moves through the speed list, from forwards through the slowest speeds into backwards. The keys are ignored while a text field or list has them, and Space while a button has it. A visitor whose system asks for reduced motion gets the run paused on its first frame.
 
-Behind the kite runs a trail of the last 3 s of its path, the mean of its wing and body points. A seek clears it, and it grows again from there.
+Behind the kite runs a trail of the last 3 s of its path, the mean of its wing and body points: the 3 s before the cursor, or after it while the run plays backwards. A seek, an arrow step or turning the direction round clears it, and it grows again from there.
 
 A flight opens following the kite, from beside it and towards the ground station at four kite spans, so the kite stays in view for the whole run on a desktop and on a phone, the tether leading down from it. Following carries the camera and its target along by the kite's every step, so the kite stays where you orbited or panned it to. "follow kite" lets go, leaving the camera where it stands, and takes hold again centred on the kite at the same distance. A run of one frame, or one without a kite, opens framed on the whole structure. The camera's mode and position are part of the [view](#the-view). On a touch screen the canvas passes vertical swipes to the page so it never traps scrolling, and orbits only where the pointer is fine, such as a mouse.
 
@@ -240,7 +240,7 @@ A readout in the corner gives kite speed [m/s], height [m], winch force [kN] and
 
 The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed` behind a toggle above the scrubber, or `hidden` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `hidden` leaves it out.
 
-`kitePath(run)` gives the kite's mean position per frame and `kitePoints(run)` the points it averages. `advanceTime`, `trailStart`, `SPEEDS` and `TRAIL_SECONDS` are the playback rules, for a host driving its own clock through the view's `time`.
+`kitePath(run)` gives the kite's mean position per frame and `kitePoints(run)` the points it averages. `advanceTime`, `trailStart`, `stepFrame`, `nextSpeed`, `SPEEDS`, `STEP_SECONDS` and `TRAIL_SECONDS` are the playback rules, for a host driving its own clock through the view's `time`.
 
 ## Sweeps
 

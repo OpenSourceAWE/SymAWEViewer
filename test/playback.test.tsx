@@ -1,7 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { kitePath, kitePoints } from "../src/parts";
-import { advanceTime, TRAIL_SECONDS, trailStart } from "../src/playback";
+import {
+  advanceTime,
+  nextSpeed,
+  SPEEDS,
+  stepFrame,
+  TRAIL_SECONDS,
+  trailStart,
+} from "../src/playback";
 import {
   defaultPanels,
   partQuantities,
@@ -33,6 +40,39 @@ describe("advanceTime", () => {
     expect(advanceTime(times, 2.9, 0.2)).toBeCloseTo(0.1);
     expect(advanceTime(times.slice(0, 1), 0, 0.2)).toBe(0);
   });
+
+  it("moves back by a negative step, looping from the start of the run to its end", () => {
+    expect(advanceTime(times, 1, -0.5)).toBeCloseTo(0.5);
+    expect(advanceTime(times, 0.1, -0.2)).toBeCloseTo(2.9);
+  });
+});
+
+describe("stepFrame", () => {
+  it("steps a second either way, stopping at the run's ends", () => {
+    expect(stepFrame(times, 20, 1)).toBe(40);
+    expect(stepFrame(times, 20, -1)).toBe(0);
+    expect(stepFrame(times, 50, 1)).toBe(60);
+    expect(stepFrame(times, 0, -1)).toBe(0);
+  });
+
+  it("moves at least one frame where frames lie further apart than a step", () => {
+    const sparse = Float64Array.of(0, 5, 10);
+    expect(stepFrame(sparse, 0, 1)).toBe(1);
+    expect(stepFrame(sparse, 2, -1)).toBe(1);
+  });
+});
+
+describe("nextSpeed", () => {
+  it("steps through the speeds into reverse, stopping at either end", () => {
+    expect(SPEEDS.filter((speed) => speed < 0).map(Math.abs).reverse()).toEqual(
+      SPEEDS.filter((speed) => speed > 0),
+    );
+    expect(nextSpeed(1, -1)).toBe(0.5);
+    expect(nextSpeed(0.25, -1)).toBe(-0.25);
+    expect(nextSpeed(-0.25, 1)).toBe(0.25);
+    expect(nextSpeed(-4, -1)).toBe(-4);
+    expect(nextSpeed(4, 1)).toBe(4);
+  });
 });
 
 describe("trailStart", () => {
@@ -51,6 +91,12 @@ describe("trailStart", () => {
 
   it("starts at the cursor once it is back before the last seek", () => {
     expect(trailStart(times, 40, 10)).toBe(10);
+  });
+
+  it(`reaches ${TRAIL_SECONDS} s ahead of the cursor playing backwards, to the last seek`, () => {
+    expect(trailStart(times, 60, 0, true)).toBe(frameAt(TRAIL_SECONDS));
+    expect(trailStart(times, 40, 30, true)).toBe(40);
+    expect(trailStart(times, 10, 30, true)).toBe(30);
   });
 });
 

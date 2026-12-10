@@ -7,7 +7,14 @@ import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
 import { RunPanels, useWidth } from "./TimePanel";
 import { FlightReadout } from "./Readout";
 import { CameraRig, Ground, Lights, sceneDepth, Trail } from "./Scene";
-import { SPEEDS, trailStart, usePlayback, useSpaceToggle } from "./playback";
+import {
+  nextSpeed,
+  SPEEDS,
+  stepFrame,
+  trailStart,
+  usePlayback,
+  useTransportKeys,
+} from "./playback";
 import {
   arrowEnds,
   arrowScale,
@@ -249,6 +256,9 @@ export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, n
   );
 }
 
+/** `speed` as the speed list shows it, marked ◀ where it plays backwards. */
+const speedLabel = (speed: number) => `${speed < 0 ? "◀ " : ""}${Math.abs(speed)}×`;
+
 /** Play or pause, the playback speed, and following the kite, those `settings` show. */
 function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, settings }: {
   playing: boolean;
@@ -282,7 +292,7 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, setti
         >
           {SPEEDS.map((choice) => (
             <option key={choice} value={choice}>
-              {choice}×
+              {speedLabel(choice)}
             </option>
           ))}
         </select>
@@ -477,6 +487,8 @@ interface RunSceneProps {
   frame: number;
   /** The frame the trail was last cleared at, by a seek. */
   cleared: number;
+  /** Whether the run plays backwards, so the trail lies ahead of the cursor in time. */
+  backwards: boolean;
   camera: CameraView;
   onCamera: (camera: CameraView) => void;
   highlight: PointGroup | null;
@@ -495,6 +507,7 @@ function RunScene({
   theme,
   frame,
   cleared,
+  backwards,
   camera,
   onCamera,
   highlight,
@@ -555,7 +568,7 @@ function RunScene({
       {kite && (
         <Trail
           path={path}
-          from={trailStart(times, cleared, frame)}
+          from={trailStart(times, cleared, frame, backwards)}
           to={frame}
           color={scene.trail.colour}
           width={scene.trail.width}
@@ -625,9 +638,21 @@ function LoadedRun({
     if (clear) setCleared(next);
     change({ time: times[next] });
   };
+  const backwards = view.speed < 0;
+  useEffect(() => setCleared(current), [backwards]);
   usePlayback({ times, frame: current, playing: view.playing, speed: view.speed, onFrame: moveTo });
-  useSpaceToggle(() => {
-    if (controls.play && lastFrame > 0) change({ playing: !latest.current.playing });
+  const moving = lastFrame > 0;
+  const step = (direction: 1 | -1) => {
+    moveTo(stepFrame(times, nearestFrame(times, latest.current.time), direction), true);
+  };
+  const faster = (direction: 1 | -1) => {
+    change({ speed: nextSpeed(latest.current.speed, direction) });
+  };
+  const toggle = () => change({ playing: !latest.current.playing });
+  useTransportKeys({
+    toggle: controls.play && moving ? toggle : undefined,
+    step: moving ? step : undefined,
+    speed: controls.speed && moving ? faster : undefined,
   });
   const [sceneBox, sceneWidth] = useWidth();
 
@@ -656,6 +681,7 @@ function LoadedRun({
           theme={theme}
           frame={current}
           cleared={cleared}
+          backwards={backwards}
           camera={view.camera}
           onCamera={(camera) => change({ camera })}
           highlight={highlight}
@@ -712,6 +738,7 @@ function LoadedRun({
             quantities={quantities}
             times={times}
             timed={timed}
+            backwards={backwards}
             frame={current}
             theme={theme}
           />
