@@ -7,11 +7,13 @@ import {
   partQuantities,
   quantitiesCsv,
   runQuantities,
+  Quantity,
   runTimes,
-  type Quantity,
 } from "../src/quantities";
 import { RunPanels } from "../src/TimePanel";
-import { columnValues, decodeRun, wingOriginSlots } from "../src/topology";
+import { decodeRun, wingOriginSlots } from "../src/run";
+import { Series } from "../src/series";
+import { columnValues } from "../src/topology";
 import { example, fixture, runOf, V3_RUN } from "./fixtures";
 
 const run = decodeRun(fixture(V3_RUN));
@@ -20,7 +22,7 @@ const FRAME = 30;
 
 /** Slot `slot` of list column `name` in frame `frame`, as the log holds it. */
 function logged(name: string, slot: number, frame = FRAME): number {
-  return run.table.getChild(name)!.get(frame).toArray()[slot];
+  return run.column(name)!.at(frame, slot);
 }
 
 /** The quantity `key` of `part`, read at `FRAME`, with its unit. */
@@ -57,7 +59,7 @@ describe("the state of a selected part of the V3 run", () => {
   });
 
   it("finds a wing's origin behind the panel corners, and turns its quaternion to degrees", () => {
-    expect(wingOriginSlots(run.table, 1)).toEqual([332]);
+    expect(wingOriginSlots(run)).toEqual([332]);
     const part: Part = { kind: "wing", name: "1" };
     expect(stateOf(part, "x")).toEqual({ value: logged("X", 332), unit: "m" });
     expect(run.frames[FRAME].wings[2]).toBeCloseTo(logged("Z", 332), 4);
@@ -202,7 +204,7 @@ describe("a pinned quantity", () => {
 });
 
 describe("quantitiesCsv", () => {
-  const times = runTimes(run);
+  const times = runTimes(run).values;
   const pinned = ["winch_force", "segment:1_seg_6/force", "segment:1_seg_6/strain"].map(
     (id) => findQuantity(run, quantities, id)!,
   );
@@ -223,14 +225,10 @@ describe("quantitiesCsv", () => {
   });
 
   it("quotes a header holding a comma, and leaves a value that is not finite empty", () => {
-    const odd: Quantity = {
-      id: "odd",
-      column: "odd",
-      label: "lift, total",
-      unit: "N",
-      values: Float64Array.from([NaN, 2]),
-      periodic: false,
-    };
+    const odd = new Quantity(
+      { id: "odd", label: "lift, total", unit: "N" },
+      Series.of(Float64Array.from([NaN, 2])),
+    );
     expect(quantitiesCsv(Float64Array.from([0, 1]), "frame", [odd])).toBe(
       'frame,"lift, total [N]"\n0,\n1,2\n',
     );

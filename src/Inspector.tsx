@@ -4,7 +4,7 @@ import type { Quantity } from "./quantities";
 import { boxStyle, plainButton } from "./chrome";
 import { DEFAULT_THEME, type Theme } from "./settings";
 import { formatValue } from "./TimePanel";
-import type { Run } from "./topology";
+import type { Run } from "./run";
 
 /** The part to show, its quantities, the frame they are read at, and what pinning reports. */
 export interface InspectorProps {

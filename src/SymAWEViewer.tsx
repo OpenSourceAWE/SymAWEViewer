@@ -1,8 +1,10 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type RefObject,
 } from "react";
@@ -27,12 +29,14 @@ import {
 import {
   arrowEnds,
   arrowScale,
-  partQuantities,
+  candidateQuantities,
+  informativeQuantities,
   pumpingPower,
-  runForces,
   nearestFrame,
-  runQuantities,
+  partQuantities,
+  RunForces,
   runTimes,
+  type Quantity,
 } from "./quantities";
 import {
   anchorPoints,
@@ -57,7 +61,8 @@ import {
   type Theme,
   type ViewerSettings,
 } from "./settings";
-import { decodeRun, isRecord, loadRun, type Run, type RunProvenance } from "./topology";
+import { decodeRun, streamRun, type Run, type RunProvenance } from "./run";
+import { isRecord } from "./topology";
 import {
   kiteAt,
   openingView,
@@ -79,10 +84,12 @@ export interface ViewerAction {
 }
 
 export interface SymAWEViewerProps {
-  /** URL of an exported `.arrow` run. Ignored when `data` is given. */
+  /** URL of an exported `.arrow` run, shown as it downloads. Ignored beside `data` or `run`. */
   src?: string;
-  /** Already-fetched run bytes, for hosts that authenticate the request. */
+  /** Already-fetched run bytes, for hosts that authenticate the request. Ignored beside `run`. */
   data?: ArrayBuffer | Uint8Array;
+  /** A run the host holds, which may still be growing: the viewer follows its frames. */
+  run?: Run;
   /** Passed to `fetch`, e.g. `{ credentials: "include" }`. */
   fetchOptions?: RequestInit;
   /**
@@ -205,7 +212,8 @@ function RunCounts({ run }: { run: Run }) {
         · {run.topology.tethers.data.length} line runs
       </p>
       <p style={{ margin: 0 }}>
-        {run.frames.length} frame{run.frames.length === 1 ? "" : "s"} · sha{" "}
+        {run.length} frame{run.length === 1 ? "" : "s"}
+        {run.error ? " before it broke off" : run.complete ? "" : " so far"} · sha{" "}
         {meta.connectivity_sha.slice(0, 12)}
       </p>
     </>
@@ -530,20 +538,20 @@ export function Toolbar({ actions, press, note, provenance, theme, narrow, besid
   );
 }
 
-/** What drawing `run` needs that stays the same over its frames, opening on `openPanels`. */
-function fixedOf(run: Run, openPanels: string[][]) {
-  const forces = runForces(run);
-  const { span } = framing(run.frames[0]);
-  const kiteSpan = framing(run.frames[0], kitePoints(run)).span;
+/**
+ * What drawing `run` needs, made once per run and again once it is whole: the sizes of its
+ * first frame, and what is derived from its frames, which extends as they arrive.
+ */
+function derivedOf(run: Run) {
   return {
-    forces,
-    span,
-    kiteSpan,
-    metresPerNewton: arrowScale(forces, kiteSpan),
-    quantities: runQuantities(run, openPanels),
+    run,
+    span: framing(run.frames[0]).span,
+    kiteSpan: framing(run.frames[0], kitePoints(run)).span,
+    forces: new RunForces(run),
+    candidates: candidateQuantities(run),
     times: runTimes(run),
     path: kitePath(run),
-    cycleMarks: cycleMarks(run),
+    cycleMarks: run.complete ? cycleMarks(run) : [],
   };
 }
 
@@ -551,14 +559,48 @@ function fixedOf(run: Run, openPanels: string[][]) {
 function cycleMarks(run: Run): number[] {
   const cycles = pumpingPower(run)?.cycles ?? [];
   if (cycles.length === 0) return [];
-  const times = runTimes(run);
+  const times = runTimes(run).values;
   return [...cycles.map(({ start }) => times[start]), times[cycles[cycles.length - 1].end]];
+}
+
+/** What drawing a run needs at one moment of its growth. */
+interface RunNow {
+  run: Run;
+  span: number;
+  kiteSpan: number;
+  forces: RunForces;
+  metresPerNewton: number;
+  /** The quantities worth a panel so far. */
+  quantities: Quantity[];
+  /** The time of each frame so far. */
+  times: Float64Array;
+  /** The kite's position in each frame so far; none without a kite. */
+  path?: Float64Array;
+  /** Where each complete pumping cycle begins and the last ends [s], once the run is whole. */
+  cycleMarks: number[];
+  /** The names of the references the host gives. */
+  references: string[];
+}
+
+/** What drawing `derived`'s run needs now, showing `quantities` beside `references`. */
+function runNow(
+  derived: ReturnType<typeof derivedOf>,
+  quantities: Quantity[],
+  references: string[],
+): RunNow {
+  return {
+    ...derived,
+    quantities,
+    references,
+    times: derived.times.values,
+    path: derived.path?.values,
+    metresPerNewton: arrowScale(derived.forces, derived.kiteSpan),
+  };
 }
 
 /** What a run's scene draws at `frame` beside the structure, and how. */
 interface RunSceneProps {
-  run: Run;
-  fixed: ReturnType<typeof fixedOf>;
+  now: RunNow;
   theme: Theme;
   frame: number;
   /** The frame the trail was last cleared at, by a seek. */
@@ -580,8 +622,7 @@ interface RunSceneProps {
 
 /** The 3D scene of `run` at `frame`: sky, ground, structure, force arrows, trail and camera. */
 function RunScene({
-  run,
-  fixed,
+  now,
   theme,
   frame,
   cleared,
@@ -597,17 +638,14 @@ function RunScene({
   references,
 }: RunSceneProps) {
   const { scene } = theme;
-  const { forces, span, kiteSpan, metresPerNewton, times, path } = fixed;
+  const { run, forces, span, kiteSpan, metresPerNewton, times, path } = now;
   const [orbit] = useState(finePointer);
-  const kite = path.length > 0;
-  const arrows = useMemo(
-    () =>
-      forces.arrows
-        .filter(({ key }) => shownForces[key])
-        .map((force) => ({ key: force.key, ends: arrowEnds(force, frame, metresPerNewton) })),
-    [forces, shownForces, frame, metresPerNewton],
-  );
-  const kiteNow = useMemo(() => (kite ? threePoint(kiteAt(path, frame)) : null), [path, frame]);
+  const drawn = forces.arrows.filter(({ key }) => shownForces[key]);
+  const arrows = drawn.map((force) => ({
+    key: force.key,
+    ends: arrowEnds(run, force, frame, metresPerNewton),
+  }));
+  const kiteNow = path && threePoint(kiteAt(path, frame));
   return (
     <Canvas
       flat
@@ -644,7 +682,7 @@ function RunScene({
           span={kiteSpan}
         />
       ))}
-      {kite && (
+      {path && (
         <Trail
           path={path}
           from={trailStart(times, cleared, frame, backwards)}
@@ -664,7 +702,7 @@ function RunScene({
         />
       ))}
       <Ground scene={scene} span={span} />
-      <CameraRig camera={camera} kite={kiteNow} orbit={orbit} onCamera={onCamera} />
+      <CameraRig camera={camera} kite={kiteNow ?? null} orbit={orbit} onCamera={onCamera} />
     </Canvas>
   );
 }
@@ -699,23 +737,19 @@ function LoadedRun({
   references,
 }: LoadedRunProps) {
   const { theme, controls } = settings;
-  const fixed = useMemo(() => fixedOf(run, controls.open_panels), [run, controls.open_panels]);
-  const { forces, quantities, times, path } = fixed;
-  const namesKey = JSON.stringify(referenceNames);
-  const context = useMemo(
-    () => ({ run, ...fixed, references: referenceNames }),
-    [run, fixed, namesKey],
+  const derived = useMemo(() => derivedOf(run), [run, run.complete]);
+  const quantities = useSameQuantities(
+    informativeQuantities(derived.candidates, controls.open_panels),
   );
-  const opening = useMemo(() => openingView(context, controls), [context, controls]);
-  const lastFrame = run.frames.length - 1;
+  const now = runNow(derived, quantities, referenceNames);
+  const { forces, times, path } = now;
+  const [openedOn] = useState(now);
+  const opening = useMemo(() => openingView(openedOn, controls), [openedOn, controls]);
+  const { single } = run;
 
-  const [initial] = useState(() => resolveView(initialView, context, opening));
+  const [initial] = useState(() => resolveView(initialView, now, opening));
   const [own, setOwn] = useState(initial.view);
-  const givenKey = JSON.stringify(given);
-  const controlled = useMemo(
-    () => (given === undefined ? null : resolveView(given, context, opening)),
-    [givenKey, context, opening],
-  );
+  const controlled = given === undefined ? null : resolveView(given, now, opening);
   const view = controlled?.view ?? own;
   const dropped = (controlled ?? initial).dropped.join(", ");
   useEffect(() => {
@@ -742,8 +776,15 @@ function LoadedRun({
   };
   const backwards = view.speed < 0;
   useEffect(() => setCleared(current), [backwards]);
-  usePlayback({ times, frame: current, playing: view.playing, speed: view.speed, onFrame: moveTo });
-  const moving = lastFrame > 0;
+  usePlayback({
+    times,
+    complete: run.complete,
+    frame: current,
+    playing: view.playing,
+    speed: view.speed,
+    onFrame: moveTo,
+  });
+  const moving = !single;
   const step = (direction: 1 | -1) => {
     moveTo(stepFrame(times, nearestFrame(times, latest.current.time), direction), true);
   };
@@ -768,12 +809,12 @@ function LoadedRun({
     [run, selected],
   );
   const spring = view.forces.spring ? forces.spring : undefined;
+  const limit = spring?.limit;
   const segmentColors = useMemo(
-    () => spring && forceColors(spring.rows[current], spring.limit, theme.forces),
-    [spring, current, theme.forces],
+    () => spring && forceColors(spring.row(current), limit!, theme.forces),
+    [spring, current, limit, theme.forces],
   );
-  const kite = path.length > 0;
-  const timed = Boolean(run.table.getChild("time"));
+  const timed = Boolean(run.column("time"));
   const shownReferences = useMemo(
     () =>
       references.flatMap((reference, index) =>
@@ -809,8 +850,7 @@ function LoadedRun({
     <>
       <div ref={sceneBox} style={sceneStyle}>
         <RunScene
-          run={run}
-          fixed={fixed}
+          now={now}
           theme={theme}
           frame={current}
           cleared={cleared}
@@ -842,7 +882,7 @@ function LoadedRun({
             frame={current}
             pinned={new Set(panels.flat())}
             onPin={
-              controls.pin && lastFrame > 0 ? (id) => setPanels([...panels, [id]]) : undefined
+              controls.pin && !single ? (id) => setPanels([...panels, [id]]) : undefined
             }
             onSelect={setSelected}
             onClose={() => setSelected(null)}
@@ -858,7 +898,7 @@ function LoadedRun({
           narrow={narrow}
           besideInspector={selected !== null}
         />
-        {controls.readout && lastFrame > 0 && (
+        {controls.readout && !single && (
           <FlightReadout
             quantities={quantities}
             times={times}
@@ -874,7 +914,7 @@ function LoadedRun({
         run={run}
         quantities={quantities}
         references={shownReferences}
-        marks={fixed.cycleMarks}
+        marks={now.cycleMarks}
         frame={current}
         onSeek={(next) => moveTo(next, true)}
         panels={panels}
@@ -889,8 +929,10 @@ function LoadedRun({
             onPlaying={(playing) => change({ playing })}
             speed={view.speed}
             onSpeed={(speed) => change({ speed })}
-            follow={kite ? view.camera.mode === "follow" : undefined}
-            onFollow={() => change({ camera: toggleFollow(view.camera, kiteAt(path, current)) })}
+            follow={path ? view.camera.mode === "follow" : undefined}
+            onFollow={() =>
+              change({ camera: toggleFollow(view.camera, kiteAt(path!, current)) })
+            }
             settings={settings}
           />
         }
@@ -938,14 +980,34 @@ function useSettings(source?: SettingsSource): LoadedSettings {
   return fetched?.url === url ? fetched : {};
 }
 
+/** Renders again whenever `run` grows or ends. */
+/** `quantities`, as the same array while their ids stay the same. */
+function useSameQuantities(quantities: Quantity[]): Quantity[] {
+  const kept = useRef(quantities);
+  const ids = (list: Quantity[]) => list.map(({ id }) => id).join();
+  if (ids(kept.current) !== ids(quantities)) kept.current = quantities;
+  return kept.current;
+}
+
+/** Renders again each time `run` grows or ends. */
+function useGrowth(run?: Run) {
+  const subscribe = useCallback(
+    (change: () => void) => run?.subscribe(change) ?? (() => {}),
+    [run],
+  );
+  useSyncExternalStore(subscribe, () => (run ? `${run.length} ${run.complete}` : ""));
+}
+
 /**
- * Drop-in run viewer: give it a `src` or `data` and size its parent. Everything inside
+ * Drop-in run viewer: give it a `src`, `data` or `run` and size its parent. Everything inside
  * its box is its own: the scene, the panels, the controls and how they look, which
- * `settings` choose. A run of more than one frame plays on load, looping at real time.
+ * `settings` choose. A run of more than one frame plays on load, looping at real time once
+ * it is whole and following its newest frames while it grows.
  */
 export function SymAWEViewer({
   src,
   data,
+  run: given,
   fetchOptions,
   settings: source,
   references = NO_REFERENCES,
@@ -984,6 +1046,7 @@ export function SymAWEViewer({
 
   useEffect(() => {
     let live = true;
+    const download = new AbortController();
     const fail = (err: unknown) => {
       if (!live) return;
       const wrapped = err instanceof Error ? err : new Error(String(err));
@@ -1000,31 +1063,46 @@ export function SymAWEViewer({
     setLoaded(null);
     setRunError(null);
 
-    if (data) {
+    if (given) {
+      succeed(given);
+    } else if (data) {
       try {
         succeed(decodeRun(data));
       } catch (err) {
         fail(err);
       }
     } else if (src) {
-      loadRun(src, latest.current.fetchOptions).then(succeed, fail);
+      const options = latest.current.fetchOptions;
+      const signal = options?.signal
+        ? AbortSignal.any([options.signal, download.signal])
+        : download.signal;
+      streamRun(src, { ...options, signal }).then(succeed, fail);
     } else {
-      fail(new Error("SymAWEViewer needs either a src or data prop"));
+      fail(new Error("SymAWEViewer needs a src, data or run prop"));
     }
 
     return () => {
       live = false;
+      download.abort();
     };
-  }, [src, data]);
+  }, [src, data, given]);
+
+  const run = loaded?.run;
+  useGrowth(run);
+  const broken = run?.error;
+  useEffect(() => {
+    if (broken) latest.current.onError?.(broken);
+  }, [broken]);
 
   const outer: CSSProperties = {
     background: theme.scene.sky,
     color: theme.text.muted,
     font: themeFont(theme, 1, 1.6),
   };
+  const runFailure = runError ?? (run?.length === 0 ? broken?.message : undefined);
   const failure = settingsError
     ? { what: "settings", message: settingsError.message }
-    : runError && { what: "run", message: runError };
+    : runFailure && { what: "run", message: runFailure };
 
   if (failure) {
     return (
@@ -1037,7 +1115,7 @@ export function SymAWEViewer({
     );
   }
 
-  if (!loaded || !settings) {
+  if (!loaded || !settings || loaded.run.length === 0) {
     return (
       <div ref={box} className={className} style={{ ...centred, ...outer, ...style }}>
         <p style={{ margin: 0 }}>loading…</p>

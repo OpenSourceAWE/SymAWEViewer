@@ -1,4 +1,5 @@
 import {
+  memo,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -18,7 +19,8 @@ import {
 import { buttonStyle, plainButton, selectStyle, themeBorder, themeFont } from "./chrome";
 import { framesWithin, type LoadedReference } from "./references";
 import { DEFAULT_SETTINGS, DEFAULT_THEME, type Controls, type Theme } from "./settings";
-import type { Run } from "./topology";
+import type { Run } from "./run";
+import { Series } from "./series";
 
 /** The colour of line `line` of a panel. */
 export function seriesColor(theme: Theme, line: number): string {
@@ -84,6 +86,9 @@ export function niceTicks(min: number, max: number, count: number): number[] {
   return ticks;
 }
 
+/** `value` to seven significant figures, as an SVG path writes it. */
+const coordinate = (value: number) => String(Number(value.toPrecision(7)));
+
 /**
  * SVG path of `values` over `times` through the scales `x` and `y`: a gap at a value
  * that is not finite and, for a `periodic` angle, where it wraps.
@@ -103,7 +108,7 @@ export function seriesPath(
       return;
     }
     const wrapped = periodic && i > 0 && Math.abs(value - values[i - 1]) > 180;
-    path += `${joined && !wrapped ? "L" : "M"}${x(times[i]).toFixed(1)} ${y(value).toFixed(1)}`;
+    path += `${joined && !wrapped ? "L" : "M"}${coordinate(x(times[i]))} ${coordinate(y(value))}`;
     joined = true;
   });
   return path;
@@ -130,22 +135,71 @@ export function plotScales(
   };
 }
 
-/** The finite range of `series`, widened where they are flat. */
-export function valueRange(series: ArrayLike<number>[]): [number, number] {
+/** The span of `ranges`, each the finite range of a line or none, widened where flat. */
+export function paddedRange(ranges: ([number, number] | undefined)[]): [number, number] {
   let min = Infinity;
   let max = -Infinity;
-  for (const values of series) {
-    for (let i = 0; i < values.length; i++) {
-      const value = values[i];
-      if (!Number.isFinite(value)) continue;
-      min = Math.min(min, value);
-      max = Math.max(max, value);
-    }
+  for (const range of ranges) {
+    if (!range) continue;
+    min = Math.min(min, range[0]);
+    max = Math.max(max, range[1]);
   }
   if (min === Infinity) return [0, 1];
   const margin = (max - min) * 0.05 || Math.abs(max) * 0.05 || 1;
   return [min - margin, max + margin];
 }
+
+/** The finite range of `series`, widened where they are flat. */
+export function valueRange(series: ArrayLike<number>[]): [number, number] {
+  return paddedRange(series.map((values) => Series.of(values).range));
+}
+
+/** Frames per piece of a line; a piece is drawn once it is whole, however the run grows. */
+const PIECE_FRAMES = 256;
+
+/** The first and last frame of each piece of a line of `frames` frames, each joining the next. */
+function pieces(frames: number): [number, number][] {
+  const last = frames - 1;
+  const count = Math.max(1, Math.ceil(last / PIECE_FRAMES));
+  return Array.from({ length: count }, (_, i) => [
+    i * PIECE_FRAMES,
+    Math.min((i + 1) * PIECE_FRAMES, last),
+  ]);
+}
+
+interface LinePieceProps {
+  quantity: Quantity;
+  times: Float64Array;
+  from: number;
+  to: number;
+  color: string;
+  width: number;
+}
+
+/** Frames `from` to `to` of `quantity` as a path in time and value, which a transform scales. */
+const LinePiece = memo(
+  function LinePiece({ quantity, times, from, to, color, width }: LinePieceProps) {
+    const values = quantity.values.subarray(from, to + 1);
+    const plain = (value: number) => value;
+    return (
+      <path
+        d={seriesPath(values, times.subarray(from, to + 1), plain, plain, quantity.periodic)}
+        fill="none"
+        stroke={color}
+        strokeWidth={width}
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    );
+  },
+  // The frames a piece has drawn never change, so only a longer piece is drawn again.
+  (before, after) =>
+    before.quantity === after.quantity &&
+    before.from === after.from &&
+    before.to === after.to &&
+    before.color === after.color &&
+    before.width === after.width,
+);
 
 /** `value` to four significant figures, or a dash where it is not finite. */
 export function formatValue(value: number): string {
@@ -341,29 +395,23 @@ export function TimePanel({
   const [hovered, setHovered] = useState<number | null>(null);
 
   const start = times[0];
-  const end = times[times.length - 1];
+  // One frame so far: a second of axis for the line to grow along.
+  const end = times.length > 1 ? times[times.length - 1] : start + 1;
   const bottom = PLOT_HEIGHT - MARGIN.bottom;
-
-  const { x, y, valueTicks, paths, referencePaths } = useMemo(() => {
-    const overlaid = references.map((reference) => referenceLines(reference, [start, end]));
-    const turn = quantities.every(({ periodic }) => periodic);
-    const [min, max] = turn
-      ? ONE_TURN
-      : valueRange([
-          ...quantities.map(({ values }) => values),
-          ...overlaid.flat().map(({ values }) => values),
-        ]);
-    const { x, y } = plotScales(width, [start, end], [min, max]);
-    return {
-      x,
-      y,
-      valueTicks: turn ? QUARTER_TURNS : niceTicks(min, max, 2),
-      paths: quantities.map(({ values, periodic }) => seriesPath(values, times, x, y, periodic)),
-      referencePaths: overlaid.map((lines) =>
-        lines.map((line) => seriesPath(line.values, line.times, x, y, line.periodic)),
-      ),
-    };
-  }, [quantities, times, references, width, start, end]);
+  const overlaid = useMemo(
+    () => references.map((reference) => referenceLines(reference, [start, end])),
+    [references, start, end],
+  );
+  const turn = quantities.every(({ periodic }) => periodic);
+  const [min, max] = turn
+    ? ONE_TURN
+    : paddedRange([
+        ...quantities.map(({ range }) => range),
+        ...overlaid.flat().map(({ values }) => Series.of(values).range),
+      ]);
+  const { x, y } = plotScales(width, [start, end], [min, max]);
+  const [left, top] = [x(0), y(0)];
+  const toPixels = `matrix(${x(1) - left} 0 0 ${y(1) - top} ${left} ${top})`;
 
   const frameUnder = (event: PointerEvent<SVGSVGElement>) => {
     const left = event.currentTarget.getBoundingClientRect().left;
@@ -395,7 +443,7 @@ export function TimePanel({
         onPointerLeave={() => setHovered(null)}
       >
         <PanelAxes
-          valueTicks={valueTicks}
+          valueTicks={turn ? QUARTER_TURNS : niceTicks(min, max, 2)}
           xTicks={niceTicks(start, end, 4)}
           xLabel="t [s]"
           x={x}
@@ -415,13 +463,13 @@ export function TimePanel({
             strokeOpacity={0.6}
           />
         ))}
-        {referencePaths.map((lines, index) =>
-          lines.map((path, line) => (
+        {overlaid.map((lines, index) =>
+          lines.map((line, i) => (
             <path
-              key={`${references[index].name}/${references[index].quantities[line].id}`}
+              key={`${references[index].name}/${references[index].quantities[i].id}`}
               data-reference={references[index].name}
-              data-series={references[index].quantities[line].id}
-              d={path}
+              data-series={references[index].quantities[i].id}
+              d={seriesPath(line.values, line.times, x, y, line.periodic)}
               fill="none"
               stroke={references[index].colour}
               strokeWidth={theme.plots.line_width}
@@ -430,17 +478,23 @@ export function TimePanel({
             />
           )),
         )}
-        {paths.map((path, line) => (
-          <path
-            key={quantities[line].id}
-            data-series={quantities[line].id}
-            d={path}
-            fill="none"
-            stroke={seriesColor(theme, line)}
-            strokeWidth={theme.plots.line_width}
-            strokeLinejoin="round"
-          />
-        ))}
+        <g transform={toPixels}>
+          {quantities.map((quantity, line) => (
+            <g key={quantity.id} data-series={quantity.id}>
+              {pieces(times.length).map(([from, to]) => (
+                <LinePiece
+                  key={from}
+                  quantity={quantity}
+                  times={times}
+                  from={from}
+                  to={to}
+                  color={seriesColor(theme, line)}
+                  width={theme.plots.line_width}
+                />
+              ))}
+            </g>
+          ))}
+        </g>
         {hovered !== null && hovered !== frame && (
           <line
             x1={x(times[hovered])}
@@ -546,7 +600,7 @@ export function RunPanels({
   theme = DEFAULT_THEME,
 }: RunPanelsProps) {
   const mode = controls.panels;
-  const times = useMemo(() => runTimes(run), [run]);
+  const times = useMemo(() => runTimes(run), [run]).values;
   const [ownOpen, setOwnOpen] = useState(mode === "open");
   const open = given ?? ownOpen;
   const setOpen = onOpenChange ?? setOwnOpen;
@@ -561,7 +615,8 @@ export function RunPanels({
   const cursor = Math.min(frame, times.length - 1);
   const shown = new Set(panels.flat());
   const showPanels = mode !== "hidden" && open;
-  const timed = Boolean(run.table.getChild("time"));
+  const timed = Boolean(run.column("time"));
+  const { single } = run;
   const saveCsv = () =>
     download(
       `${run.topology.metadata.name}.csv`,
@@ -570,11 +625,11 @@ export function RunPanels({
 
   const toggle = mode !== "hidden" && (
     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} style={plainButton}>
-      {open ? "▾" : "▸"} {times.length === 1 ? "quantities" : "panels"}
+      {open ? "▾" : "▸"} {single ? "quantities" : "panels"}
     </button>
   );
 
-  if (times.length === 1) {
+  if (single) {
     if (quantities.length === 0 || mode === "hidden") return null;
     return (
       <div style={stripStyle(theme)}>

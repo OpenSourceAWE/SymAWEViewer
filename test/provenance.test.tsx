@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { INSPECTOR_WIDTH } from "../src/Inspector";
 import { DEFAULT_THEME, resolveSettings } from "../src/settings";
 import { RunInfo, Toolbar } from "../src/SymAWEViewer";
-import { decodeRun } from "../src/topology";
+import { decodeRun } from "../src/run";
 import { fixture, V3_RUN } from "./fixtures";
 
 /** A `run` key as the job runner writes it: kind, kite, parameters, job, runner, wall time. */

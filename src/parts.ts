@@ -2,11 +2,11 @@ import {
   column,
   columnValues,
   pointIndexOf,
-  type Frame,
-  type Run,
   type Topology,
   type TopologyTable,
 } from "./topology";
+import type { Frame, Run } from "./run";
+import { Series } from "./series";
 import type {
   NameList,
   NamePair,
@@ -183,20 +183,25 @@ export function kitePoints(run: Run): number[] {
 
 /**
  * Flat `[x, y, z, ...]` position of the kite in every frame, the mean of its points;
- * empty for a run with no station, body or canopy face.
+ * undefined for a run with no station, body or canopy face.
  */
-export function kitePath(run: Run): Float32Array {
+export function kitePath(run: Run): Series | undefined {
   const members = kitePoints(run);
-  if (members.length === 0) return new Float32Array(0);
-  const path = new Float32Array(run.frames.length * 3);
-  run.frames.forEach((frame, i) => {
-    for (const point of members) {
-      path[i * 3] += frame.x[point] / members.length;
-      path[i * 3 + 1] += frame.y[point] / members.length;
-      path[i * 3 + 2] += frame.z[point] / members.length;
-    }
-  });
-  return path;
+  if (members.length === 0) return undefined;
+  return new Series(
+    run,
+    (frame) => {
+      const { x, y, z } = run.frames[frame];
+      const mean = [0, 0, 0];
+      for (const point of members) {
+        mean[0] += x[point] / members.length;
+        mean[1] += y[point] / members.length;
+        mean[2] += z[point] / members.length;
+      }
+      return mean;
+    },
+    3,
+  );
 }
 
 /** Flat `[x, y, z, ...]` positions in `frame` of each tube's two bodies, in row order. */

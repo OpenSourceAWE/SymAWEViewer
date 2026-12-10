@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { kitePath } from "../src/parts";
 import { runTimes } from "../src/quantities";
-import { decodeRun } from "../src/topology";
+import { decodeRun } from "../src/run";
 import type { ViewerView } from "../src/view";
 import { fixture, retimedV3, V3_RUN } from "./fixtures";
 import { mountedViewer } from "./mounted";
@@ -22,8 +22,8 @@ const later = retimedV3((time) => time + 1);
 
 /** The V3 kite's path alone, flown at half speed: its frames from 0 s to 6 s. */
 const slower = {
-  times: runTimes(v3Run).map((time) => time * 2),
-  positions: kitePath(v3Run),
+  times: runTimes(v3Run).values.map((time) => time * 2),
+  positions: kitePath(v3Run)!.values,
 };
 
 const references = [

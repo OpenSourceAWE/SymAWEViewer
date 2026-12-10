@@ -4,22 +4,23 @@ import { describe, expect, it } from "vitest";
 import { ForceControls, NO_FORCES_SHOWN, springGradient } from "../src/ForceControls";
 import { arrowParts, forceColors, framing } from "../src/Structure";
 import { DEFAULT_THEME, resolveSettings, type ForceColours } from "../src/settings";
-import { arrowEnds, arrowScale, runForces, type RunForces } from "../src/quantities";
+import { arrowEnds, arrowScale, RunForces } from "../src/quantities";
 import { kitePoints } from "../src/parts";
-import { columnValues, decodeRun, type Run } from "../src/topology";
+import { decodeRun, type Run } from "../src/run";
+import { columnValues } from "../src/topology";
 import type { Vec3 } from "../src/generated/structure";
 import { example, fixture, runOf, V3_RUN } from "./fixtures";
 
 const run = decodeRun(fixture(V3_RUN));
-const forces = runForces(run);
+const forces = new RunForces(run);
 const colours = DEFAULT_THEME.forces;
 const mostTensile = colours.tension[colours.tension.length - 1];
 const mostCompressive = colours.compression[colours.compression.length - 1];
 
 /** Each row of list column `name`, as the log holds it. */
-function rows(name: string): Float32Array[] {
-  const column = run.table.getChild(name)!;
-  return Array.from({ length: run.table.numRows }, (_, frame) => column.get(frame).toArray());
+function rows(name: string): ArrayLike<number>[] {
+  const column = run.column(name)!;
+  return Array.from({ length: run.length }, (_, frame) => column.row(frame));
 }
 
 function rgbOf(hex: string): number[] {
@@ -44,13 +45,13 @@ const filled = (count: number, value = 0) => new Array<number>(count).fill(value
 
 describe("spring force of the V3 run", () => {
   it("has a force per segment of every frame, with tension positive", () => {
-    const { rows: forceRows } = forces.spring!;
-    expect(forceRows).toHaveLength(61);
-    expect(forceRows[30]).toHaveLength(95);
+    const spring = forces.spring!;
+    expect(run.length).toBe(61);
+    expect(spring.row(30)).toHaveLength(95);
     const names = columnValues<string>(run.topology.segments, "name");
     const winch = rows("winch_force")[30][0];
     expect(winch).toBeGreaterThan(0);
-    expect(forceRows[30][names.indexOf("1_seg_6")]).toBeCloseTo(winch, 3);
+    expect(spring.row(30)[names.indexOf("1_seg_6")]).toBeCloseTo(winch, 3);
   });
 
   it("reports the whole range of the run in N", () => {
@@ -59,9 +60,9 @@ describe("spring force of the V3 run", () => {
   });
 
   it("keeps the flight readable when one frame holds a far larger force", () => {
-    const { limit, rows: forceRows } = forces.spring!;
+    const { limit } = forces.spring!;
     expect(limit).toBeLessThan(5593 / 5);
-    const strongest = Math.max(...Array.from(forceRows[30], Math.abs));
+    const strongest = Math.max(...Array.from(forces.spring!.row(30), Math.abs));
     expect(strongest / limit).toBeGreaterThan(0.8);
   });
 });
@@ -138,13 +139,13 @@ describe("force arrows of the V3 run", () => {
   });
 
   it("draws one arrow per slot holding a force", () => {
-    expect(arrowEnds(aero, 30, scale).length / 6).toBe(20);
-    expect(arrowEnds(drag, 30, scale).length / 6).toBe(pointCount);
+    expect(arrowEnds(run, aero, 30, scale).length / 6).toBe(20);
+    expect(arrowEnds(run, drag, 30, scale).length / 6).toBe(pointCount);
   });
 
   it("starts each arrow on its point and points it along the logged force", () => {
     const [x, y, z] = ["x", "y", "z"].map((axis) => rows(`drag_force_${axis}`)[30]);
-    const ends = arrowEnds(drag, 30, scale);
+    const ends = arrowEnds(run, drag, 30, scale);
     const frame = run.frames[30];
     for (let point = 0; point < pointCount; point++) {
       const at = point * 6;
@@ -185,8 +186,8 @@ describe("arrows of any run", () => {
     const behind = decodeRun(
       runOf(document, slots, { drag_force_x: axis, drag_force_y: axis, drag_force_z: axis }),
     );
-    const [drag] = runForces(behind).arrows;
-    expect(Array.from(arrowEnds(drag, 0, 0.5))).toEqual([1, 2, 3, 6, 7, 8]);
+    const [drag] = new RunForces(behind).arrows;
+    expect(Array.from(arrowEnds(behind, drag, 0, 0.5))).toEqual([1, 2, 3, 6, 7, 8]);
   });
 });
 
@@ -214,8 +215,9 @@ describe("arrowParts", () => {
 
 describe("what a run offers", () => {
   it("offers no force on a run without the columns", () => {
-    const none = runForces(decodeRun(runOf(document)));
-    expect(none).toEqual({ arrows: [] });
+    const none = new RunForces(decodeRun(runOf(document)));
+    expect(none.spring).toBeUndefined();
+    expect(none.arrows).toEqual([]);
     expect(
       renderToStaticMarkup(
         <ForceControls
@@ -229,12 +231,12 @@ describe("what a run offers", () => {
 
   it("does not offer a spring force holding only zeros", () => {
     const empty = oneFrameWith({ spring_force: filled(segmentCount) });
-    expect(runForces(empty).spring).toBeUndefined();
+    expect(new RunForces(empty).spring).toBeUndefined();
   });
 
   it("does not offer a spring force whose rows do not match the segments", () => {
     const short = oneFrameWith({ spring_force: filled(segmentCount - 1, 5) });
-    expect(runForces(short).spring).toBeUndefined();
+    expect(new RunForces(short).spring).toBeUndefined();
   });
 
   it("does not offer an arrow missing an axis, or holding only zeros", () => {
@@ -245,23 +247,26 @@ describe("what a run offers", () => {
       drag_force_y: filled(pointCount),
       drag_force_z: filled(pointCount),
     });
-    expect(runForces(partial).arrows).toEqual([]);
+    expect(new RunForces(partial).arrows).toEqual([]);
   });
 
   it("does not offer an arrow with more slots than the frames have positions", () => {
     const axis = filled(pointCount + 1, 1);
     const long = oneFrameWith({ drag_force_x: axis, drag_force_y: axis, drag_force_z: axis });
-    expect(runForces(long).arrows).toEqual([]);
+    expect(new RunForces(long).arrows).toEqual([]);
   });
 
   it("offers forces on a one-frame run", () => {
     const steady = oneFrameWith({ spring_force: filled(segmentCount, 5) });
-    expect(runForces(steady).spring!.limit).toBe(5);
+    expect(new RunForces(steady).spring!.limit).toBe(5);
   });
 });
 
 describe("ForceControls", () => {
-  const render = (shown: Partial<typeof NO_FORCES_SHOWN>, offered: RunForces = forces) =>
+  const render = (
+    shown: Partial<typeof NO_FORCES_SHOWN>,
+    offered: Pick<RunForces, "spring" | "arrows"> = forces,
+  ) =>
     renderToStaticMarkup(
       <ForceControls
         forces={offered}
@@ -301,7 +306,7 @@ describe("ForceControls", () => {
   });
 
   it("leaves out a toggle the run has nothing for", () => {
-    const html = render({}, { arrows: forces.arrows.slice(0, 1) });
+    const html = render({}, { spring: undefined, arrows: forces.arrows.slice(0, 1) });
     expect(html.match(/type="checkbox"/g)).toHaveLength(1);
     expect(html).not.toContain("spring force");
   });

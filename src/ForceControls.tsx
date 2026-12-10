@@ -15,7 +15,7 @@ export const NO_FORCES_SHOWN: ForcesShown = { spring: false, aero: false, drag: 
 
 /** The forces to offer, which of them are shown, and where a toggle reports the new choice. */
 export interface ForceControlsProps {
-  forces: RunForces;
+  forces: Pick<RunForces, "spring" | "arrows">;
   shown: ForcesShown;
   /** The default theme where not given. */
   theme?: Theme;

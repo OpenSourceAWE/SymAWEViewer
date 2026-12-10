@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { kitePath } from "./parts";
 import { nearestFrame, runQuantities, runTimes, type Quantity } from "./quantities";
-import { decodeRun, loadRun, type Run } from "./topology";
+import { decodeRun, loadRun, type Run } from "./run";
 
 /** A kite's path alone, such as an optimiser's output, with no run behind it. */
 export interface ReferencePath {
@@ -31,7 +31,7 @@ export interface LoadedReference {
   /** The time of each of its frames [s]. */
   times: Float64Array;
   /** The kite's position in each frame, flat, in the simulation frame. */
-  path: Float32Array;
+  path: Float64Array;
   /** The run, where the reference is one; absent for a bare path. */
   run?: Run;
   /** What of the run can be plotted, as `runQuantities` gives it; empty for a bare path. */
@@ -50,14 +50,15 @@ export function pathReference(name: string, { times, positions }: ReferencePath)
   if (ordered.some((time, i) => !Number.isFinite(time) || (i > 0 && time < ordered[i - 1]))) {
     throw new Error(`reference ${name} has times that are not finite and ascending`);
   }
-  return { name, times: ordered, path: Float32Array.from(positions), quantities: [] };
+  return { name, times: ordered, path: Float64Array.from(positions), quantities: [] };
 }
 
 /** `run` as a reference named `name`; refused where it has no kite. */
 export function runReference(name: string, run: Run): LoadedReference {
   const path = kitePath(run);
-  if (path.length === 0) throw new Error(`reference ${name} is a run with no kite to follow`);
-  return { name, times: runTimes(run), path, run, quantities: runQuantities(run) };
+  if (!path) throw new Error(`reference ${name} is a run with no kite to follow`);
+  const times = runTimes(run).values;
+  return { name, times, path: path.values, run, quantities: runQuantities(run) };
 }
 
 /** `reference` fetched or decoded where it needs to be, ready to draw. */

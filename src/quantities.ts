@@ -1,31 +1,61 @@
-import { DataType } from "apache-arrow";
 import { kitePath, partRow, type Part, type PartKind } from "./parts";
-import {
-  canopyPositions,
-  columnValues,
-  pointIndexOf,
-  wingOriginSlots,
-  type Run,
-} from "./topology";
+import { wingOriginSlots, type Run, type RunColumn } from "./run";
+import { RunningQuantile, Series } from "./series";
+import { canopyPositions, columnValues, pointIndexOf } from "./topology";
 import type { NameList, NamePair } from "./generated/structure";
 import { DEFAULT_SETTINGS } from "./settings";
 
 const OPEN_PANELS = DEFAULT_SETTINGS.controls.open_panels;
 
-/** One number per frame of a run, ready to plot. */
-export interface Quantity {
+/** What a quantity is, beside its values. */
+export interface QuantityFields {
   /** Unique within a run: the column, then the element where the column has several. */
   id: string;
-  /** The column, or derived quantity, this belongs to. */
-  column: string;
+  /** The column, or derived quantity, this belongs to; the id where not given. */
+  column?: string;
   label: string;
   unit: string;
-  /** One value per frame, in `unit`. */
-  values: Float64Array;
   /** An angle held within one turn, -180 to 180°, so a jump of a turn in it is not a change. */
-  periodic: boolean;
+  periodic?: boolean;
   /** The part it belongs to, as `segment 1_seg_6`; absent for a quantity of the whole run. */
   of?: string;
+}
+
+/** One number per frame of a run, ready to plot, extending as the run grows. */
+export class Quantity {
+  readonly id: string;
+  readonly column: string;
+  readonly label: string;
+  readonly unit: string;
+  readonly periodic: boolean;
+  readonly of?: string;
+
+  constructor(
+    { id, column = id, label, unit, periodic = false, of }: QuantityFields,
+    private readonly series: Series,
+  ) {
+    this.id = id;
+    this.column = column;
+    this.label = label;
+    this.unit = unit;
+    this.periodic = periodic;
+    this.of = of;
+  }
+
+  /** One value per frame so far, in `unit`; a view valid until the run grows. */
+  get values(): Float64Array {
+    return this.series.values;
+  }
+
+  /** The smallest and largest finite value so far, or undefined while there is none. */
+  get range(): [number, number] | undefined {
+    return this.series.range;
+  }
+
+  /** Whether a value so far is something other than zero and NaN. */
+  get informative(): boolean {
+    return this.series.informative;
+  }
 }
 
 interface ColumnSpec {
@@ -122,34 +152,129 @@ const ARROW_COLUMNS = [
   { key: "drag", column: "drag_force", label: "drag force arrows" },
 ] as const;
 
-/** Each frame's force on every segment. */
-export interface SpringForces {
-  /** One row per frame, one force per segment [N], tension positive. */
-  rows: ArrayLike<number>[];
-  /** The most compressive force of the run [N]. */
-  min: number;
-  /** The most tensile force of the run [N]. */
-  max: number;
-  /** The force either side of zero at which the colour scale saturates [N]. */
-  limit: number;
+/** Each frame's force on every segment, with its range over the frames so far. */
+export class SpringForces {
+  private readonly magnitudes = new RunningQuantile(SPRING_SCALE_SHARE);
+  /** The most compressive and most tensile force of each frame [N]. */
+  private readonly extremes: Series;
+
+  constructor(
+    run: Run,
+    private readonly column: RunColumn,
+  ) {
+    this.extremes = new Series(run, (frame) => this.extremesOf(frame), 2);
+  }
+
+  /** One force per segment in frame `frame` [N], tension positive. */
+  row(frame: number): ArrayLike<number> {
+    return this.column.row(frame);
+  }
+
+  /** The most compressive force so far [N]. */
+  get min(): number {
+    return this.extremes.range?.[0] ?? 0;
+  }
+
+  /** The most tensile force so far [N]. */
+  get max(): number {
+    return this.extremes.range?.[1] ?? 0;
+  }
+
+  /** The largest magnitude so far [N]. */
+  get largest(): number {
+    return Math.max(0, this.max, -this.min);
+  }
+
+  /**
+   * The force either side of zero at which the colour scale saturates [N]: the
+   * `SPRING_SCALE_SHARE` quantile of the magnitudes so far, which only the largest exceed.
+   */
+  get limit(): number {
+    // Reading the extremes first brings the quantile up to the newest frame.
+    const largest = this.largest;
+    return this.magnitudes.value || largest;
+  }
+
+  /** The extremes of frame `frame`, adding its magnitudes to the quantile. */
+  private extremesOf(frame: number): [number, number] {
+    let [least, most] = [Infinity, -Infinity];
+    for (const force of this.column.row(frame)) {
+      if (!Number.isFinite(force)) continue;
+      this.magnitudes.add(Math.abs(force));
+      least = Math.min(least, force);
+      most = Math.max(most, force);
+    }
+    return [least, most];
+  }
 }
 
-/** A force of each slot of each frame, drawn as arrows from the slot's position. */
-export interface ForceArrows {
-  key: (typeof ARROW_COLUMNS)[number]["key"];
-  label: string;
-  /** The force's x, y and z rows, one row per frame, one value per slot [N]. */
-  force: ArrayLike<number>[][];
-  /** The X, Y and Z rows the force's slots are positioned by [m]. */
-  positions: ArrayLike<number>[][];
-  /** The largest magnitude of the force over the run [N]. */
-  largest: number;
+/** A force on each slot of each frame, drawn as arrows from the slot's position. */
+export class ForceArrows {
+  /** The largest magnitude of the force in each frame [N]. */
+  private readonly strongest: Series;
+
+  constructor(
+    run: Run,
+    readonly key: (typeof ARROW_COLUMNS)[number]["key"],
+    readonly label: string,
+    /** The force's x, y and z columns [N], one value per slot. */
+    private readonly force: RunColumn[],
+  ) {
+    this.strongest = new Series(run, (frame) => this.strongestOf(frame));
+  }
+
+  /** The force's x, y and z in frame `frame` [N], one value per slot. */
+  forceAt(frame: number): ArrayLike<number>[] {
+    return this.force.map((axis) => axis.row(frame));
+  }
+
+  /** The largest magnitude of the force so far [N]. */
+  get largest(): number {
+    return this.strongest.range?.[1] ?? 0;
+  }
+
+  /** The largest magnitude of the force in frame `frame` [N]. */
+  private strongestOf(frame: number): number {
+    const [x, y, z] = this.forceAt(frame);
+    let most = 0;
+    for (let slot = 0; slot < x.length; slot++) {
+      most = Math.max(most, Math.hypot(x[slot], y[slot], z[slot]));
+    }
+    return most;
+  }
 }
 
-/** The forces of a run that can be drawn on its structure. */
-export interface RunForces {
-  spring?: SpringForces;
-  arrows: ForceArrows[];
+/** The `spring_force` column of `run`, where it holds one force per segment. */
+function springColumn(run: Run): RunColumn | undefined {
+  const spring = run.column("spring_force");
+  return spring?.list && spring.width === run.topology.segments.data.length ? spring : undefined;
+}
+
+/** The forces of a run that can be drawn on its structure, as they stand so far. */
+export class RunForces {
+  private readonly springs?: SpringForces;
+  private readonly forces: ForceArrows[];
+
+  constructor(run: Run) {
+    const spring = springColumn(run);
+    if (spring) this.springs = new SpringForces(run, spring);
+    const slots = run.column("X")?.width;
+    this.forces = ARROW_COLUMNS.flatMap(({ key, column, label }) => {
+      const axes = XYZ.map((axis) => run.column(`${column}_${axis}`));
+      const fits = axes.every((axis) => axis?.list && axis.width === slots);
+      return fits ? [new ForceArrows(run, key, label, axes as RunColumn[])] : [];
+    });
+  }
+
+  /** The spring forces, where they index the segments and one so far is not zero. */
+  get spring(): SpringForces | undefined {
+    return this.springs && this.springs.largest > 0 ? this.springs : undefined;
+  }
+
+  /** The forces drawn as arrows that fit the slots and of which one so far is not zero. */
+  get arrows(): ForceArrows[] {
+    return this.forces.filter(({ largest }) => largest > 0);
+  }
 }
 
 /** The quantity's label, preceded by the part it belongs to. */
@@ -157,34 +282,10 @@ export function quantityLabel({ label, of }: Quantity): string {
   return of ? `${of} ${label}` : label;
 }
 
-/** Each row of list column `name` as an array, or undefined without the column. */
-function listRows(run: Run, name: string): ArrayLike<number>[] | undefined {
-  const column = run.table.getChild(name);
-  if (!column || !DataType.isList(column.type)) return undefined;
-  return Array.from({ length: run.table.numRows }, (_, frame) => column.get(frame).toArray());
-}
-
-/** The rows of each of `names`, or undefined where one is missing. */
-function vectorRows(run: Run, names: string[]): ArrayLike<number>[][] | undefined {
-  const rows = names.map((name) => listRows(run, name));
-  return rows.includes(undefined) ? undefined : (rows as ArrayLike<number>[][]);
-}
-
-/** The x, y and z rows of the per-slot force `column`, or undefined where one is missing. */
-function forceRows(run: Run, column: string): ArrayLike<number>[][] | undefined {
-  return vectorRows(run, XYZ.map((axis) => `${column}_${axis}`));
-}
-
-/** The series column `name` holds: one for a scalar, one per element for a list. */
-function columnSeries(run: Run, name: string): Float64Array[] {
-  const column = run.table.getChild(name);
-  if (!column) return [];
-  const frames = run.table.numRows;
-  const rows = listRows(run, name);
-  if (!rows) return [Float64Array.from({ length: frames }, (_, i) => Number(column.get(i)))];
-  return Array.from({ length: rows[0].length }, (_, element) =>
-    Float64Array.from(rows, (row) => row[element]),
-  );
+/** The series of column `name`: one for a number, one per element for a list. */
+function columnSeries(run: Run, name: string): Series[] {
+  const width = run.column(name)?.width ?? 0;
+  return Array.from({ length: width }, (_, slot) => slotSeries(run, name, slot)!);
 }
 
 /**
@@ -198,46 +299,40 @@ function unitScale(declared: string | undefined, spec: ColumnSpec): number | und
 }
 
 function fromColumn(run: Run, spec: ColumnSpec): Quantity[] {
-  const name = spec.names.find((candidate) => run.table.getChild(candidate));
+  const name = spec.names.find((candidate) => run.column(candidate));
   if (!name) return [];
-  const declared = run.table.schema.fields
-    .find((field) => field.name === name)!
-    .metadata.get("unit");
-  const scale = unitScale(declared, spec);
+  const column = run.column(name)!;
+  const scale = unitScale(column.unit, spec);
   if (scale === undefined) {
-    console.warn(`SymAWEViewer leaves out column ${name}, whose unit ${declared} it cannot read`);
+    const unit = column.unit;
+    console.warn(`SymAWEViewer leaves out column ${name}, whose unit ${unit} it cannot read`);
     return [];
   }
-  const series = columnSeries(run, name);
   const convert = spec.periodic
     ? (value: number) => withinTurn(value * scale)
     : (value: number) => value * scale;
-  return series.map((values, element) => {
-    const suffix = series.length > 1 ? (spec.elements?.[element] ?? `${element + 1}`) : "";
-    return {
+  return Array.from({ length: column.width }, (_, element) => {
+    const suffix = column.width > 1 ? (spec.elements?.[element] ?? `${element + 1}`) : "";
+    const fields = {
       id: suffix ? `${spec.names[0]}/${suffix}` : spec.names[0],
       column: spec.names[0],
       label: suffix ? `${spec.label} ${suffix}` : spec.label,
       unit: spec.unit,
-      values: values.map(convert),
-      periodic: spec.periodic ?? false,
+      periodic: spec.periodic,
     };
+    return new Quantity(fields, new Series(run, (frame) => convert(column.at(frame, element))));
   });
 }
 
 /** The generic `var_NN` columns, each under the name its column metadata gives it. */
 function genericVariables(run: Run): Quantity[] {
-  return run.table.schema.fields
-    .filter((field) => /^var_\d+$/.test(field.name))
-    .flatMap((field) =>
-      columnSeries(run, field.name).map((values) => ({
-        id: field.name,
-        column: field.name,
-        label: field.metadata.get("name") ?? field.name,
-        unit: "-",
-        values,
-        periodic: false,
-      })),
+  return run.columnNames
+    .filter((name) => /^var_\d+$/.test(name))
+    .flatMap((name) =>
+      columnSeries(run, name).map(
+        (series) =>
+          new Quantity({ id: name, label: run.column(name)!.label, unit: "-" }, series),
+      ),
     );
 }
 
@@ -253,50 +348,51 @@ export function kiteAttitude(w: number, x: number, y: number, z: number) {
   };
 }
 
-function derived(id: string, label: string, unit: string, values: Float64Array, periodic = false) {
-  return { id, column: id, label, unit, values, periodic };
-}
-
 /** A reader of the quaternion per frame of orientation slot `slot`, if the log holds one. */
-function quaternionRows(run: Run, slot = 0) {
-  const [w, x, y, z] = ["Qw", "Qx", "Qy", "Qz"].map((name) => listRows(run, name));
-  if (!w || !x || !y || !z || w[0].length <= slot) return undefined;
-  return (i: number) => [w[i][slot], x[i][slot], y[i][slot], z[i][slot]] as const;
+function quaternionAt(run: Run, slot = 0) {
+  const [w, x, y, z] = ["Qw", "Qx", "Qy", "Qz"].map((name) => run.column(name));
+  if (!w || !x || !y || !z || w.width <= slot) return undefined;
+  return (frame: number) =>
+    [w.at(frame, slot), x.at(frame, slot), y.at(frame, slot), z.at(frame, slot)] as const;
 }
 
 const ANGLES = ["roll", "pitch", "yaw"] as const;
 
-/** Roll, pitch and yaw [deg] in every frame of orientation slot `slot`, if the log holds it. */
+/** Roll, pitch and yaw [deg] of orientation slot `slot` in every frame, if the log holds it. */
 function attitudes(run: Run, slot: number) {
-  const quaternion = quaternionRows(run, slot);
+  const quaternion = quaternionAt(run, slot);
   if (!quaternion) return undefined;
-  const frames = Array.from({ length: run.table.numRows }, (_, i) =>
-    kiteAttitude(...quaternion(i)),
-  );
-  return Object.fromEntries(
-    ANGLES.map((angle) => [angle, Float64Array.from(frames, (frame) => frame[angle] * DEGREES)]),
-  ) as Record<(typeof ANGLES)[number], Float64Array>;
+  const angles = new Series(run, (frame) => {
+    const attitude = kiteAttitude(...quaternion(frame));
+    return ANGLES.map((angle) => attitude[angle] * DEGREES);
+  }, ANGLES.length);
+  return ANGLES.map((_, i) => angles.component(i));
 }
 
 /** Roll, pitch and yaw of the first wing, each periodic but pitch. */
 function attitudeQuantities(run: Run): Quantity[] {
   const angles = attitudes(run, 0);
   if (!angles) return [];
-  return ANGLES.map((angle) => derived(angle, angle, "deg", angles[angle], angle !== "pitch"));
+  return ANGLES.map(
+    (angle, i) =>
+      new Quantity(
+        { id: angle, label: angle, unit: "deg", periodic: angle !== "pitch" },
+        angles[i],
+      ),
+  );
 }
 
 /** The kite's speed, the length of `vel_kite`, and its height, that of its mean point. */
 function flightQuantities(run: Run): Quantity[] {
   const quantities: Quantity[] = [];
-  const velocity = listRows(run, "vel_kite");
-  if (velocity) {
-    const speed = Float64Array.from(velocity, (row) => Math.hypot(row[0], row[1], row[2]));
-    quantities.push(derived("kite_speed", "kite speed", "m/s", speed));
+  const velocity = run.column("vel_kite");
+  if (velocity?.list && velocity.width >= 3) {
+    const speed = new Series(run, (frame) => Math.hypot(...velocity.row(frame).subarray(0, 3)));
+    quantities.push(new Quantity({ id: "kite_speed", label: "kite speed", unit: "m/s" }, speed));
   }
   const path = kitePath(run);
-  if (path.length > 0) {
-    const height = Float64Array.from(run.frames, (_, i) => path[i * 3 + 2]);
-    quantities.push(derived("height", "height", "m", height));
+  if (path) {
+    quantities.push(new Quantity({ id: "height", label: "height", unit: "m" }, path.component(2)));
   }
   return quantities;
 }
@@ -313,7 +409,7 @@ function triangleNormal(corners: Float32Array, i: number): number[] {
 /** Canopy area in the first frame, projected along the kite's KA z axis [m²]; 0 without one. */
 function projectedCanopyArea(run: Run): number {
   const corners = canopyPositions(run, run.frames[0]);
-  const quaternion = quaternionRows(run);
+  const quaternion = quaternionAt(run);
   if (corners.length === 0 || !quaternion) return 0;
   const [w, x, y, z] = quaternion(0);
   const up = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
@@ -325,45 +421,45 @@ function projectedCanopyArea(run: Run): number {
   return area;
 }
 
-/** The sum over its slots of each row. */
-function summed(rows: ArrayLike<number>[]): Float64Array {
-  return Float64Array.from(rows, (row) => {
-    let sum = 0;
-    for (let i = 0; i < row.length; i++) sum += row[i];
-    return sum;
-  });
+/** The sum of `row`. */
+function sum(row: ArrayLike<number>): number {
+  let total = 0;
+  for (let i = 0; i < row.length; i++) total += row[i];
+  return total;
 }
 
 /** Lift and drag against the apparent wind, L/D, and CL and CD where a canopy gives an area. */
 function aeroQuantities(run: Run): Quantity[] {
-  const forces = forceRows(run, "aero_force");
-  const wind = listRows(run, "v_wind_kite");
-  const velocity = listRows(run, "vel_kite");
-  if (!forces || !wind || !velocity) return [];
-  const [fx, fy, fz] = forces.map(summed);
+  const forces = XYZ.map((axis) => run.column(`aero_force_${axis}`));
+  const wind = run.column("v_wind_kite");
+  const velocity = run.column("vel_kite");
+  if (forces.includes(undefined) || !wind || !velocity) return [];
+  const [fx, fy, fz] = forces as RunColumn[];
 
-  const frames = run.table.numRows;
-  const lift = new Float64Array(frames);
-  const drag = new Float64Array(frames);
-  const pressure = new Float64Array(frames);
-  for (let i = 0; i < frames; i++) {
-    const apparent = [0, 1, 2].map((axis) => wind[i][axis] - velocity[i][axis]);
+  // Lift, drag and dynamic pressure, in that order, per frame.
+  const aero = new Series(run, (frame) => {
+    const apparent = [0, 1, 2].map((axis) => wind.at(frame, axis) - velocity.at(frame, axis));
     const speed = Math.hypot(...apparent);
-    drag[i] = (fx[i] * apparent[0] + fy[i] * apparent[1] + fz[i] * apparent[2]) / speed;
-    lift[i] = Math.sqrt(Math.max(0, fx[i] ** 2 + fy[i] ** 2 + fz[i] ** 2 - drag[i] ** 2));
-    pressure[i] = 0.5 * AIR_DENSITY * speed * speed;
-  }
+    const force = [fx, fy, fz].map((axis) => sum(axis.row(frame)));
+    const drag = (force[0] * apparent[0] + force[1] * apparent[1] + force[2] * apparent[2]) / speed;
+    const lift = Math.sqrt(Math.max(0, force[0] ** 2 + force[1] ** 2 + force[2] ** 2 - drag ** 2));
+    return [lift, drag, 0.5 * AIR_DENSITY * speed * speed];
+  }, 3);
+  const [lift, drag] = [aero.component(0), aero.component(1)];
+  const ratio = new Series(run, (frame) => lift.at(frame) / drag.at(frame));
   const quantities = [
-    derived("lift", "lift", "N", lift),
-    derived("drag", "drag", "N", drag),
-    derived("lift_over_drag", "L/D", "-", lift.map((value, i) => value / drag[i])),
+    new Quantity({ id: "lift", label: "lift", unit: "N" }, lift),
+    new Quantity({ id: "drag", label: "drag", unit: "N" }, drag),
+    new Quantity({ id: "lift_over_drag", label: "L/D", unit: "-" }, ratio),
   ];
   const area = projectedCanopyArea(run);
   if (area === 0) return quantities;
+  const coefficient = (force: Series) =>
+    new Series(run, (frame) => force.at(frame) / (aero.at(frame, 2) * area));
   return [
     ...quantities,
-    derived("CL", "CL (estimate)", "-", lift.map((value, i) => value / (pressure[i] * area))),
-    derived("CD", "CD (estimate)", "-", drag.map((value, i) => value / (pressure[i] * area))),
+    new Quantity({ id: "CL", label: "CL (estimate)", unit: "-" }, coefficient(lift)),
+    new Quantity({ id: "CD", label: "CD (estimate)", unit: "-" }, coefficient(drag)),
   ];
 }
 
@@ -447,39 +543,51 @@ export function pumpingCycles(
 }
 
 /**
- * The mechanical power at `run`'s winches and its pumping cycles, where it logs a winch
- * force and a reel-out speed per winch; else undefined.
+ * Winch force times reel-out speed, summed over `run`'s winches, in every frame [W], and the
+ * first winch's reel-out speed [m/s]; undefined where it logs no force and speed per winch.
  */
-export function pumpingPower(run: Run): PumpingPower | undefined {
+function winchPower(run: Run): { power: Series; speed: Series } | undefined {
   const force = columnSeries(run, "winch_force");
   const speed = columnSeries(run, "v_reelout");
   if (force.length === 0 || force.length !== speed.length) return undefined;
-  const power = new Float64Array(run.table.numRows);
-  force.forEach((winchForce, winch) =>
-    winchForce.forEach((value, frame) => (power[frame] += value * speed[winch][frame])),
+  const power = new Series(run, (frame) =>
+    force.reduce((total, winch, i) => total + winch.at(frame) * speed[i].at(frame), 0),
   );
-  return { power, cycles: pumpingCycles(runTimes(run), speed[0], power) };
-}
-
-/** Pumping power, and each complete cycle's average power over its frames, NaN elsewhere. */
-function powerQuantities(run: Run): Quantity[] {
-  const pumping = pumpingPower(run);
-  if (!pumping) return [];
-  const average = new Float64Array(run.table.numRows).fill(NaN);
-  for (const { start, end, power } of pumping.cycles) average.fill(power, start, end);
-  return [
-    derived("power", "pumping power", "W", pumping.power),
-    derived("cycle_power", "cycle average power", "W", average),
-  ];
+  return { power, speed: speed[0] };
 }
 
 /**
- * Everything of `run` that can be plotted over time, in degrees where it is an angle:
- * the columns of `openPanels`, those a run opens on, and any other holding a value besides
- * zero and NaN.
+ * The mechanical power at `run`'s winches over the frames so far and the pumping cycles it
+ * makes, where it logs a winch force and a reel-out speed per winch; else undefined.
  */
-export function runQuantities(run: Run, openPanels: string[][] = OPEN_PANELS): Quantity[] {
-  const quantities = [
+export function pumpingPower(run: Run): PumpingPower | undefined {
+  const winches = winchPower(run);
+  if (!winches) return undefined;
+  const power = winches.power.values;
+  return { power, cycles: pumpingCycles(runTimes(run).values, winches.speed.values, power) };
+}
+
+/**
+ * Pumping power, and once the run is whole each complete cycle's average power over its
+ * frames, NaN elsewhere.
+ */
+function powerQuantities(run: Run): Quantity[] {
+  const winches = winchPower(run);
+  if (!winches) return [];
+  const power = new Quantity({ id: "power", label: "pumping power", unit: "W" }, winches.power);
+  if (!run.complete) return [power];
+  const average = new Float64Array(run.length).fill(NaN);
+  for (const cycle of pumpingPower(run)!.cycles) average.fill(cycle.power, cycle.start, cycle.end);
+  const label = "cycle average power";
+  return [power, new Quantity({ id: "cycle_power", label, unit: "W" }, Series.of(average))];
+}
+
+/**
+ * Everything of `run` that can be plotted over time, in degrees where it is an angle,
+ * whether or not it holds anything yet.
+ */
+export function candidateQuantities(run: Run): Quantity[] {
+  return [
     ...COLUMNS.flatMap((spec) => fromColumn(run, spec)),
     ...flightQuantities(run),
     ...attitudeQuantities(run),
@@ -487,71 +595,31 @@ export function runQuantities(run: Run, openPanels: string[][] = OPEN_PANELS): Q
     ...powerQuantities(run),
     ...genericVariables(run),
   ];
+}
+
+/**
+ * Those of `quantities` worth a panel so far: the columns of `openPanels`, those a run
+ * opens on, and any other holding a value besides zero and NaN.
+ */
+export function informativeQuantities(
+  quantities: Quantity[],
+  openPanels: string[][] = OPEN_PANELS,
+): Quantity[] {
   const kept = new Set(openPanels.flat());
-  for (const { column, values } of quantities) {
-    if (values.some((value) => value !== 0 && !Number.isNaN(value))) kept.add(column);
-  }
+  for (const { column, informative } of quantities) if (informative) kept.add(column);
   return quantities.filter(({ column }) => kept.has(column));
 }
 
-/** The rows of `spring_force`, where each holds a force per segment. */
-function springRows(run: Run): ArrayLike<number>[] | undefined {
-  const rows = listRows(run, "spring_force");
-  const segments = run.topology.segments.data.length;
-  return rows?.every((row) => row.length === segments) ? rows : undefined;
-}
-
-/** `spring_force` where its rows index the segments and it holds a value besides zero and NaN. */
-function springForces(run: Run): SpringForces | undefined {
-  const rows = springRows(run);
-  if (!rows) return undefined;
-  let [min, max] = [Infinity, -Infinity];
-  const known: number[] = [];
-  for (const row of rows) {
-    for (let i = 0; i < row.length; i++) {
-      if (!Number.isFinite(row[i])) continue;
-      known.push(Math.abs(row[i]));
-      min = Math.min(min, row[i]);
-      max = Math.max(max, row[i]);
-    }
-  }
-  const magnitudes = Float64Array.from(known).sort();
-  const largest = magnitudes.at(-1) ?? 0;
-  if (largest === 0) return undefined;
-  const limit = magnitudes[Math.floor(SPRING_SCALE_SHARE * (magnitudes.length - 1))] || largest;
-  return { rows, min, max, limit };
-}
-
-/** The largest force of `force` where every row has a slot per position; else 0. */
-function largestForce([x, y, z]: ArrayLike<number>[][], positions: ArrayLike<number>[][]) {
-  let largest = 0;
-  for (let frame = 0; frame < x.length; frame++) {
-    const slots = positions[0][frame].length;
-    if ([x, y, z].some((axis) => axis[frame].length !== slots)) return 0;
-    for (let slot = 0; slot < slots; slot++) {
-      const magnitude = Math.hypot(x[frame][slot], y[frame][slot], z[frame][slot]);
-      if (magnitude > largest) largest = magnitude;
-    }
-  }
-  return largest;
-}
-
-/** The forces of `run` that hold a value besides zero and NaN, and fit its segments or slots. */
-export function runForces(run: Run): RunForces {
-  const positions = vectorRows(run, ["X", "Y", "Z"])!;
-  const arrows = ARROW_COLUMNS.flatMap(({ key, column, label }) => {
-    const force = forceRows(run, column);
-    const largest = force ? largestForce(force, positions) : 0;
-    return largest > 0 ? [{ key, label, force: force!, positions, largest }] : [];
-  });
-  return { spring: springForces(run), arrows };
+/** Everything of `run` worth a panel so far, as `informativeQuantities` chooses. */
+export function runQuantities(run: Run, openPanels: string[][] = OPEN_PANELS): Quantity[] {
+  return informativeQuantities(candidateQuantities(run), openPanels);
 }
 
 /**
  * Metres per newton making the longest arrow a fixed share of the kite's `span` [m];
  * 0 without arrows.
  */
-export function arrowScale({ arrows }: RunForces, span: number): number {
+export function arrowScale({ arrows }: Pick<RunForces, "arrows">, span: number): number {
   if (arrows.length === 0) return 0;
   return (span * LONGEST_ARROW_SHARE) / Math.max(...arrows.map(({ largest }) => largest));
 }
@@ -560,9 +628,14 @@ export function arrowScale({ arrows }: RunForces, span: number): number {
  * Flat `[x, y, z, ...]` start and end of an arrow per slot holding a force in `frame`,
  * `scale` metres long per newton, in the simulation frame.
  */
-export function arrowEnds(arrows: ForceArrows, frame: number, scale: number): Float32Array {
-  const [fx, fy, fz] = arrows.force.map((axis) => axis[frame]);
-  const [x, y, z] = arrows.positions.map((axis) => axis[frame]);
+export function arrowEnds(
+  run: Run,
+  arrows: ForceArrows,
+  frame: number,
+  scale: number,
+): Float32Array {
+  const [fx, fy, fz] = arrows.forceAt(frame);
+  const [x, y, z] = ["X", "Y", "Z"].map((name) => run.column(name)!.row(frame));
   const ends: number[] = [];
   for (let slot = 0; slot < x.length; slot++) {
     if (!(Math.hypot(fx[slot], fy[slot], fz[slot]) > 0)) continue;
@@ -586,9 +659,9 @@ export function defaultPanels(
 }
 
 /** The time of each frame [s], or the frame numbers for a run with no `time` column. */
-export function runTimes(run: Run): Float64Array {
-  const [times] = columnSeries(run, "time");
-  return times ?? Float64Array.from(run.frames, (_, frame) => frame);
+export function runTimes(run: Run): Series {
+  const time = run.column("time");
+  return new Series(run, (frame) => (time ? time.at(frame) : frame));
 }
 
 /** The frame whose time is nearest `time`, in ascending `times`. */
@@ -603,18 +676,18 @@ export function nearestFrame(times: Float64Array, time: number): number {
   return time - times[low] <= times[high] - time ? low : high;
 }
 
-/** Slot `slot` of list column `name` in every frame, or undefined where no row reaches it. */
-function slotSeries(run: Run, name: string, slot: number): Float64Array | undefined {
-  const rows = listRows(run, name);
-  if (!rows?.every((row) => row.length > slot)) return undefined;
-  return Float64Array.from(rows, (row) => row[slot]);
+/** Slot `slot` of column `name` in every frame, or undefined where its rows are shorter. */
+function slotSeries(run: Run, name: string, slot: number): Series | undefined {
+  const column = run.column(name);
+  if (!column || column.width <= slot) return undefined;
+  return new Series(run, (frame) => column.at(frame, slot));
 }
 
 type Make = (
   key: string,
   label: string,
   unit: string,
-  values: Float64Array,
+  series: Series,
   periodic?: boolean,
 ) => Quantity;
 
@@ -622,8 +695,8 @@ type Make = (
 function quantityMaker(part: Part): Make {
   const of = `${part.kind} ${part.name}`;
   const column = `${part.kind}:${part.name}`;
-  return (key, label, unit, values, periodic = false) =>
-    ({ id: `${column}/${key}`, column, label, unit, values, periodic, of });
+  return (key, label, unit, series, periodic = false) =>
+    new Quantity({ id: `${column}/${key}`, column, label, unit, periodic, of }, series);
 }
 
 /** Position and, where the log holds it, velocity and speed of frame slot `slot`. */
@@ -634,53 +707,56 @@ function motion(run: Run, slot: number, make: Make): Quantity[] {
     position[i] ? [make(axis, `position ${axis}`, "m", position[i])] : [],
   );
   if (velocity.includes(undefined)) return quantities;
-  const [vx, vy, vz] = velocity as Float64Array[];
+  const [vx, vy, vz] = velocity as Series[];
+  const speed = new Series(run, (frame) => Math.hypot(vx.at(frame), vy.at(frame), vz.at(frame)));
   return [
     ...quantities,
     ...XYZ.map((axis, i) => make(`v${axis}`, `velocity ${axis}`, "m/s", velocity[i]!)),
-    make("speed", "speed", "m/s", vx.map((value, i) => Math.hypot(value, vy[i], vz[i]))),
+    make("speed", "speed", "m/s", speed),
   ];
 }
 
-/** The length of segment `row` in every frame [m]. */
-function segmentLength(run: Run, row: number): Float64Array {
+/** The length of segment `row` in frame `frame` [m]. */
+function segmentLengthAt(run: Run, row: number): (frame: number) => number {
   const [a, b] = columnValues<NamePair>(run.topology.segments, "points")[row].map((name) =>
     pointIndexOf(run, name, "segment"),
   );
-  return Float64Array.from(run.frames, ({ x, y, z }) =>
-    Math.hypot(x[b] - x[a], y[b] - y[a], z[b] - z[a]),
-  );
+  return (frame) => {
+    const { x, y, z } = run.frames[frame];
+    return Math.hypot(x[b] - x[a], y[b] - y[a], z[b] - z[a]);
+  };
 }
 
 /** The spring force of segment `row` in every frame [N], where `spring_force` indexes segments. */
-function segmentForce(run: Run, row: number): Float64Array | undefined {
-  const rows = springRows(run);
-  return rows && Float64Array.from(rows, (forces) => forces[row]);
+function segmentForce(run: Run, row: number): Series | undefined {
+  return springColumn(run) && slotSeries(run, "spring_force", row);
 }
 
 const restLength = (run: Run, row: number) =>
   columnValues<number>(run.topology.segments, "rest_length")[row];
 
 /** Length and strain against `rest` [m], with the force where there is one. */
-function stretch(make: Make, length: Float64Array, rest: number, force?: Float64Array) {
+function stretch(run: Run, make: Make, length: Series, rest: number, force?: Series) {
+  const strain = new Series(run, (frame) => (length.at(frame) - rest) / rest);
   return [
     ...(force ? [make("force", "force", "N", force)] : []),
     make("length", "length", "m", length),
-    make("strain", "strain", "-", length.map((value) => (value - rest) / rest)),
+    make("strain", "strain", "-", strain),
   ];
 }
 
 function segmentQuantities(run: Run, row: number, make: Make): Quantity[] {
-  return stretch(make, segmentLength(run, row), restLength(run, row), segmentForce(run, row));
+  const length = new Series(run, segmentLengthAt(run, row));
+  return stretch(run, make, length, restLength(run, row), segmentForce(run, row));
 }
 
 function wingQuantities(run: Run, row: number, make: Make): Quantity[] {
-  const slot = wingOriginSlots(run.table, run.topology.wings.data.length)[row];
+  const slot = wingOriginSlots(run)[row];
   const angles = attitudes(run, row);
   if (slot === undefined || !angles) return [];
   return [
     ...motion(run, slot, make),
-    ...ANGLES.map((angle) => make(angle, angle, "deg", angles[angle], angle !== "pitch")),
+    ...ANGLES.map((angle, i) => make(angle, angle, "deg", angles[i], angle !== "pitch")),
   ];
 }
 
@@ -697,13 +773,14 @@ const WINCH_COLUMNS = [
 function winchQuantities(run: Run, row: number, make: Make): Quantity[] {
   const quantities = WINCH_COLUMNS.flatMap((name) => {
     const spec = COLUMNS.find(({ names }) => names[0] === name)!;
-    const values = slotSeries(run, name, row);
-    return values ? [make(name, spec.label, spec.unit, values)] : [];
+    const series = slotSeries(run, name, row);
+    return series ? [make(name, spec.label, spec.unit, series)] : [];
   });
   const force = slotSeries(run, "winch_force", row);
   const speed = slotSeries(run, "v_reelout", row);
   if (!force || !speed) return quantities;
-  return [...quantities, make("power", "power", "W", force.map((value, i) => value * speed[i]))];
+  const power = new Series(run, (frame) => force.at(frame) * speed.at(frame));
+  return [...quantities, make("power", "power", "W", power)];
 }
 
 function tetherQuantities(run: Run, row: number, make: Make): Quantity[] {
@@ -712,12 +789,10 @@ function tetherQuantities(run: Run, row: number, make: Make): Quantity[] {
   const members = columnValues<NameList>(tethers, "segments")[row].map((name) =>
     names.indexOf(name),
   );
-  const length = new Float64Array(run.frames.length);
-  for (const member of members) {
-    segmentLength(run, member).forEach((value, i) => (length[i] += value));
-  }
-  const rest = members.reduce((sum, member) => sum + restLength(run, member), 0);
-  const quantities = stretch(make, length, rest);
+  const lengths = members.map((member) => segmentLengthAt(run, member));
+  const length = new Series(run, (frame) => lengths.reduce((total, at) => total + at(frame), 0));
+  const rest = members.reduce((total, member) => total + restLength(run, member), 0);
+  const quantities = stretch(run, make, length, rest);
   const ends = columnValues<NamePair>(segments, "points");
   for (const end of ["start_point", "end_point"]) {
     const point = columnValues<string>(tethers, end)[row];
@@ -774,8 +849,9 @@ export function quantitiesCsv(
 ): string {
   const units = quantities.map((quantity) => `${quantityLabel(quantity)} [${quantity.unit}]`);
   const header = [timeHeader, ...units];
+  const columns = quantities.map(({ values }) => values);
   const rows = Array.from(times, (time, frame) =>
-    [time, ...quantities.map(({ values }) => values[frame])]
+    [time, ...columns.map((values) => values[frame])]
       .map((value) => (Number.isFinite(value) ? String(value) : ""))
       .join(","),
   );

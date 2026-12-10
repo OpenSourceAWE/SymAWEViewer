@@ -5,15 +5,15 @@ import {
   Float64,
   List,
   Table,
+  tableFromIPC,
   tableToIPC,
   vectorFromArray,
 } from "apache-arrow";
 import { parse } from "yaml";
+import { decodeRun, openRun, type Run } from "../src/run";
 import {
   column,
   columnValues,
-  decodeRun,
-  type Run,
   type StructureDocument,
   type TopologyTable,
 } from "../src/topology";
@@ -26,6 +26,32 @@ export const EXAMPLES = ["v3_psm_structure", "v3_beam_structure"];
 
 export function fixture(name: string): Uint8Array {
   return readFileSync(join(import.meta.dirname, "fixtures", name));
+}
+
+/** The log of the V3 flight as an Arrow table, one row per frame. */
+export function v3Table(): Table {
+  return tableFromIPC(fixture(V3_RUN));
+}
+
+/** The V3 log the growing runs are appended from, read once. */
+const v3Log = v3Table();
+
+/** The V3 run's first `frames` frames, appended one at a time; open unless `ended`. */
+export function growingV3Run(frames: number, ended = false): Run {
+  const run = openRun(v3Log.schema, "growing");
+  growTo(run, frames);
+  if (ended) run.end();
+  return run;
+}
+
+/** `run`, a growing V3 run, with its next frames appended one at a time up to `frames`. */
+export function growTo(run: Run, frames: number) {
+  for (let frame = run.length; frame < frames; frame++) run.append(v3Log.slice(frame, frame + 1));
+}
+
+/** The run an exported file of `table` decodes to. */
+export function runOfTable(table: Table): Run {
+  return decodeRun(tableToIPC(table, "file"));
 }
 
 export function example(name: string): StructureDocument {
@@ -70,23 +96,23 @@ export function withoutColumn(table: TopologyTable, name: string) {
  * them, running to `heading` and `course` [deg] by the last frame on a ±60° swing.
  */
 export function loopingV3Run(heading = -6222, course = 1906): Run {
-  const run = decodeRun(fixture(V3_RUN));
+  const table = v3Table();
   const looping = (end: number) =>
     vectorFromArray(
-      Float64Array.from({ length: run.table.numRows }, (_, i) => {
-        const share = i / (run.table.numRows - 1);
+      Float64Array.from({ length: table.numRows }, (_, i) => {
+        const share = i / (table.numRows - 1);
         return (end * share + 60 * Math.sin(2 * Math.PI * share)) / DEGREES;
       }),
     );
   const loops = new Table({ heading: looping(heading), course: looping(course) });
-  return { ...run, table: run.table.assign(loops) };
+  return runOfTable(table.assign(loops));
 }
 
 /** The V3 run with its times made `retime` of them [s], as an Arrow file. */
 export function retimedV3(retime: (time: number) => number): Uint8Array {
-  const run = decodeRun(fixture(V3_RUN));
-  const times = Float64Array.from(run.table.getChild("time")!.toArray(), retime);
-  return tableToIPC(run.table.assign(new Table({ time: vectorFromArray(times) })), "file");
+  const table = v3Table();
+  const times = Float64Array.from(table.getChild("time")!.toArray(), retime);
+  return tableToIPC(table.assign(new Table({ time: vectorFromArray(times) })), "file");
 }
 
 const DEGREES = 180 / Math.PI;

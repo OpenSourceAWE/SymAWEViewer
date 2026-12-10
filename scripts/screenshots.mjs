@@ -78,6 +78,7 @@ const PAGES = [
   { path: "examples/react.html", shows: "canvas" },
   { path: "examples/bytes.html", shows: "canvas" },
   { path: "examples/plain.html", shows: "canvas" },
+  { path: "examples/stream.html", shows: "canvas" },
   { path: "examples/three.html", shows: "#viewer canvas" },
 ];
 
