@@ -385,24 +385,56 @@ export interface PumpingPower {
   cycles: PumpingCycle[];
 }
 
+/** Reel-out speed [m/s] a winch must pass, either way, before its phase counts as changed. */
+const REEL_BAND = 0.2;
+
+/** Shortest phase [s]; a briefer one counts as part of the phase around it. */
+const MIN_PHASE = 1;
+
+/** A stretch of frames from `start` on reeling one way. */
+interface Phase {
+  start: number;
+  reelingOut: boolean;
+}
+
 /**
- * The complete cycles of `speed` over `times`, each from a frame where reel-out starts,
- * the speed turning positive after it was last negative, to the next; `power` averaged
- * over each by the trapezoidal rule.
+ * The phases of `speed` over `times`: the speed reels out once it passes `REEL_BAND` and in
+ * once it passes `-REEL_BAND`, and a phase shorter than `MIN_PHASE` counts as part of the
+ * phase around it.
+ */
+function reelPhases(times: Float64Array, speed: Float64Array): Phase[] {
+  const crossings: Phase[] = [];
+  speed.forEach((value, frame) => {
+    const reelingOut = value > 0;
+    if (Math.abs(value) > REEL_BAND && crossings.at(-1)?.reelingOut !== reelingOut) {
+      crossings.push({ start: frame, reelingOut });
+    }
+  });
+  const phases: Phase[] = [];
+  crossings.forEach((phase, i) => {
+    const end = times[crossings[i + 1]?.start ?? times.length - 1];
+    if (end - times[phase.start] < MIN_PHASE) return;
+    if (phases.at(-1)?.reelingOut !== phase.reelingOut) phases.push(phase);
+  });
+  return phases;
+}
+
+/**
+ * The complete cycles of `speed` over `times`, each from the start of a reel-out phase after
+ * a reel-in phase to the next, phases as `REEL_BAND` and `MIN_PHASE` set them, a start being
+ * the frame the speed last turned positive; `power` averaged over each by the trapezoidal
+ * rule.
  */
 export function pumpingCycles(
   times: Float64Array,
   speed: Float64Array,
   power: Float64Array,
 ): PumpingCycle[] {
-  const starts: number[] = [];
-  let reelingIn = false;
-  speed.forEach((value, frame) => {
-    if (value < 0) reelingIn = true;
-    if (value > 0 && reelingIn) {
-      starts.push(frame);
-      reelingIn = false;
-    }
+  const starts = reelPhases(times, speed).flatMap(({ start, reelingOut }, i) => {
+    if (!reelingOut || i === 0) return [];
+    let frame = start;
+    while (frame > 0 && speed[frame - 1] > 0) frame--;
+    return [frame];
   });
   return starts.slice(1).map((end, i) => {
     const start = starts[i];

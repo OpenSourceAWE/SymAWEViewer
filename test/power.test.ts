@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { Table } from "apache-arrow";
+import { Table, vectorFromArray } from "apache-arrow";
 import { pumpingCycles, pumpingPower, runQuantities } from "../src/quantities";
 import { readoutValues } from "../src/Readout";
 import { decodeRun, type Run } from "../src/topology";
 import { fixture, listColumn, V3_RUN } from "./fixtures";
 
-/** The V3 run reeling at `speed` [m/s] in each frame, its logged winch force kept. */
+/** The V3 run one second a frame, reeling at `speed` [m/s] in each, its winch force kept. */
 function reelingV3(speed: (frame: number) => number): Run {
   const run = decodeRun(fixture(V3_RUN));
-  const rows = Array.from({ length: run.table.numRows }, (_, frame) => [speed(frame)]);
-  return { ...run, table: run.table.assign(new Table({ v_reelout: listColumn(rows) })) };
+  const frames = Array.from({ length: run.table.numRows }, (_, frame) => frame);
+  const columns = new Table({
+    time: vectorFromArray(Float64Array.from(frames)),
+    v_reelout: listColumn(frames.map((frame) => [speed(frame)])),
+  });
+  return { ...run, table: run.table.assign(columns) };
 }
 
 /** Reel-out at 2 m/s for frames 0 to 19 and from 40, reel-in at 3 m/s between. */
@@ -31,6 +35,29 @@ describe("pumping power", () => {
     const times = Float64Array.from([0, 1, 2, 3, 4, 5]);
     const speed = Float64Array.from([1, 1, 0, -1, -1, 0]);
     expect(pumpingCycles(times, speed, speed)).toEqual([]);
+  });
+
+  it("finds each cycle of a measured log whose speed jitters around zero", () => {
+    const rate = 20;
+    const times = Float64Array.from({ length: 170 * rate }, (_, i) => i / rate);
+    // 40 s cycles: reel out at 2 m/s for 25 s, reel in at -4 m/s for 13 s, 1 s near zero
+    // at each change; noise of up to 0.4 m/s throughout, from a fixed linear congruence
+    let seed = 7;
+    const noise = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31 - 0.5) * 0.8;
+    const ideal = (time: number) => {
+      const phase = time % 40;
+      if (phase < 25) return 2;
+      if (phase < 26 || phase >= 39) return 0;
+      return -4;
+    };
+    const speed = times.map((time) => ideal(time) + noise());
+    const cycles = pumpingCycles(times, speed, speed);
+    expect(cycles).toHaveLength(3);
+    cycles.forEach(({ start, end }, i) => {
+      expect(times[start]).toBeGreaterThan(40 * (i + 1) - 1.05);
+      expect(times[start]).toBeLessThan(40 * (i + 1) + 0.25);
+      expect(Math.abs(times[end] - times[start] - 40)).toBeLessThan(1.1);
+    });
   });
 
   it("is winch force times reel-out speed in every frame of a run", () => {
