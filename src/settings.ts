@@ -20,6 +20,7 @@ export type {
   SurfaceTheme,
   TextColours,
   Theme,
+  ReferenceTheme,
   TrailTheme,
   ViewerSettings,
 } from "./generated/settings";

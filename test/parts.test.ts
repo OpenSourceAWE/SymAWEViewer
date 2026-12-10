@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   anchorPoints,
   bodyPositions,
+  kitePath,
+  kitePoints,
   nextGroup,
   pointGroups,
   pointPick,
@@ -64,6 +66,35 @@ describe("canopyPositions", () => {
     const at = (i: number) => [run.frames[0].x[i], run.frames[0].y[i], run.frames[0].z[i]];
     const firstTwo = [a, b, c, a, c, d].flatMap(at);
     expect(Array.from(corners.subarray(0, 18))).toEqual(firstTwo);
+  });
+});
+
+describe("kitePoints", () => {
+  /** The indices of the corners of every canopy face of `run`, ascending. */
+  const faceCorners = (run: ReturnType<typeof decodeRun>) =>
+    [...new Set(columnValues<string[]>(run.topology.canopy_faces, "points").flat())]
+      .map((point) => run.pointIndex.get(point)!)
+      .sort((a, b) => a - b);
+
+  it("finds the kite by its canopy where no station or body names its points", () => {
+    const document = example("v3_psm_structure");
+    document.spanwise_stations!.data = [];
+    const run = decodeRun(runOf(document));
+    expect(pointGroups(run, "bodies").size).toBe(0);
+    expect(faceCorners(run)).toHaveLength(20);
+    expect(kitePoints(run)).toEqual(faceCorners(run));
+    expect(kitePath(run)).toHaveLength(3);
+  });
+
+  it("holds every point of a station, a body or a canopy face", () => {
+    const run = decodeRun(runOf(example("v3_beam_structure")));
+    const grouped = [
+      ...pointGroups(run, "spanwise_stations").values(),
+      ...pointGroups(run, "bodies").values(),
+    ].flat();
+    expect(kitePoints(run)).toEqual(
+      [...new Set([...grouped, ...faceCorners(run)])].sort((a, b) => a - b),
+    );
   });
 });
 
