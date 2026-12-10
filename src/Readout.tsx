@@ -37,18 +37,25 @@ const readoutStyle: CSSProperties = {
   textAlign: "right",
 };
 
-/** Kite speed, height, winch force and time at `frame`, those the run carries. */
-export function FlightReadout({ quantities, times, timed, frame, theme }: {
+/**
+ * Kite speed, height, winch force and time at `frame`, those the run carries, the time
+ * marked ◀ while the run plays `backwards`.
+ */
+export function FlightReadout({ quantities, times, timed, backwards = false, frame, theme }: {
   quantities: Quantity[];
   times: Float64Array;
   /** Whether `times` are seconds rather than frame numbers. */
   timed: boolean;
+  backwards?: boolean;
   frame: number;
   theme: Theme;
 }) {
   const { ink, muted } = theme.text;
   const lines = readoutValues(quantities, frame);
-  if (timed) lines.push({ label: "time", unit: "s", value: times[frame].toFixed(2) });
+  if (timed) {
+    const value = `${backwards ? "◀ " : ""}${times[frame].toFixed(2)}`;
+    lines.push({ label: "time", unit: "s", value });
+  }
   return (
     <dl style={{ ...readoutStyle, color: muted, font: themeFont(theme, 1, 1.7) }}>
       {lines.map(({ label, unit, value }) => (
