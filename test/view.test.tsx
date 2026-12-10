@@ -7,22 +7,28 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import type { RootState } from "@react-three/fiber";
 import TestRenderer from "@react-three/test-renderer";
 import { SymAWEViewer, type SymAWEViewerProps } from "../src/SymAWEViewer";
-import { kitePath } from "../src/parts";
+import { bodyFrame } from "../src/BodyView";
+import { kitePath, kitePoints } from "../src/parts";
 import { framing } from "../src/Structure";
 import { columnValues, decodeRun } from "../src/topology";
 import { kiteAt, threePoint, type ViewerView } from "../src/view";
 import { example, fixture, runOf, V3_RUN } from "./fixtures";
 
-/** A canvas the viewer rendered: what it holds, and whether it is still mounted. */
+/**
+ * A canvas the viewer rendered: what it holds, whether it is still mounted, and its scene
+ * and three.js state once drawn.
+ */
 interface StubCanvas {
   content: ReactNode;
   camera?: object;
   mounted: boolean;
+  scene?: THREE.Scene;
+  state?: RootState;
 }
 
 /**
- * The canvases the viewer rendered, drawn by the test renderer when a test settles, and
- * the scene and three.js state of the one drawn last.
+ * The canvases the viewer rendered, in the order they mounted, drawn by the test renderer
+ * when a test settles, and the scene and three.js state of the first: the main view.
  */
 const drawn = vi.hoisted(() => ({
   canvases: [] as StubCanvas[],
@@ -33,8 +39,8 @@ const drawn = vi.hoisted(() => ({
 vi.mock("@react-three/fiber", async (original) => {
   const fiber = await original<typeof import("@react-three/fiber")>();
 
-  function Probe() {
-    drawn.state = fiber.useThree();
+  function Probe({ canvas }: { canvas: StubCanvas }) {
+    canvas.state = fiber.useThree();
     return null;
   }
 
@@ -44,7 +50,7 @@ vi.mock("@react-three/fiber", async (original) => {
     canvas.current.content = (
       <>
         {children}
-        <Probe />
+        <Probe canvas={canvas.current} />
       </>
     );
     useEffect(() => {
@@ -75,10 +81,12 @@ async function draw() {
         camera: canvas.camera,
       } as never);
       renderers.set(canvas, made);
-      drawn.scene = made.scene.instance as unknown as THREE.Scene;
+      canvas.scene = made.scene.instance as unknown as THREE.Scene;
     }
   }
   drawn.canvases = drawn.canvases.filter((canvas) => canvas.mounted);
+  drawn.scene = drawn.canvases[0]?.scene ?? null;
+  drawn.state = drawn.canvases[0]?.state ?? null;
 }
 
 const v3 = fixture(V3_RUN);
@@ -447,5 +455,74 @@ describe("the viewer on a one-frame structure", () => {
     expect(views).toEqual([]);
     const { centre } = framing(decodeRun(structure).frames[0]);
     expect(target().distanceTo(centre)).toBeLessThan(1e-3);
+  });
+
+  it("has no body view, logging no orientation", async () => {
+    await show({ data: structure });
+    expect(drawn.canvases).toHaveLength(1);
+  });
+});
+
+/** Positions of the kite's points [three.js axes], as `canvas` draws them. */
+function kiteDrawn(canvas: StubCanvas): THREE.Vector3[] {
+  const all: THREE.Points[] = [];
+  canvas.scene!.traverse((object) => {
+    if (object instanceof THREE.Points) all.push(object);
+  });
+  const points = all.reduce((most, next) =>
+    next.geometry.getAttribute("position").count > most.geometry.getAttribute("position").count
+      ? next
+      : most,
+  );
+  points.updateWorldMatrix(true, false);
+  const positions = points.geometry.getAttribute("position");
+  return kitePoints(decodeRun(v3)).map((i) =>
+    new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(points.matrixWorld),
+  );
+}
+
+/** The farthest any of the kite's points moved between `from` and `to`. */
+const farthestMove = (from: THREE.Vector3[], to: THREE.Vector3[]) =>
+  Math.max(...from.map((point, i) => point.distanceTo(to[i])));
+
+describe("the body view", () => {
+  it("puts the wing's origin at zero and its KA axes along x, y and z", () => {
+    const quarterTurn = Math.SQRT1_2;
+    const frame = {
+      x: Float32Array.of(1, 1, 0),
+      y: Float32Array.of(3, 2, 2),
+      z: Float32Array.of(3, 3, 3),
+      wings: Float32Array.of(1, 2, 3),
+    };
+    const body = bodyFrame(frame, [quarterTurn, 0, 0, quarterTurn]);
+    expect(Array.from(body.wings)).toEqual([0, 0, 0]);
+    expect([body.x[0], body.y[0], body.z[0]]).toEqual([
+      expect.closeTo(1),
+      expect.closeTo(0),
+      expect.closeTo(0),
+    ]);
+    expect([body.x[2], body.y[2], body.z[2]]).toEqual([
+      expect.closeTo(0),
+      expect.closeTo(1),
+      expect.closeTo(0),
+    ]);
+  });
+
+  it("holds the kite still while it flies, seen from ahead", async () => {
+    await show({ data: v3 });
+    expect(drawn.canvases).toHaveLength(2);
+    const [world, body] = drawn.canvases;
+    const before = { world: kiteDrawn(world), body: kiteDrawn(body) };
+    await scrubTo(60);
+    expect(farthestMove(before.world, kiteDrawn(world))).toBeGreaterThan(1);
+    expect(farthestMove(before.body, kiteDrawn(body))).toBeLessThan(0.3);
+    const { target } = body.state!.controls as unknown as { target: THREE.Vector3 };
+    const lens = body.state!.camera.position.clone().sub(target).normalize();
+    expect(lens.x).toBeCloseTo(-1);
+  });
+
+  it("is left out when the settings turn it off", async () => {
+    await show({ data: v3, settings: { controls: { body_view: false } } });
+    expect(drawn.canvases).toHaveLength(1);
   });
 });

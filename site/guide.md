@@ -97,7 +97,7 @@ useEffect(() => history.replaceState(null, "", `#${encodeURIComponent(JSON.strin
 
 ## Settings
 
-Everything about the viewer's look, and which of its controls it shows, is one settings object, in YAML or JSON: the scene, ground, grid and fog, the line widths, the colours of the structure, the forces and the panels, the fonts, and switches for play, follow, the force toggles, the inspector, the legend, the readout, CSV and the panels a run opens on. symawe.com's look is the default. `settings` takes one of three things:
+Everything about the viewer's look, and which of its controls it shows, is one settings object, in YAML or JSON: the scene, ground, grid and fog, the line widths, the colours of the structure, the forces and the panels, the fonts, and switches for play, follow, the force toggles, the inspector, the legend, the readout, the view of the kite in its own frame, CSV and the panels a run opens on. symawe.com's look is the default. `settings` takes one of three things:
 
 - **A built-in, by name**: `"symawe"`, the default, or `"dark"`. The three.js example below uses `"dark"` to sit beside a dark scene.
 - **A file, by URL**: the plain page below loads this one, which widens the grid and hides the panels.

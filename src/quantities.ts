@@ -257,11 +257,14 @@ function derived(id: string, label: string, unit: string, values: Float64Array, 
   return { id, column: id, label, unit, values, periodic };
 }
 
+/** An orientation as the quaternion `w, x, y, z`. */
+export type Quaternion = readonly [number, number, number, number];
+
 /** A reader of the quaternion per frame of orientation slot `slot`, if the log holds one. */
-function quaternionRows(run: Run, slot = 0) {
+export function quaternionRows(run: Run, slot = 0): ((i: number) => Quaternion) | undefined {
   const [w, x, y, z] = ["Qw", "Qx", "Qy", "Qz"].map((name) => listRows(run, name));
   if (!w || !x || !y || !z || w[0].length <= slot) return undefined;
-  return (i: number) => [w[i][slot], x[i][slot], y[i][slot], z[i][slot]] as const;
+  return (i) => [w[i][slot], x[i][slot], y[i][slot], z[i][slot]];
 }
 
 const ANGLES = ["roll", "pitch", "yaw"] as const;

@@ -31,6 +31,9 @@ import {
 /** The simulation frame is z-up; three.js is y-up. */
 export const Z_UP_TO_Y_UP: [number, number, number] = [-Math.PI / 2, 0, 0];
 
+/** What a structure highlights and colours, and what a click on it does. */
+export type StructureMarks = Omit<StructureProps, "run" | "frame" | "theme">;
+
 export interface StructureProps {
   run: Run;
   frame: Frame;
@@ -47,9 +50,14 @@ export interface StructureProps {
   onSelect?: (part: Part) => void;
   /** Called on a click that picks no part. */
   onMiss?: () => void;
+  /** Height of an anchor cone [m], a wing marker a third of it; by default from the span. */
+  markerHeight?: number;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** How many anchor cone heights a structure spans, where its caller sets no height. */
+export const MARKERS_PER_SPAN = 40;
 
 /** The length of an arrow's head as a share of the kite's span. */
 const HEAD_LENGTH = 1 / 25;
@@ -361,9 +369,10 @@ export function Structure({
   selected,
   onSelect,
   onMiss,
+  markerHeight,
 }: StructureProps) {
   const { centre, span } = framing(frame);
-  const anchorHeight = span / 40;
+  const anchorHeight = markerHeight ?? span / MARKERS_PER_SPAN;
   const raycaster = useThree((state) => state.raycaster);
   useEffect(() => {
     raycaster.params.Line2 = { threshold: segmentPickThreshold(theme.scene.line_width) };
