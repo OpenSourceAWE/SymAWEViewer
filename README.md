@@ -34,7 +34,8 @@ examples that run live.
 Everything inside the viewer's box is the viewer's: the 3D scene, the panels, the
 scrubber, the readout, the inspector, the legend and every button, and how they all
 look. A host places the box, picks the run and the settings, adds its own buttons as
-`actions`, and reacts to `onFrameChange`, `onLoad` and `onError`.
+`actions`, reads and sets what the viewer shows through `view`, `initialView` and
+`onViewChange`, and reacts to `onLoad` and `onError`.
 
 ## Settings
 
@@ -86,8 +87,8 @@ any other page falls back to its system monospace.
 
 `actions` adds buttons of the host's to the viewer's toolbar, over the scene's top-right
 corner, drawn in the viewer's theme. Each has a label, an optional icon as SVG path data
-in a 24 × 24 box, and a callback that receives where the viewer stands: the run, the
-frame and time at the cursor, and the part the inspector is open on. On a viewer
+in a 24 × 24 box, and a callback that receives what the viewer shows, its
+[view](#the-view), and the run. On a viewer
 narrower than 720 px a button with an icon shows the icon alone, its label as its tooltip,
 and the legend over the scene keeps only the run's name and colours.
 
@@ -95,11 +96,39 @@ and the legend over the scene keeps only the run's name and colours.
 <SymAWEViewer
   src={run}
   actions={[
-    { label: "share", icon: SHARE_PATH, onClick: ({ time }) => share(`${url}#t=${time}`) },
-    { label: "open in notebook", onClick: ({ run, frame, selection }) => open(run, frame, selection) },
+    { label: "share", icon: SHARE_PATH, onClick: (view) => share(`${url}#${JSON.stringify(view)}`) },
+    { label: "open in notebook", onClick: ({ time, selection }, run) => open(run, time, selection) },
   ]}
 />
 ```
+
+## The view
+
+What the viewer shows is one plain object, `ViewerView`, which survives JSON:
+
+| Field | What it holds |
+| --- | --- |
+| `time` | the time at the cursor [s], or the frame number for a run with no `time` column |
+| `playing`, `speed` | whether the run plays, and at which of `SPEEDS` |
+| `camera` | a `CameraView`: `mode`, `follow` or `free`, and the camera's `position` and `target`, each a `ViewPoint` of east, north and up [m]: measured from the kite while following, from the origin when free |
+| `selection` | the part the inspector is open on, as `{ kind, name }`, or `null` |
+| `panels`, `panelsOpen` | the panels under the scene, each a list of quantity ids sharing an axis, and whether they are unfolded |
+| `forces` | which force toggles are on: `spring`, `aero` and `drag` |
+
+It works like a React input. `initialView` opens each run on it and leaves the viewer
+to change it; `view` sets it, so the viewer shows that view and nothing else until the
+host passes another; `onViewChange` hears the whole view at every change, from
+playback, a seek, the camera, a toggle or a panel. Either takes part of a view, a
+`PartialView`: the fields left out are those the run opens with.
+
+```tsx
+const [view, setView] = useState<PartialView>(() => JSON.parse(location.hash.slice(1) || "{}"));
+<SymAWEViewer src={run} view={view} onViewChange={setView} />;
+```
+
+A view taken from one run opens on another. Its time goes to that run's nearest frame,
+and what the run cannot show is dropped with a warning on the console: an unknown field,
+a part the run does not name, a panel of a column it lacks, a force it does not carry.
 
 ## What it draws
 
@@ -137,7 +166,7 @@ The settings' `theme.forces` colours them and sets the arrows' line width. The s
 
 ## Time and panels
 
-A run of more than one frame gets a scrubber and 2D panels under the 3D view, all on one time cursor: drag the scrubber, or click or drag in a panel, to seek. `frame` moves the cursor from the host and `onFrameChange` reports where it went. A run with no `time` column runs its cursor in frame numbers.
+A run of more than one frame gets a scrubber and 2D panels under the 3D view, all on one time cursor: drag the scrubber, or click or drag in a panel, to seek. The [view](#the-view)'s `time` is the cursor, which a host sets and hears. A run with no `time` column runs its cursor in frame numbers.
 
 ![The V3 kite's flight paused at 2 s: segments coloured by spring force and aero force arrows on the kite, the readout beside it, and six panels on one time cursor under the scrubber](https://opensourceawe.github.io/SymAWEViewer/images/v3_flight.png)
 
@@ -205,13 +234,13 @@ A run of more than one frame starts playing as soon as it loads, at real time, a
 
 Behind the kite runs a trail of the last 3 s of its path, the mean of its wing and body points. A seek clears it, and it grows again from there.
 
-The camera opens on the ground station and the kite together and orbits round the system. "follow kite" centres on the kite, then carries the camera and its target along by the kite's every step, so it stays in view where you orbited or panned to. On a touch screen the canvas passes vertical swipes to the page so it never traps scrolling, and orbits only where the pointer is fine, such as a mouse.
+A flight opens following the kite, from beside it and towards the ground station at four kite spans, so the kite stays in view for the whole run on a desktop and on a phone, the tether leading down from it. Following carries the camera and its target along by the kite's every step, so the kite stays where you orbited or panned it to. "follow kite" lets go, leaving the camera where it stands, and takes hold again centred on the kite at the same distance. A run of one frame, or one without a kite, opens framed on the whole structure. The camera's mode and position are part of the [view](#the-view). On a touch screen the canvas passes vertical swipes to the page so it never traps scrolling, and orbits only where the pointer is fine, such as a mouse.
 
 A readout in the corner gives kite speed [m/s], height [m], winch force [kN] and time at the cursor, each only where the run carries it. Height, the kite's mean z, is also a quantity the panels can show.
 
 The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed` behind a toggle above the scrubber, or `hidden` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `hidden` leaves it out.
 
-`kitePath(run)` gives the kite's mean position per frame and `kitePoints(run)` the points it averages. `advanceTime`, `trailStart`, `SPEEDS` and `TRAIL_SECONDS` are the playback rules, for a host driving its own clock through `frame`.
+`kitePath(run)` gives the kite's mean position per frame and `kitePoints(run)` the points it averages. `advanceTime`, `trailStart`, `SPEEDS` and `TRAIL_SECONDS` are the playback rules, for a host driving its own clock through the view's `time`.
 
 ## Sweeps
 

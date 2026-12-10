@@ -2,8 +2,13 @@ export {
   SymAWEViewer,
   type SymAWEViewerProps,
   type ViewerAction,
-  type ViewerState,
 } from "./SymAWEViewer";
+export {
+  type CameraView,
+  type PartialView,
+  type ViewerView,
+  type ViewPoint,
+} from "./view";
 export { mount, type MountedViewer } from "./mount";
 export {
   BUILT_IN_SETTINGS,
@@ -83,10 +88,8 @@ export {
   type SpringForces,
 } from "./quantities";
 export {
-  panelsOfRun,
   RunPanels,
   TimePanel,
-  type PanelChoice,
   type RunPanelsProps,
   type TimePanelProps,
 } from "./TimePanel";

@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 /**
@@ -27,5 +27,18 @@ export default defineConfig({
         /^@noble\/hashes/,
       ],
     },
+  },
+  test: {
+    // Their ES builds, which share the tests' three.js and React contexts; the CommonJS
+    // builds Node resolves them to load copies of their own.
+    alias: [
+      ["fiber", "dist/react-three-fiber.esm.js"],
+      ["drei", "index.js"],
+      ["test-renderer", "dist/react-three-test-renderer.esm.js"],
+    ].map(([name, entry]) => ({
+      find: new RegExp(`^@react-three/${name}$`),
+      replacement: `@react-three/${name}/${entry}`,
+    })),
+    server: { deps: { inline: [/@react-three/] } },
   },
 });

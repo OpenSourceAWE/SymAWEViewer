@@ -7,7 +7,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   MARGIN,
   niceTicks,
-  panelsOfRun,
   PLOT_HEIGHT,
   RunPanels,
   seriesPath,
@@ -123,21 +122,6 @@ describe("a run of one frame", () => {
     expect(panels("collapsed")).toContain('aria-expanded="false"');
     expect(panels("collapsed")).not.toContain("<table");
     expect(panels("hidden")).toBe("");
-  });
-});
-
-describe("panelsOfRun", () => {
-  const other = decodeRun(runOf(example("v3_psm_structure")));
-
-  it("keeps the panels chosen on a run for that run", () => {
-    const panels = [["steering"]];
-    expect(panelsOfRun({ run, panels }, run, quantities)).toBe(panels);
-  });
-
-  it("opens another run on its own defaults, not on panels it may have no column for", () => {
-    const choice = { run, panels: [["steering"]] };
-    expect(panelsOfRun(choice, other, [])).toEqual([]);
-    expect(panelsOfRun(null, run, quantities)).toEqual(defaultPanels(quantities));
   });
 });
 
