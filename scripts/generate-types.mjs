@@ -90,9 +90,15 @@ export const DEFAULT_SETTINGS: ViewerSettings = ${defaults};
 /** Each settings file of ${SETTINGS_DIR}, by its name. */
 export const BUILT_IN_FILES: Record<string, unknown> = ${JSON.stringify(builtIns, null, 2)};
 `;
+  const check = standaloneCode(ajv, validate);
+  const required = check.match(/require\([^)]*\)/);
+  if (required) {
+    const why = `its compiled check needs ${required[0]}, which a browser lacks`;
+    throw new Error(`${SETTINGS_SCHEMA}: ${why}`);
+  }
   const validator = `// @ts-nocheck
 ${banner(SETTINGS_SCHEMA)}
-${standaloneCode(ajv, validate)}`;
+${check}`;
   return { settings, validator };
 }
 

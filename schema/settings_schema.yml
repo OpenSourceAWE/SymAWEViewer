@@ -286,7 +286,6 @@ definitions:
           peak (share of the line's own peak force), slack and drag; a grade the
           run lacks is not offered.
         type: array
-        uniqueItems: true
         items:
           enum: [force, stress, strain, peak, slack, drag]
       add_panel:
