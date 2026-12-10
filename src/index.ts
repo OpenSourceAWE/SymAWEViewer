@@ -95,7 +95,15 @@ export {
   type RunPanelsProps,
   type TimePanelProps,
 } from "./TimePanel";
-export { advanceTime, SPEEDS, TRAIL_SECONDS, trailStart } from "./playback";
+export {
+  advanceTime,
+  nextSpeed,
+  SPEEDS,
+  STEP_SECONDS,
+  stepFrame,
+  TRAIL_SECONDS,
+  trailStart,
+} from "./playback";
 export {
   axisCurves,
   sweepAxes,

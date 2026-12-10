@@ -272,7 +272,7 @@ definitions:
         description: The play/pause button, and Space toggling it; without it a run stands still.
         type: boolean
       speed:
-        description: The list of playback speeds.
+        description: The list of playback speeds, forwards and backwards, and shift with the arrow keys stepping through it.
         type: boolean
       follow:
         description: The switch carrying the camera along with the kite.

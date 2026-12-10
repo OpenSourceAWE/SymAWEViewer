@@ -90,7 +90,8 @@ corner, drawn in the viewer's theme. Each has a label, an optional icon as SVG p
 in a 24 × 24 box, and a callback that receives what the viewer shows, its
 [view](#the-view), and the run. On a viewer
 narrower than 720 px a button with an icon shows the icon alone, its label as its tooltip,
-and the legend over the scene keeps only the run's name and colours.
+and the legend keeps only the run's name and colours and moves out of the scene to a band
+above the scrubber, so it never covers the kite.
 
 ```tsx
 <SymAWEViewer
@@ -109,7 +110,7 @@ What the viewer shows is one plain object, `ViewerView`, which survives JSON:
 | Field | What it holds |
 | --- | --- |
 | `time` | the time at the cursor [s], or the frame number for a run with no `time` column |
-| `playing`, `speed` | whether the run plays, and at which of `SPEEDS` |
+| `playing`, `speed` | whether the run plays, and at which of `SPEEDS`, negative playing backwards |
 | `camera` | a `CameraView`: `mode`, `follow` or `free`, and the camera's `position` and `target`, each a `ViewPoint` of east, north and up [m]: measured from the kite while following, from the origin when free |
 | `selection` | the part the inspector is open on, as `{ kind, name }`, or `null` |
 | `panels`, `panelsOpen` | the panels under the scene, each a list of quantity ids sharing an axis, and whether they are unfolded |
@@ -172,7 +173,7 @@ A run of more than one frame gets a scrubber and 2D panels under the 3D view, al
 
 A run of one frame, such as a steady state, has no timeline: the same quantities are listed under the 3D view as a table of name, value and unit.
 
-The panels open on the settings' `open_panels`, by default winch force, apparent wind, AoA, heading/course, tether length and depower/steering, and the list above them adds every other number the run logs: each scalar column, and each element of a vector column. The KiteUtils `sysstate.yaml` columns and `height`, `mechanical_power` and `flight_phase` have names and units; any other column is listed under the `name` and `unit` its column metadata gives, else under its own name and unitless. A list holding a value per position slot, such as `point_drag`, belongs to the points instead. Angles are shown in degrees. A force, power, energy or torque is shown in k from a thousand of its unit and in M from a million, such as kN and kW, all lines of a panel alike; CSV keeps the unprefixed unit. The list leaves out a column holding only zeros or NaN, unless a default panel opens on it.
+The panels open on the settings' `open_panels`, by default winch force, apparent wind, AoA, heading/course, tether length and depower/steering, and the list above them adds every other number the run logs: each scalar column, and each element of a vector column. The KiteUtils `sysstate.yaml` columns and `height`, `mechanical_power` and `flight_phase` have names and units; any other column is listed under the `name` and `unit` its column metadata gives, else under its own name and unitless. A list holding a value per position slot, such as `point_drag`, belongs to the points instead. Angles are shown in degrees, and a panel of heading, course or another angle held within one turn spans -180° to 180°. A force, power, energy or torque is shown in k from a thousand of its unit and in M from a million, such as kN and kW, all lines of a panel alike; CSV keeps the unprefixed unit. The list leaves out a column holding only zeros or NaN, unless a default panel opens on it.
 
 Three kinds of quantity are computed rather than read:
 
@@ -232,9 +233,9 @@ import { framing, loadRun, Structure } from "@symawe/viewer";
 
 ## Playing a run
 
-A run of more than one frame starts playing as soon as it loads, at real time, and loops. Play/pause, the speed list (0.25× to 4×), Space and the scrubber all move the same time cursor. Space is ignored while a text field, list or button has the key. A visitor whose system asks for reduced motion gets the run paused on its first frame.
+A run of more than one frame starts playing as soon as it loads, at real time, and loops. Play/pause, the speed list, the keys and the scrubber all move the same time cursor. The list runs from 0.25× to 4× forwards and backwards; a backwards speed, and the clock in the readout while it is chosen, are marked ◀, and a run playing backwards loops from its start to its end. Space plays and pauses, the left and right arrows step a second back or on, and shift with an arrow moves through the speed list, from forwards through the slowest speeds into backwards. The keys go to the viewer last clicked or focused; on a page with one viewer it takes them from the start, and on a page with more, none does until one is clicked, nor after a click outside them all. They are ignored while a text field or list has them, and Space while a button has it. A visitor whose system asks for reduced motion gets the run paused on its first frame.
 
-Behind the kite runs a trail of the last 3 s of its path, the mean of its wing and body points. A seek clears it, and it grows again from there.
+Behind the kite runs a trail of the last 3 s of its path, the mean of its wing and body points: the 3 s before the cursor, or after it while the run plays backwards. A seek, an arrow step or turning the direction round clears it, and it grows again from there.
 
 A flight opens following the kite, from beside it and towards the ground station at four kite spans, so the kite stays in view for the whole run on a desktop and on a phone, the tether leading down from it. Following carries the camera and its target along by the kite's every step, so the kite stays where you orbited or panned it to. "follow kite" lets go, leaving the camera where it stands, and takes hold again centred on the kite at the same distance. A run of one frame, or one without a kite, opens framed on the whole structure. The camera's mode and position are part of the [view](#the-view). On a touch screen the canvas passes vertical swipes to the page so it never traps scrolling, and orbits only where the pointer is fine, such as a mouse.
 
@@ -242,7 +243,7 @@ A readout in the corner gives kite speed [m/s], height [m], winch force [kN] and
 
 The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed` behind a toggle above the scrubber, or `hidden` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `hidden` leaves it out.
 
-`kitePath(run)` gives the kite's mean position per frame and `kitePoints(run)` the points it averages. `advanceTime`, `trailStart`, `SPEEDS` and `TRAIL_SECONDS` are the playback rules, for a host driving its own clock through the view's `time`.
+`kitePath(run)` gives the kite's mean position per frame and `kitePoints(run)` the points it averages. `advanceTime`, `trailStart`, `stepFrame`, `nextSpeed`, `SPEEDS`, `STEP_SECONDS` and `TRAIL_SECONDS` are the playback rules, for a host driving its own clock through the view's `time`.
 
 ## Sweeps
 
@@ -278,7 +279,7 @@ registers none.
   those draw no point.
 - `spring_force` holds one force per row of the `segments` block, tension positive.
 - `aero_force_*` and `drag_force_*` hold one force per slot of `X`, `Y` and `Z`.
-- Any other numeric column feeds the panels, as [Time and panels](#time-and-panels) says.
+- Any other numeric column feeds the panels, as [Time and panels](#time-and-panels) says. A `KiteUtils` `sysstate.yaml` angle is read in radians as KiteUtils logs it, or in degrees where its field metadata key `unit` says `deg` or `deg/s`; one declaring a unit the viewer cannot convert is left out of the panels with a console warning.
 - Schema metadata key `run`, optional, says how the run was made, as a JSON object: its `kind` of job, and whatever else the producer records, such as the SymbolicAWEModels job runner's kite, parameters, job key, runner version with its commits, and wall time. The viewer shows it under an info button in the toolbar over the scene's top-right corner, left of the inspector while one is open: the run's `note` from its structure document first, then the kind, then each plain entry, then a titled group for each object, its nested entries named by their path.
 
 The document is read against `schema/structure_schema.yml`, vendored from

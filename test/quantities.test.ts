@@ -1,5 +1,5 @@
 import { Table, vectorFromArray } from "apache-arrow";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   defaultPanels,
   inDisplayUnits,
@@ -37,6 +37,11 @@ function withValues(flown: Run, names: string[], value: (element: number) => num
   return { ...flown, table: flown.table.assign(new Table(Object.fromEntries(replaced))) };
 }
 
+/** The schema field of column `name` of `flown`. */
+function fieldOf(flown: Run, name: string) {
+  return flown.table.schema.fields.find((field) => field.name === name)!;
+}
+
 function quantity(id: string): Quantity {
   const found = quantities.find((candidate) => candidate.id === id);
   const known = quantities.map((candidate) => candidate.id).join(" ");
@@ -63,6 +68,28 @@ describe("runQuantities", () => {
     }
     expect(heading[60]).toBeCloseTo(-6222 + 17 * 360, 6);
     expect(course[60]).toBeCloseTo(1906 - 5 * 360, 6);
+  });
+
+  it("reads an angle column declaring its unit as degrees as it is", () => {
+    const degrees = withValues(run, ["heading", "elevation"], () => 73.3);
+    for (const name of ["heading", "elevation"]) {
+      fieldOf(degrees, name).metadata.set("unit", "deg");
+    }
+    const read = runQuantities(degrees);
+    for (const id of ["heading", "elevation"]) {
+      expect(read.find((candidate) => candidate.id === id)!.values[60]).toBeCloseTo(73.3, 4);
+    }
+  });
+
+  it("leaves out a column declaring a unit it cannot be read in, and says so", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const grads = withValues(run, ["heading"], () => 81.4);
+    fieldOf(grads, "heading").metadata.set("unit", "grad");
+    const ids = runQuantities(grads).map(({ id }) => id);
+    expect(ids).not.toContain("heading");
+    expect(ids).toContain("course");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("heading"));
+    warn.mockRestore();
   });
 
   it("gives a column of one element one quantity, and a vector one per element", () => {
