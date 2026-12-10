@@ -33,7 +33,9 @@ interface ColumnSpec {
   names: string[];
   label: string;
   unit: string;
-  /** Factor from the column's unit to `unit`. */
+  /** The unit KiteUtils logs it in, read where the column declares none; `unit` where absent. */
+  logged?: string;
+  /** Factor from `logged` to `unit`. */
   scale?: number;
   periodic?: boolean;
   /** Names of a vector's elements; an element is otherwise named by its number. */
@@ -49,11 +51,11 @@ function withinTurn(degrees: number): number {
 }
 
 function angle(label: string, names: string | string[], periodic = false): ColumnSpec {
-  return { names: [names].flat(), label, unit: "deg", scale: DEGREES, periodic };
+  return { names: [names].flat(), label, unit: "deg", logged: "rad", scale: DEGREES, periodic };
 }
 
 function rate(label: string, name: string, elements?: string[]): ColumnSpec {
-  return { names: [name], label, unit: "deg/s", scale: DEGREES, elements };
+  return { names: [name], label, unit: "deg/s", logged: "rad/s", scale: DEGREES, elements };
 }
 
 function plain(label: string, name: string, unit: string, elements?: string[]): ColumnSpec {
@@ -185,11 +187,28 @@ function columnSeries(run: Run, name: string): Float64Array[] {
   );
 }
 
+/**
+ * The factor from values in `declared` to `spec.unit`: none where they are in it already,
+ * `spec.scale` where they are in KiteUtils' unit or declare none, undefined for any other.
+ */
+function unitScale(declared: string | undefined, spec: ColumnSpec): number | undefined {
+  if (declared === spec.unit) return 1;
+  if (declared === undefined || declared === (spec.logged ?? spec.unit)) return spec.scale ?? 1;
+  return undefined;
+}
+
 function fromColumn(run: Run, spec: ColumnSpec): Quantity[] {
   const name = spec.names.find((candidate) => run.table.getChild(candidate));
   if (!name) return [];
+  const declared = run.table.schema.fields
+    .find((field) => field.name === name)!
+    .metadata.get("unit");
+  const scale = unitScale(declared, spec);
+  if (scale === undefined) {
+    console.warn(`SymAWEViewer leaves out column ${name}, whose unit ${declared} it cannot read`);
+    return [];
+  }
   const series = columnSeries(run, name);
-  const scale = spec.scale ?? 1;
   const convert = spec.periodic
     ? (value: number) => withinTurn(value * scale)
     : (value: number) => value * scale;

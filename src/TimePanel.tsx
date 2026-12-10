@@ -29,6 +29,9 @@ export function seriesColor(theme: Theme, line: number): string {
 export const PLOT_HEIGHT = 96;
 export const MARGIN = { left: 44, right: 8, top: 6, bottom: 18 };
 const DEFAULT_WIDTH = 400;
+/** The value axis [deg] of a panel of angles held within one turn, and its inner gridlines. */
+const ONE_TURN: [number, number] = [-180, 180];
+const QUARTER_TURNS = [-90, 0, 90];
 
 /** The strip under the scene holding the scrubber and the panels, in `theme`. */
 export function stripStyle(theme: Theme): CSSProperties {
@@ -343,15 +346,18 @@ export function TimePanel({
 
   const { x, y, valueTicks, paths, referencePaths } = useMemo(() => {
     const overlaid = references.map((reference) => referenceLines(reference, [start, end]));
-    const [min, max] = valueRange([
-      ...quantities.map(({ values }) => values),
-      ...overlaid.flat().map(({ values }) => values),
-    ]);
+    const turn = quantities.every(({ periodic }) => periodic);
+    const [min, max] = turn
+      ? ONE_TURN
+      : valueRange([
+          ...quantities.map(({ values }) => values),
+          ...overlaid.flat().map(({ values }) => values),
+        ]);
     const { x, y } = plotScales(width, [start, end], [min, max]);
     return {
       x,
       y,
-      valueTicks: niceTicks(min, max, 2),
+      valueTicks: turn ? QUARTER_TURNS : niceTicks(min, max, 2),
       paths: quantities.map(({ values, periodic }) => seriesPath(values, times, x, y, periodic)),
       referencePaths: overlaid.map((lines) =>
         lines.map((line) => seriesPath(line.values, line.times, x, y, line.periodic)),
