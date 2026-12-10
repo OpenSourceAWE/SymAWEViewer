@@ -385,6 +385,22 @@ describe("the viewer's playback keys and reverse play", () => {
   });
 });
 
+describe("the legend on a phone", () => {
+  it("lies beside the scene rather than over the kite", async () => {
+    await show({ data: v3 });
+    const legend = [...container.querySelectorAll("p")].find((line) =>
+      line.textContent?.includes("tether, reeled by a winch"),
+    );
+    expect(legend).toBeDefined();
+    const overlaid: HTMLElement[] = [];
+    for (let element = legend!.parentElement; element && element !== container; ) {
+      if (element.style.position === "absolute") overlaid.push(element);
+      element = element.parentElement;
+    }
+    expect(overlaid).toEqual([]);
+  });
+});
+
 describe("the viewer on a one-frame structure", () => {
   const structure = runOf(example("v3_psm_structure"));
 

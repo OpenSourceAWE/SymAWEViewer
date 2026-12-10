@@ -4,7 +4,7 @@ import { ForceControls, type ForcesShown } from "./ForceControls";
 import { ForceArrowsView, forceColors, framing, Structure } from "./Structure";
 import { boxStyle, buttonStyle, selectStyle, themeFont } from "./chrome";
 import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
-import { RunPanels, useWidth } from "./TimePanel";
+import { RunPanels, stripStyle, useWidth } from "./TimePanel";
 import { FlightReadout } from "./Readout";
 import { CameraRig, Ground, Lights, sceneDepth, Trail } from "./Scene";
 import {
@@ -97,7 +97,7 @@ export interface SymAWEViewerProps {
   onError?: (error: Error) => void;
 }
 
-/** Below this scene width [px] an action shows its icon alone and the legend its colours. */
+/** Below this scene width [px] actions show icons alone and the legend moves under the scene. */
 const NARROW = 720;
 
 const fill: CSSProperties = { position: "relative", width: "100%", height: "100%" };
@@ -195,9 +195,24 @@ function RunCounts({ run }: { run: Run }) {
   );
 }
 
+const bandRowStyle: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "0 1rem",
+};
+
+const nameLineStyle: CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  gap: "1rem",
+  margin: 0,
+  whiteSpace: "nowrap",
+};
+
 /**
- * Name, counts, connectivity hash and a legend of `run`, and what is highlighted; on a
- * narrow viewer only the name, the legend and a highlight.
+ * Name, counts, connectivity hash and a legend of `run`, and what is highlighted, over the
+ * scene; on a narrow viewer only the name, the legend and a highlight, in a band to place
+ * under the scene.
  */
 export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, narrow }: {
   run: Run;
@@ -207,7 +222,7 @@ export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, n
   forceColoured: boolean;
   /** Whether the inspector is open, whose width the overlay leaves free. */
   inspecting: boolean;
-  /** Whether the viewer is narrow, as on a phone, where only the name and colours show. */
+  /** Whether the viewer is narrow, as on a phone, where the overlay is a band. */
   narrow: boolean;
 }) {
   const meta = run.topology.metadata;
@@ -221,6 +236,33 @@ export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, n
     anchorCount === 1
       ? "1 fixed point, the ground anchor"
       : `${anchorCount} fixed points, the ground anchors`;
+  const highlighted =
+    highlight && `${highlight.block === "bodies" ? "body" : "station"} ${highlight.name}`;
+  const legend = (
+    <div style={narrow ? bandRowStyle : { margin: "0.6rem 0 0" }}>
+      {(Object.keys(ROLE_LABELS) as SegmentRole[])
+        .filter((role) => roles.has(role) && !forceColoured)
+        .map((role) => (
+          <Swatch key={role} color={colors[role]} label={ROLE_LABELS[role]} />
+        ))}
+      {tubeCount > 0 && <Swatch color={colors.tube} label={`${tubeCount} tubes between bodies`} />}
+      {faceCount > 0 && (
+        <Swatch color={colors.canopy} glyph="▬" label={`${faceCount} canopy faces`} />
+      )}
+      {anchorCount > 0 && <Swatch color={colors.anchor} glyph="▲" label={anchorLabel} />}
+    </div>
+  );
+  if (narrow) {
+    return (
+      <div style={{ ...stripStyle(theme), paddingBottom: 0 }}>
+        <p style={nameLineStyle}>
+          <span style={{ color: ink }}>{meta.name}</span>
+          <span style={{ color: colors.highlight }}>{highlighted}</span>
+        </p>
+        {legend}
+      </div>
+    );
+  }
   return (
     <div
       style={{
@@ -230,28 +272,11 @@ export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, n
       }}
     >
       <p style={{ color: ink, margin: 0 }}>{meta.name}</p>
-      {!narrow && <RunCounts run={run} />}
-      <div style={{ margin: "0.6rem 0 0" }}>
-        {(Object.keys(ROLE_LABELS) as SegmentRole[])
-          .filter((role) => roles.has(role) && !forceColoured)
-          .map((role) => (
-            <Swatch key={role} color={colors[role]} label={ROLE_LABELS[role]} />
-          ))}
-        {tubeCount > 0 && (
-          <Swatch color={colors.tube} label={`${tubeCount} tubes between bodies`} />
-        )}
-        {faceCount > 0 && (
-          <Swatch color={colors.canopy} glyph="▬" label={`${faceCount} canopy faces`} />
-        )}
-        {anchorCount > 0 && <Swatch color={colors.anchor} glyph="▲" label={anchorLabel} />}
-      </div>
-      {(highlight || !narrow) && (
-        <p style={{ margin: "0.6rem 0 0", color: colors.highlight }}>
-          {highlight
-            ? `${highlight.block === "bodies" ? "body" : "station"} ${highlight.name}`
-            : "click a point, segment, anchor or wing to inspect it"}
-        </p>
-      )}
+      <RunCounts run={run} />
+      {legend}
+      <p style={{ margin: "0.6rem 0 0", color: colors.highlight }}>
+        {highlighted ?? "click a point, segment, anchor or wing to inspect it"}
+      </p>
     </div>
   );
 }
@@ -655,6 +680,7 @@ function LoadedRun({
     speed: controls.speed && moving ? faster : undefined,
   });
   const [sceneBox, sceneWidth] = useWidth();
+  const narrow = sceneWidth < NARROW;
 
   const { panels } = view;
   const setPanels = (next: string[][]) => change({ panels: next });
@@ -671,6 +697,16 @@ function LoadedRun({
   );
   const kite = path.length > 0;
   const timed = Boolean(run.table.getChild("time"));
+  const legend = controls.legend && (
+    <RunOverlay
+      run={run}
+      theme={theme}
+      highlight={highlight}
+      forceColoured={Boolean(spring)}
+      inspecting={selected !== null}
+      narrow={narrow}
+    />
+  );
 
   return (
     <>
@@ -691,16 +727,7 @@ function LoadedRun({
           segmentColors={segmentColors}
           shownForces={view.forces}
         />
-        {controls.legend && (
-          <RunOverlay
-            run={run}
-            theme={theme}
-            highlight={highlight}
-            forceColoured={Boolean(spring)}
-            inspecting={selected !== null}
-            narrow={sceneWidth < NARROW}
-          />
-        )}
+        {!narrow && legend}
         {controls.forces && (
           <ForceControls
             forces={forces}
@@ -730,7 +757,7 @@ function LoadedRun({
           note={controls.info ? run.topology.metadata.note : undefined}
           provenance={controls.info ? run.provenance : undefined}
           theme={theme}
-          narrow={sceneWidth < NARROW}
+          narrow={narrow}
           besideInspector={selected !== null}
         />
         {controls.readout && lastFrame > 0 && (
@@ -744,6 +771,7 @@ function LoadedRun({
           />
         )}
       </div>
+      {narrow && legend}
       <RunPanels
         run={run}
         quantities={quantities}
