@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 import type * as THREE from "three";
@@ -71,14 +71,20 @@ export function mountedViewer() {
 
   const find = <T extends Element>(selector: string) => container.querySelector<T>(selector);
 
+  async function render(node: ReactNode) {
+    await act(async () => root.render(node));
+    await settle();
+  }
+
   return {
     settle,
     find,
     /** The element the viewer is mounted in. */
     container: () => container,
+    /** Renders `node`, such as a page holding more than one viewer. */
+    render,
     async show(props: SymAWEViewerProps) {
-      await act(async () => root.render(<SymAWEViewer {...props} />));
-      await settle();
+      await render(<SymAWEViewer {...props} />);
     },
     /** Takes the viewer down and mounts the next `show` afresh. */
     async remount() {

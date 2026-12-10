@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import { Canvas } from "@react-three/fiber";
 import { ForceControls, type ForcesShown } from "./ForceControls";
 import { ForceArrowsView, forceColors, framing, Structure } from "./Structure";
@@ -641,6 +648,8 @@ type LoadedRunProps = Pick<
 > & {
   run: Run;
   settings: ViewerSettings;
+  /** The viewer's box, where a press or focus gives it the playback keys. */
+  box: RefObject<HTMLDivElement | null>;
   /** The names of the references the host gives, which a view may hide. */
   referenceNames: string[];
   /** Those references loaded so far. */
@@ -658,6 +667,7 @@ function LoadedRun({
   onViewChange,
   actions = [],
   settings,
+  box,
   referenceNames,
   references,
 }: LoadedRunProps) {
@@ -718,7 +728,7 @@ function LoadedRun({
     toggle: controls.play && moving ? toggle : undefined,
     step: moving ? step : undefined,
     speed: controls.speed && moving ? faster : undefined,
-  });
+  }, box);
   const [sceneBox, sceneWidth] = useWidth();
 
   const { panels } = view;
@@ -1011,6 +1021,7 @@ export function SymAWEViewer({
         key={loaded.id}
         run={loaded.run}
         settings={settings}
+        box={box}
         referenceNames={references.map(({ name }) => name)}
         references={loadedReferences}
         {...view}
