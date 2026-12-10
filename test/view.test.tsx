@@ -360,6 +360,11 @@ describe("the viewer's playback keys and reverse play", () => {
     );
     await settle();
   }
+  /** Presses the pointer down on `target`. */
+  async function pressOn(target: Element) {
+    const down = new PointerEvent("pointerdown", { bubbles: true });
+    await act(async () => target.dispatchEvent(down));
+  }
   const speedShown = () => {
     const list = find<HTMLSelectElement>('[aria-label="speed"]')!;
     return list.selectedOptions[0].textContent;
@@ -398,6 +403,35 @@ describe("the viewer's playback keys and reverse play", () => {
     expect(views).toEqual([]);
   });
 
+  it("sends the keys only to the viewer last pressed on a page with two", async () => {
+    const first: ViewerView[] = [];
+    const second: ViewerView[] = [];
+    await act(async () =>
+      root.render(
+        <>
+          <div id="first">
+            <SymAWEViewer data={v3} onViewChange={(view) => first.push(view)} />
+          </div>
+          <div id="second">
+            <SymAWEViewer data={v3} onViewChange={(view) => second.push(view)} />
+          </div>
+        </>,
+      ),
+    );
+    await settle();
+    await press("ArrowRight");
+    expect([first.length, second.length]).toEqual([0, 0]);
+    await pressOn(find('#second [aria-label="time"]')!);
+    await press("ArrowRight");
+    expect([first.length, second.length]).toEqual([0, 1]);
+    await pressOn(find('#first [aria-label="time"]')!);
+    await press("ArrowLeft", { shift: true });
+    expect([first.length, second.length]).toEqual([1, 1]);
+    await pressOn(document.body);
+    await press("Space");
+    expect([first.length, second.length]).toEqual([1, 1]);
+  });
+
   it("plays backwards at a negative speed, looping from the start to the end", async () => {
     const ticks: FrameRequestCallback[] = [];
     vi.stubGlobal("requestAnimationFrame", (tick: FrameRequestCallback) => ticks.push(tick));
@@ -414,6 +448,22 @@ describe("the viewer's playback keys and reverse play", () => {
     expect(scrubberFrame()).toBe(0);
     await tickAt(1100);
     expect(scrubberFrame()).toBe(58);
+  });
+});
+
+describe("the legend on a phone", () => {
+  it("lies beside the scene rather than over the kite", async () => {
+    await show({ data: v3 });
+    const legend = [...container.querySelectorAll("p")].find((line) =>
+      line.textContent?.includes("tether, reeled by a winch"),
+    );
+    expect(legend).toBeDefined();
+    const overlaid: HTMLElement[] = [];
+    for (let element = legend!.parentElement; element && element !== container; ) {
+      if (element.style.position === "absolute") overlaid.push(element);
+      element = element.parentElement;
+    }
+    expect(overlaid).toEqual([]);
   });
 });
 
