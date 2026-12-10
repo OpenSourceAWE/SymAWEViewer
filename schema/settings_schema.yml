@@ -182,6 +182,10 @@ definitions:
               width:
                 description: Width of the trail [px].
                 $ref: "#/definitions/pixels"
+              seconds:
+                description: How far back the trail reaches behind the time cursor [s]; null for the whole flight so far.
+                type: [number, "null"]
+                exclusiveMinimum: 0
 
       structure:
         title: StructureColours
@@ -275,7 +279,10 @@ definitions:
         description: The list of playback speeds, forwards and backwards, and shift with the arrow keys stepping through it.
         type: boolean
       follow:
-        description: The switch carrying the camera along with the kite.
+        description: The switches carrying the camera along with the kite and standing it over the whole flight.
+        type: boolean
+      reset_view:
+        description: The button returning the camera to where it started, greyed while it is there, and double-click doing the same.
         type: boolean
       forces:
         description: The toggles drawing spring force colours and force arrows.

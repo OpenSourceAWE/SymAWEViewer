@@ -97,7 +97,7 @@ useEffect(() => history.replaceState(null, "", `#${encodeURIComponent(JSON.strin
 
 ## Settings
 
-Everything about the viewer's look, and which of its controls it shows, is one settings object, in YAML or JSON: the scene, ground, grid and fog, the line widths, the colours of the structure, the forces and the panels, the fonts, and switches for play, follow, the force toggles, the inspector, the legend, the readout, CSV and the panels a run opens on. symawe.com's look is the default. `settings` takes one of three things:
+Everything about the viewer's look, and which of its controls it shows, is one settings object, in YAML or JSON: the scene, ground, grid and fog, the line widths, the colours of the structure, the forces and the panels, the fonts, and switches for play, follow and whole flight, reset view, the force toggles, the inspector, the legend, the readout, CSV and the panels a run opens on. symawe.com's look is the default. `settings` takes one of three things:
 
 - **A built-in, by name**: `"symawe"`, the default, or `"dark"`. The three.js example below uses `"dark"` to sit beside a dark scene.
 - **A file, by URL**: the plain page below loads this one, which widens the grid and hides the panels.
@@ -139,6 +139,6 @@ The standalone build carries its own three.js, separate from yours. The two neve
 
 ## The boundary
 
-The viewer owns everything inside its box. It opens the camera on the kite or the structure, orbits, pans and zooms under the pointer, plays the run, inspects what is clicked and draws its own panels, overlay, legend and error. Of that state, what it shows is the view: `view` and `initialView` set it and `onViewChange` reports it. Nothing else reaches the host and no other prop sets it.
+The viewer owns everything inside its box. It opens the camera on the whole flight, follows the kite, orbits, pans and zooms towards the pointer, returns to where it started, plays the run, inspects what is clicked and draws its own panels, overlay, legend and error. Of that state, what it shows is the view: `view` and `initialView` set it and `onViewChange` reports it. Nothing else reaches the host and no other prop sets it.
 
 The host owns everything outside: where the box goes and how large it is, which run it shows and in which settings, and the page around it. A button of the host's goes into the viewer's toolbar through `actions`, drawn in the viewer's theme, rather than over the scene. Software that builds something other than a run viewer can put `Structure`, the kite alone as a `@react-three/fiber` object, into a `Canvas` of its own.

@@ -49,7 +49,9 @@ import {
 } from "./settings";
 import { decodeRun, isRecord, loadRun, type Run, type RunProvenance } from "./topology";
 import {
+  FIELD_OF_VIEW,
   kiteAt,
+  openingCamera,
   openingView,
   resolveView,
   threePoint,
@@ -259,8 +261,22 @@ export function RunOverlay({ run, theme, highlight, forceColoured, inspecting, n
 /** `speed` as the speed list shows it, marked ◀ where it plays backwards. */
 const speedLabel = (speed: number) => `${speed < 0 ? "◀ " : ""}${Math.abs(speed)}×`;
 
-/** Play or pause, the playback speed, and following the kite, those `settings` show. */
-function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, settings }: {
+/**
+ * Play or pause, the playback speed, following the kite or showing the whole flight, and
+ * resetting the camera, those `settings` show.
+ */
+function Transport({
+  playing,
+  onPlaying,
+  speed,
+  onSpeed,
+  follow,
+  onFollow,
+  onWholeFlight,
+  moved,
+  onReset,
+  settings,
+}: {
   playing: boolean;
   onPlaying: (playing: boolean) => void;
   speed: number;
@@ -268,6 +284,10 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, setti
   /** Whether the camera follows the kite, or undefined for a run with no kite. */
   follow?: boolean;
   onFollow: () => void;
+  onWholeFlight: () => void;
+  /** Whether the camera stands anywhere but where it started. */
+  moved: boolean;
+  onReset: () => void;
   settings: ViewerSettings;
 }) {
   const { theme, controls } = settings;
@@ -305,6 +325,26 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, setti
           style={buttonStyle(theme, follow)}
         >
           follow kite
+        </button>
+      )}
+      {controls.follow && follow !== undefined && (
+        <button
+          type="button"
+          aria-pressed={!follow}
+          onClick={onWholeFlight}
+          style={buttonStyle(theme, !follow)}
+        >
+          whole flight
+        </button>
+      )}
+      {controls.reset_view && (
+        <button
+          type="button"
+          disabled={!moved}
+          onClick={onReset}
+          style={buttonStyle(theme, false, moved)}
+        >
+          reset view
         </button>
       )}
     </>
@@ -491,6 +531,8 @@ interface RunSceneProps {
   backwards: boolean;
   camera: CameraView;
   onCamera: (camera: CameraView) => void;
+  /** Called on a double-click; none to ignore it. */
+  onDoubleClick?: () => void;
   highlight: PointGroup | null;
   onHighlight: (group: PointGroup | null) => void;
   selected: Part | null;
@@ -510,6 +552,7 @@ function RunScene({
   backwards,
   camera,
   onCamera,
+  onDoubleClick,
   highlight,
   onHighlight,
   selected,
@@ -529,15 +572,19 @@ function RunScene({
     [forces, shownForces, frame, metresPerNewton],
   );
   const kiteNow = useMemo(() => (kite ? threePoint(kiteAt(path, frame)) : null), [path, frame]);
+  const { seconds } = scene.trail;
+  const trailFrom = trailStart(times, cleared, frame, seconds, backwards);
+  const trailUntil = seconds === null ? (backwards ? 0 : run.frames.length - 1) : frame;
   return (
     <Canvas
       flat
       camera={{
-        fov: 45,
+        fov: FIELD_OF_VIEW,
         near: 0.1,
         far: sceneDepth(scene, span),
       }}
       style={orbit ? undefined : { touchAction: "pan-y" }}
+      onDoubleClick={onDoubleClick}
     >
       <color attach="background" args={[scene.sky]} />
       {scene.fog && <fog attach="fog" args={[scene.sky, scene.fog.near, scene.fog.far]} />}
@@ -568,7 +615,8 @@ function RunScene({
       {kite && (
         <Trail
           path={path}
-          from={trailStart(times, cleared, frame, backwards)}
+          from={trailFrom}
+          until={trailUntil}
           to={frame}
           color={scene.trail.colour}
           width={scene.trail.width}
@@ -671,6 +719,15 @@ function LoadedRun({
   );
   const kite = path.length > 0;
   const timed = Boolean(run.table.getChild("time"));
+  const startingCamera = useMemo(
+    () =>
+      initial.view.camera.mode === view.camera.mode
+        ? initial.view.camera
+        : openingCamera(context, view.camera.mode),
+    [initial, context, view.camera.mode],
+  );
+  const moved = JSON.stringify(view.camera) !== JSON.stringify(startingCamera);
+  const resetCamera = () => change({ camera: startingCamera });
 
   return (
     <>
@@ -684,6 +741,7 @@ function LoadedRun({
           backwards={backwards}
           camera={view.camera}
           onCamera={(camera) => change({ camera })}
+          onDoubleClick={controls.reset_view ? resetCamera : undefined}
           highlight={highlight}
           onHighlight={setHighlight}
           selected={selected}
@@ -763,6 +821,9 @@ function LoadedRun({
             onSpeed={(speed) => change({ speed })}
             follow={kite ? view.camera.mode === "follow" : undefined}
             onFollow={() => change({ camera: toggleFollow(view.camera, kiteAt(path, current)) })}
+            onWholeFlight={() => change({ camera: openingCamera(context, "free") })}
+            moved={moved}
+            onReset={resetCamera}
             settings={settings}
           />
         }

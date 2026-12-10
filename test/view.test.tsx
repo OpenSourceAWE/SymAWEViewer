@@ -10,7 +10,7 @@ import { SymAWEViewer, type SymAWEViewerProps } from "../src/SymAWEViewer";
 import { kitePath } from "../src/parts";
 import { framing } from "../src/Structure";
 import { columnValues, decodeRun } from "../src/topology";
-import { kiteAt, threePoint, type ViewerView } from "../src/view";
+import { fieldOfView, FIELD_OF_VIEW, kiteAt, threePoint, type ViewerView } from "../src/view";
 import { example, fixture, runOf, V3_RUN } from "./fixtures";
 
 /** A canvas the viewer rendered: what it holds, and whether it is still mounted. */
@@ -38,8 +38,12 @@ vi.mock("@react-three/fiber", async (original) => {
     return null;
   }
 
-  /** A canvas holding its content for the test renderer to draw. */
-  function Canvas({ children, camera }: { children: ReactNode; camera?: object }) {
+  /** A canvas holding its content for the test renderer to draw, and taking double-clicks. */
+  function Canvas({ children, camera, onDoubleClick }: {
+    children: ReactNode;
+    camera?: object;
+    onDoubleClick?: () => void;
+  }) {
     const canvas = useRef<StubCanvas>({ content: null, camera, mounted: true });
     canvas.current.content = (
       <>
@@ -53,7 +57,7 @@ vi.mock("@react-three/fiber", async (original) => {
         canvas.current.mounted = false;
       };
     }, []);
-    return null;
+    return <div data-canvas onDoubleClick={onDoubleClick} />;
   }
   return { ...fiber, Canvas };
 });
@@ -170,7 +174,8 @@ function trailSegments(): number {
   let segments = 0;
   drawn.scene!.traverse((object) => {
     if (object.type === "Line2") {
-      segments = (object as LineSegments2).geometry.getAttribute("instanceStart").count;
+      const { geometry } = object as LineSegments2;
+      segments = Math.min(geometry.instanceCount, geometry.getAttribute("instanceStart").count);
     }
   });
   return segments;
@@ -178,6 +183,24 @@ function trailSegments(): number {
 
 const target = () =>
   (drawn.state!.controls as unknown as { target: THREE.Vector3 }).target.clone();
+
+/** The camera's position and what it looks at, as drawn. */
+const lensView = () => ({ position: drawn.state!.camera.position.clone(), target: target() });
+
+/** Whether every place the kite flies through is inside the camera's view. */
+function seesWholeFlight(): boolean {
+  const { camera } = drawn.state!;
+  camera.updateMatrixWorld();
+  const path = kitePath(decodeRun(v3));
+  for (let frame = 0; frame * 3 < path.length; frame++) {
+    const { x, y } = threePoint(kiteAt(path, frame)).project(camera);
+    if (Math.abs(x) > 1 || Math.abs(y) > 1) return false;
+  }
+  return true;
+}
+
+const button = (label: string) =>
+  [...container.querySelectorAll("button")].find((element) => element.textContent === label)!;
 
 describe("the viewer's view", () => {
   it("round-trips through JSON and opens again as it was", async () => {
@@ -307,7 +330,11 @@ describe("the viewer's view", () => {
 
   it("follows the kite on a flight, the target staying where the user put it beside it", async () => {
     const views: ViewerView[] = [];
-    await show({ data: v3, onViewChange: (view) => views.push(view) });
+    await show({
+      data: v3,
+      initialView: { camera: { mode: "follow" } },
+      onViewChange: (view) => views.push(view),
+    });
     expect(find('[aria-pressed="true"]')?.textContent).toBe("follow kite");
     await pan((target) => target.add(new THREE.Vector3(1, 2, 3)));
     const { camera } = views.at(-1)!;
@@ -317,6 +344,78 @@ describe("the viewer's view", () => {
     expect(views.at(-1)!.camera).toEqual(camera);
     const kite = threePoint(kiteAt(kitePath(decodeRun(v3)), 40));
     expect(target().distanceTo(kite.add(threePoint(camera.target)))).toBeLessThan(1e-3);
+  });
+
+  it("opens a flight on the whole of it, and goes back there from following the kite", async () => {
+    await show({ data: v3 });
+    expect(find('[aria-pressed="true"]')?.textContent).toBe("whole flight");
+    expect(seesWholeFlight()).toBe(true);
+    const opening = lensView();
+    await click(button("follow kite"));
+    await scrubTo(40);
+    await pan((target) => target.add(new THREE.Vector3(5, 0, 0)));
+    await click(button("whole flight"));
+    expect(find('[aria-pressed="true"]')?.textContent).toBe("whole flight");
+    expect(lensView().position.distanceTo(opening.position)).toBeLessThan(1e-3);
+    expect(lensView().target.distanceTo(opening.target)).toBeLessThan(1e-3);
+  });
+
+  it("puts the camera back where it started by the reset button or a double-click", async () => {
+    await show({ data: v3 });
+    const opening = lensView();
+    expect(button("reset view").disabled).toBe(true);
+    for (const reset of [() => click(button("reset view")), () => doubleClick()]) {
+      await pan((target) => target.add(new THREE.Vector3(3, 1, -2)));
+      expect(button("reset view").disabled).toBe(false);
+      await reset();
+      expect(button("reset view").disabled).toBe(true);
+      expect(lensView().position.distanceTo(opening.position)).toBeLessThan(1e-3);
+      expect(lensView().target.distanceTo(opening.target)).toBeLessThan(1e-3);
+    }
+  });
+
+  async function doubleClick() {
+    const canvas = find("[data-canvas]")!;
+    await act(async () => canvas.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    await settle();
+  }
+
+  it("zooms towards the pointer, and never orbits to straight under the target", async () => {
+    await show({ data: v3 });
+    const controls = drawn.state!.controls as unknown as {
+      zoomToCursor: boolean;
+      maxPolarAngle: number;
+    };
+    expect(controls.zoomToCursor).toBe(true);
+    expect(controls.maxPolarAngle).toBeLessThan(Math.PI);
+  });
+
+  it("draws the trail over the whole flight so far, through a seek", async () => {
+    await show({ data: v3, initialView: { playing: false } });
+    await scrubTo(40);
+    expect(trailSegments()).toBe(40);
+  });
+
+  it("starts a trail of the seconds the settings give again at a seek", async () => {
+    const settings = { theme: { scene: { trail: { seconds: 1 } } } };
+    await show({ data: v3, settings, initialView: { playing: false } });
+    await scrubTo(40);
+    expect(trailSegments()).toBe(0);
+  });
+});
+
+describe("fieldOfView", () => {
+  const across = (aspect: number) =>
+    Math.tan(THREE.MathUtils.degToRad(fieldOfView(aspect) / 2)) * aspect;
+
+  it("keeps the camera's field of view in a view at least as wide as tall", () => {
+    expect(fieldOfView(1)).toBe(FIELD_OF_VIEW);
+    expect(fieldOfView(2)).toBe(FIELD_OF_VIEW);
+  });
+
+  it("sees as far across in a narrow view as in a square one", () => {
+    expect(across(0.5)).toBeCloseTo(across(1), 9);
+    expect(across(0.25)).toBeCloseTo(across(1), 9);
   });
 });
 
@@ -377,7 +476,7 @@ describe("the viewer's playback keys and reverse play", () => {
     };
     await tickAt(500);
     expect(scrubberFrame()).toBe(10);
-    expect(trailSegments()).toBe(10);
+    expect(trailSegments()).toBe(decodeRun(v3).frames.length - 1 - 10);
     await tickAt(1000);
     expect(scrubberFrame()).toBe(0);
     await tickAt(1100);

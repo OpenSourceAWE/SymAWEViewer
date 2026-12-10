@@ -534,7 +534,7 @@ export function RunPanels({
               title="save the panels' quantities over time as CSV"
               disabled={lines.flat().length === 0}
               onClick={saveCsv}
-              style={buttonStyle(theme)}
+              style={buttonStyle(theme, false, lines.flat().length > 0)}
             >
               CSV
             </button>

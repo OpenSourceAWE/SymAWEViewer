@@ -7,9 +7,6 @@ export const SPEEDS = [-4, -2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2, 4];
 /** How far an arrow key moves the time cursor [s]. */
 export const STEP_SECONDS = 1;
 
-/** How far back the trail reaches behind the time cursor [s]. */
-export const TRAIL_SECONDS = 3;
-
 /** `time` moved on by `step` [s] through the run's `times`, wrapping from its end to its start. */
 export function advanceTime(times: Float64Array, time: number, step: number): number {
   const start = times[0];
@@ -20,17 +17,20 @@ export function advanceTime(times: Float64Array, time: number, step: number): nu
 }
 
 /**
- * The far end of the trail drawn behind `frame`: `TRAIL_SECONDS` before it, or after it
- * when playing `backwards`, but never beyond `cleared`, the frame of the last seek, unless
- * the cursor has since passed back over it.
+ * The far end of the trail drawn behind `frame`: `seconds` [s] before it, or after it when
+ * playing `backwards`, but never beyond `cleared`, the frame of the last seek, unless the
+ * cursor has since passed back over it; where `seconds` is null, the run's first frame, or
+ * its last when playing backwards.
  */
 export function trailStart(
   times: Float64Array,
   cleared: number,
   frame: number,
+  seconds: number | null,
   backwards = false,
 ): number {
-  const reach = nearestFrame(times, times[frame] + (backwards ? TRAIL_SECONDS : -TRAIL_SECONDS));
+  if (seconds === null) return backwards ? times.length - 1 : 0;
+  const reach = nearestFrame(times, times[frame] + (backwards ? seconds : -seconds));
   if (backwards) return cleared >= frame ? Math.min(cleared, reach) : frame;
   return cleared <= frame ? Math.max(cleared, reach) : frame;
 }
