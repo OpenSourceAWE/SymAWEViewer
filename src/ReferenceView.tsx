@@ -8,7 +8,7 @@ import { Structure, Z_UP_TO_Y_UP } from "./Structure";
 import { kiteAt } from "./view";
 
 /** The radius of the marker at a bare path's kite, as a share of the run's kite span. */
-const MARKER_SHARE = 1 / 4;
+const MARKER_SHARE = 1 / 15;
 
 /** The colour of the reference at `index` among those loaded. */
 export function referenceColour(theme: Theme, index: number): string {

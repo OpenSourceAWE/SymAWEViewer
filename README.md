@@ -114,6 +114,7 @@ What the viewer shows is one plain object, `ViewerView`, which survives JSON:
 | `selection` | the part the inspector is open on, as `{ kind, name }`, or `null` |
 | `panels`, `panelsOpen` | the panels under the scene, each a list of quantity ids sharing an axis, and whether they are unfolded |
 | `forces` | which force toggles are on: `spring`, `aero` and `drag` |
+| `hiddenReferences` | the names of the [references](#comparing-runs) switched off |
 
 It works like a React input. `initialView` opens each run on it and leaves the viewer
 to change it; `view` sets it, so the viewer shows that view and nothing else until the
@@ -128,7 +129,8 @@ const [view, setView] = useState<PartialView>(() => JSON.parse(location.hash.sli
 
 A view taken from one run opens on another. Its time goes to that run's nearest frame,
 and what the run cannot show is dropped with a warning on the console: an unknown field,
-a part the run does not name, a panel of a column it lacks, a force it does not carry.
+a part the run does not name, a panel of a column it lacks, a force it does not carry, a
+reference the host does not give.
 
 ## What it draws
 
@@ -179,6 +181,32 @@ Three kinds of quantity are computed rather than read:
 - **Roll, pitch and yaw** of the first wing, from its quaternion, as KiteUtils' `euler_KS`: against NED, so a level kite has zero yaw facing north, +90° facing east and -90° facing west.
 - **Lift, drag and L/D**, the summed `aero_force_*` split along the apparent wind `v_wind_kite - vel_kite`. Drag is the part along it and lift all the rest, so side force in a turn counts as lift.
 - **CL and CD**, labelled as estimates: at an assumed air density of 1.225 kg/m³ and the canopy's area projected along the kite's z axis in the first frame. A run without `canopy_faces` has neither.
+- **Pumping power**, the mechanical power at the winches: `winch_force` times `v_reelout`, summed over the winches [W]. Any run logging both columns has it, and the inspector gives each winch its own.
+- **Cycle average power**: where the first winch reels out, reels in and reels out again, the power averaged over each complete cycle in time, from the start of one reel-out to the start of the next. It holds that average over the cycle's frames and nothing outside a complete cycle, and a line across every panel marks where each cycle begins and the last one ends.
+
+`pumpingPower(run)` gives the power per frame and each cycle's first and last frame and average power, and `pumpingCycles(times, speed, power)` the cycles of any speed and power series.
+
+## Comparing runs
+
+A run alone says little; the question is usually how it compares, such as with an optimiser's ideal pumping cycle, the flight log a simulation should reproduce, or the previous run. `references` hands the viewer other runs, or bare kite paths where only a trajectory exists, to draw beside the run on the same time cursor:
+
+```tsx
+<SymAWEViewer
+  src="/runs/today.arrow"
+  references={[
+    { name: "yesterday", src: "/runs/yesterday.arrow" },
+    { name: "optimum", path: { times, positions } },
+  ]}
+/>
+```
+
+Each takes a `name`, unique among them, and one of `src`, `data` or `path`. A `src` loads with the run's `fetchOptions`. A `path` gives the kite's position as flat `[x, y, z, …]` east, north and up [m] at each of its ascending `times` [s].
+
+- **In the scene**, each reference draws its whole kite path in its colour. While the cursor's time lies within its times, a run also draws its structure at its frame nearest that time, in its colour faded towards the sky, and a bare path a marker at its kite. Outside its times only the path stays.
+- **In the legend**, each is named in its colour, a switch that hides and shows it everywhere. The names switched off are the view's `hiddenReferences`.
+- **On the panels**, a run that has a panel's quantities draws them dashed in its colour, over the run's time axis where their times overlap. Parts it shares with the run, such as a pinned segment of the same structure, compare too.
+
+Times are compared as they are: a reference recorded from another start time is shifted by the host before it is handed over. The settings' `theme.references` sets their colours in order, their path width, how far a structure fades, and whether a run's structure is drawn at all. A reference that fails to load or repeats a name goes to `onError`, and the others are drawn.
 
 ## Inspecting a part
 
@@ -219,6 +247,7 @@ The same data is yours to draw in your own layout:
 | `ForceArrowsView` | arrows between `ends` in `color`: shafts `width` px wide, heads sized to the kite's `span` |
 | `ForceControls`, `NO_FORCES_SHOWN` | the force toggles with their legends, and all of them off |
 | `springGradient(colours)` | the spring force scale as a CSS gradient |
+| `pumpingPower(run)`, `pumpingCycles(times, speed, power)` | pumping power per frame, and each complete cycle with its average power |
 
 Each of these takes the `theme` of resolved settings, and draws in the default theme
 without one. Software that builds something other than a run viewer can drop
@@ -236,7 +265,7 @@ Behind the kite runs a trail of the last 3 s of its path, the mean of its wing a
 
 A flight opens following the kite, from beside it and towards the ground station at four kite spans, so the kite stays in view for the whole run on a desktop and on a phone, the tether leading down from it. Following carries the camera and its target along by the kite's every step, so the kite stays where you orbited or panned it to. "follow kite" lets go, leaving the camera where it stands, and takes hold again centred on the kite at the same distance. A run of one frame, or one without a kite, opens framed on the whole structure. The camera's mode and position are part of the [view](#the-view). On a touch screen the canvas passes vertical swipes to the page so it never traps scrolling, and orbits only where the pointer is fine, such as a mouse.
 
-A readout in the corner gives kite speed [m/s], height [m], winch force [kN] and time at the cursor, each only where the run carries it. Height, the kite's mean z, is also a quantity the panels can show.
+A readout in the corner gives kite speed [m/s], height [m], winch force [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the kite's mean z, is also a quantity the panels can show.
 
 The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed` behind a toggle above the scrubber, or `hidden` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `hidden` leaves it out.
 
