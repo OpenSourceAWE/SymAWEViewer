@@ -164,6 +164,9 @@ definitions:
           line_width:
             description: Width of the structure's segments [px].
             $ref: "#/definitions/pixels"
+          highlight_width:
+            description: Width of the selected part's segments, drawn over them in the highlight colour [px].
+            $ref: "#/definitions/pixels"
           point_size:
             description: Diameter of the structure's points [px]; 0 hides them.
             $ref: "#/definitions/pixels"

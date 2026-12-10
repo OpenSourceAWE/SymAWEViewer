@@ -23,6 +23,8 @@
 
 ### Fixed
 
+- Segments are drawn as fine as on symawe.com: `theme.scene.line_width` is 1 px in the default and dark settings, down from 5 and 2. The selected part's segments are drawn over them at the new `theme.scene.highlight_width`, 5 px, rather than only in another colour.
+- A click picks the part it pressed, even where a playing flight carries it off the pointer before the release, and no longer clears the selection when it does. A click reaches 5 px beside a segment or point however thin it is drawn, where a point used to catch clicks within 1/250 of the run's span, tens of pixels when zoomed onto the kite. `Structure` takes `onMiss` for a click on no part, and lets the pointer through its parts where the host passes neither `onPick` nor `onSelect`.
 - Force arrows no longer hide the kite they act on: they are sized to the kite rather than to the whole run, so the longest is half the kite's span whatever the tether's length, and drawn as thin lines of `theme.forces.arrow_width` px with small heads, the aero arrows in a blue no segment wears. `ForceArrowsView` takes the shafts' `width` and the kite's `span`, and `framing` frames a subset of points, such as `kitePoints`.
 - A run's note opens from the info button rather than covering the top of the 3D view on a desktop; the overlay keeps the run's name, counts and legend. `RunInfo` and `Toolbar` take the `note`, and `RunInfo`'s `provenance` is optional.
 - A log written by SymbolicAWEModels is read: its frames carry panel corners and wing and body origins after the points, which were refused before.

@@ -30,7 +30,8 @@ theme:
       section_colour: "#8f95b8" # bold lines
       section_opacity: 0.45 # [0-1] of the bold lines
     lighting: flat # flat: solids in their own colour; lit: shaded by a light from above
-    line_width: 5 # [px] of the structure's segments
+    line_width: 1 # [px] of the structure's segments
+    highlight_width: 5 # [px] of the selected part's segments, drawn over them
     point_size: 4 # [px] diameter of the structure's points; 0 hides them
     trail:
       colour: "#e06d2a" # the trail

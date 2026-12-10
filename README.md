@@ -182,7 +182,7 @@ Three kinds of quantity are computed rather than read:
 
 ## Inspecting a part
 
-Click a point, a segment, the anchor of a winch or a wing's marker to open a side panel on it; click empty space or × to close it. The panel gives the part's name and what the structure document says about it, such as a segment's role, rest length and tether, and its state at the time cursor, each with its unit:
+Click a point, a segment, the anchor of a winch or a wing's marker to open a side panel on it; click empty space or × to close it. The part you press is the one picked, even where a playing flight carries it off the pointer before you let go, and a click reaches 5 px beside the thin segments. The selected part's segments are drawn over the others at the settings' `highlight_width`. The panel gives the part's name and what the structure document says about it, such as a segment's role, rest length and tether, and its state at the time cursor, each with its unit:
 
 - **Point**: position, velocity and speed, from its slot of `X`/`Y`/`Z` and `VX`/`VY`/`VZ`.
 - **Segment**: the `spring_force` row that indexes it, its length between its two points, and its strain against its rest length.
@@ -222,7 +222,7 @@ The same data is yours to draw in your own layout:
 
 Each of these takes the `theme` of resolved settings, and draws in the default theme
 without one. Software that builds something other than a run viewer can drop
-`Structure` into its own `Canvas`, with `highlight` and `onPick` for the groups:
+`Structure` into its own `Canvas`, with `highlight` and `onPick` for the groups, `onSelect` for a clicked part and `onMiss` for a click on none. Without `onPick` or `onSelect` the pointer passes through its parts to whatever is behind:
 
 ```tsx
 import { framing, loadRun, Structure } from "@symawe/viewer";

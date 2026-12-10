@@ -525,10 +525,6 @@ function RunScene({
         far: sceneDepth(scene, span),
       }}
       style={orbit ? undefined : { touchAction: "pan-y" }}
-      onPointerMissed={() => {
-        onHighlight(null);
-        onSelect?.(null);
-      }}
     >
       <color attach="background" args={[scene.sky]} />
       {scene.fog && <fog attach="fog" args={[scene.sky, scene.fog.near, scene.fog.far]} />}
@@ -542,6 +538,10 @@ function RunScene({
         segmentColors={segmentColors}
         selected={selected}
         onSelect={onSelect}
+        onMiss={() => {
+          onHighlight(null);
+          onSelect?.(null);
+        }}
       />
       {arrows.map(({ key, ends }) => (
         <ForceArrowsView

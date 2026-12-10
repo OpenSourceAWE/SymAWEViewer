@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { useThree, type ThreeEvent } from "@react-three/fiber";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
@@ -45,6 +45,8 @@ export interface StructureProps {
   selected?: Part | null;
   /** Called with the point, segment, wing or winch under a click. */
   onSelect?: (part: Part) => void;
+  /** Called on a click that picks no part. */
+  onMiss?: () => void;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -55,11 +57,60 @@ const HEAD_LENGTH = 1 / 25;
 /** The width of an arrow's head as a share of its length. */
 const HEAD_WIDTH = 0.5;
 
-/** How far from a point a click still picks it, as a share of the run's span. */
-const PICK_REACH = 1 / 250;
+/** How far from a point or a segment's centre line a press still picks it [px]. */
+const PICK_PIXELS = 5;
 
-/** How far beside a segment a click still picks it [px]. */
-const PICK_PIXELS = 4;
+/** How far the pointer may move between press and release for it to count as a click [px]. */
+const CLICK_SLOP = 4;
+
+/** The `Line2` raycast threshold picking a `lineWidth` [px] segment `PICK_PIXELS` from it. */
+export function segmentPickThreshold(lineWidth: number): number {
+  return Math.max(2 * PICK_PIXELS - lineWidth, 0);
+}
+
+/** The size [m] of one pixel at `distance` [m] from `camera`, in a view `height` [px] tall. */
+export function pixelSize(camera: THREE.Camera, distance: number, height: number): number {
+  if (camera instanceof THREE.OrthographicCamera)
+    return (camera.top - camera.bottom) / camera.zoom / height;
+  const fov = (camera as THREE.PerspectiveCamera).getEffectiveFOV();
+  return (2 * distance * Math.tan(THREE.MathUtils.degToRad(fov) / 2)) / height;
+}
+
+/**
+ * `press(act)` makes a part's pointer-down handler. A click on the canvas then runs the
+ * `act` of the part pressed, even where a playing flight has moved it away by the
+ * release, or `onMiss` where it pressed no part. A click moves at most `CLICK_SLOP`.
+ */
+function usePress(onMiss?: () => void) {
+  const gl = useThree((state) => state.gl);
+  const down = useRef<PointerEvent | null>(null);
+  const pressed = useRef<{ act: () => void; down: Event } | null>(null);
+  const miss = useRef(onMiss);
+  miss.current = onMiss;
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const record = (event: PointerEvent) => (down.current = event);
+    const release = (event: PointerEvent) => {
+      const start = down.current;
+      if (!start) return;
+      if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > CLICK_SLOP)
+        return;
+      if (pressed.current?.down === start) pressed.current.act();
+      else miss.current?.();
+    };
+    canvas.addEventListener("pointerdown", record);
+    canvas.addEventListener("pointerup", release);
+    return () => {
+      canvas.removeEventListener("pointerdown", record);
+      canvas.removeEventListener("pointerup", release);
+    };
+  }, [gl]);
+  return (act: (event: ThreeEvent<PointerEvent>) => void) =>
+    (event: ThreeEvent<PointerEvent>) => {
+      event.stopPropagation();
+      pressed.current = { act: () => act(event), down: event.nativeEvent };
+    };
+}
 
 /** The matrix placing a unit shape along +y between `start` and `end`, `diameter` wide. */
 function spanMatrix(start: THREE.Vector3, end: THREE.Vector3, diameter: number): THREE.Matrix4 {
@@ -155,15 +206,16 @@ function roleColors(
   return out;
 }
 
-/** Flat segment `colors` with the two ends of each segment in `rows` in `color` instead. */
-function withColor(colors: Float32Array, rows: number[], color: string): Float32Array {
-  if (rows.length === 0) return colors;
-  const out = colors.slice();
-  const linear = new THREE.Color(color);
-  for (const row of rows) {
-    linear.toArray(out, row * 6);
-    linear.toArray(out, row * 6 + 3);
-  }
+/** Flat `[r, g, b, ...]` of `color` for each end of flat `ends`. */
+function solidColors(ends: Float32Array, color: string): Float32Array {
+  const { r, g, b } = new THREE.Color(color);
+  return Float32Array.from({ length: ends.length }, (_, i) => [r, g, b][i % 3]);
+}
+
+/** The ends of the segments in `rows`, out of the flat `ends` of every segment. */
+function segmentEnds(ends: Float32Array, rows: number[]): Float32Array {
+  const out = new Float32Array(rows.length * 6);
+  rows.forEach((row, i) => out.set(ends.subarray(row * 6, row * 6 + 6), i * 6));
   return out;
 }
 
@@ -187,12 +239,16 @@ function SolidMaterial({ color, theme }: { color: string; theme: Theme }) {
   return <meshStandardMaterial color={color} roughness={0.6} />;
 }
 
-/** Segments `width` [px] wide between flat `ends`, each end in its colour of flat `colors`. */
-function WideSegments({ ends, colors, width, onClick }: {
+/**
+ * Segments `width` [px] wide between flat `ends`, each end in its colour of flat `colors`,
+ * drawn after anything of a lower `renderOrder`.
+ */
+function WideSegments({ ends, colors, width, renderOrder, onPointerDown }: {
   ends: Float32Array;
   colors: Float32Array;
   width: number;
-  onClick?: (event: ThreeEvent<MouseEvent>) => void;
+  renderOrder?: number;
+  onPointerDown?: (event: ThreeEvent<PointerEvent>) => void;
 }) {
   const lines = useMemo(
     () =>
@@ -213,7 +269,9 @@ function WideSegments({ ends, colors, width, onClick }: {
     },
     [lines],
   );
-  return <primitive object={lines} onClick={onClick} />;
+  return (
+    <primitive object={lines} renderOrder={renderOrder} onPointerDown={onPointerDown} />
+  );
 }
 
 /** One instance of the geometry and material in `children` per matrix. */
@@ -275,10 +333,7 @@ export interface ForceArrowsViewProps {
 /** Arrows between `ends`, already rotated into three.js axes: line shafts and cone heads. */
 export function ForceArrowsView({ ends, color, width, span }: ForceArrowsViewProps) {
   const { shafts, heads } = useMemo(() => arrowParts(ends, span * HEAD_LENGTH), [ends, span]);
-  const colors = useMemo(() => {
-    const { r, g, b } = new THREE.Color(color);
-    return Float32Array.from({ length: shafts.length }, (_, i) => [r, g, b][i % 3]);
-  }, [shafts, color]);
+  const colors = useMemo(() => solidColors(shafts, color), [shafts, color]);
   return (
     <group rotation={Z_UP_TO_Y_UP}>
       <WideSegments ends={shafts} colors={colors} width={width} />
@@ -305,14 +360,20 @@ export function Structure({
   segmentColors,
   selected,
   onSelect,
+  onMiss,
 }: StructureProps) {
-  const { span } = framing(frame);
+  const { centre, span } = framing(frame);
   const anchorHeight = span / 40;
   const raycaster = useThree((state) => state.raycaster);
   useEffect(() => {
-    raycaster.params.Points.threshold = span * PICK_REACH;
-    raycaster.params.Line2 = { threshold: PICK_PIXELS };
-  }, [raycaster, span]);
+    raycaster.params.Line2 = { threshold: segmentPickThreshold(theme.scene.line_width) };
+  }, [raycaster, theme.scene.line_width]);
+  useFrame(({ camera, size }) => {
+    const distance = camera.position.distanceTo(centre);
+    raycaster.params.Points.threshold = PICK_PIXELS * pixelSize(camera, distance, size.height);
+  });
+  const press = usePress(onMiss);
+  const picks = Boolean(onPick || onSelect);
 
   const colors = theme.structure;
   const { power, tether, pulley, bridle, highlight: highlightColor } = colors;
@@ -327,9 +388,13 @@ export function Structure({
     () => (selected ? partSegments(run, selected) : []),
     [run, selected?.kind, selected?.name],
   );
-  const lineColors = useMemo(
-    () => withColor(segmentColors ?? byRole, selectedSegments, highlightColor),
-    [segmentColors, byRole, selectedSegments, highlightColor],
+  const selectedEnds = useMemo(
+    () => segmentEnds(segments, selectedSegments),
+    [segments, selectedSegments],
+  );
+  const selectedColors = useMemo(
+    () => solidColors(selectedEnds, highlightColor),
+    [selectedEnds, highlightColor],
   );
 
   const points = useBufferAttribute(useMemo(() => pointPositions(frame), [frame]));
@@ -361,37 +426,32 @@ export function Structure({
     [run],
   );
 
-  function pickPoint(event: ThreeEvent<MouseEvent>) {
-    if (event.index === undefined) return;
-    event.stopPropagation();
-    onPick?.(pointPick(run, event.index));
-    onSelect?.({ kind: "point", name: names.points[event.index] });
-  }
-
-  function pickSegment(event: ThreeEvent<MouseEvent>) {
-    if (!onSelect || event.faceIndex == null) return;
-    event.stopPropagation();
-    onSelect({ kind: "segment", name: names.segments[event.faceIndex] });
-  }
+  const pickPoint = picks ? press(({ index }) => {
+    if (index === undefined) return;
+    onPick?.(pointPick(run, index));
+    onSelect?.({ kind: "point", name: names.points[index] });
+  }) : undefined;
+  const pickSegment = onSelect && press(({ faceIndex }) => {
+    if (faceIndex != null) onSelect({ kind: "segment", name: names.segments[faceIndex] });
+  });
+  const pick = (part: Part) => onSelect && press(() => onSelect(part));
 
   const isSelected = (kind: Part["kind"], name: string) =>
     selected?.kind === kind && selected.name === name;
-
-  function pick(part: Part) {
-    return (event: ThreeEvent<MouseEvent>) => {
-      if (!onSelect) return;
-      event.stopPropagation();
-      onSelect(part);
-    };
-  }
 
   return (
     <group rotation={Z_UP_TO_Y_UP}>
       <WideSegments
         ends={segments}
-        colors={lineColors}
+        colors={segmentColors ?? byRole}
         width={theme.scene.line_width}
-        onClick={pickSegment}
+        onPointerDown={pickSegment}
+      />
+      <WideSegments
+        ends={selectedEnds}
+        colors={selectedColors}
+        width={theme.scene.highlight_width}
+        renderOrder={1}
       />
       <Tubes run={run} frame={frame} theme={theme} />
       {canopy.count > 0 && (
@@ -408,7 +468,7 @@ export function Structure({
           />
         </mesh>
       )}
-      <points onClick={pickPoint}>
+      <points onPointerDown={pickPoint}>
         <bufferGeometry>
           <primitive attach="attributes-position" object={points} />
         </bufferGeometry>
@@ -425,7 +485,7 @@ export function Structure({
         </bufferGeometry>
         <pointsMaterial
           color={highlightColor}
-          size={Math.max(theme.scene.point_size, theme.scene.line_width) * 2}
+          size={Math.max(theme.scene.point_size, theme.scene.highlight_width) * 2}
           sizeAttenuation={false}
           depthTest={false}
         />
@@ -435,7 +495,7 @@ export function Structure({
           key={index}
           position={[frame.x[index], frame.y[index], frame.z[index] + anchorHeight / 2]}
           rotation={[Math.PI / 2, 0, 0]}
-          onClick={pick(pointPart(run, index))}
+          onPointerDown={pick(pointPart(run, index))}
         >
           <coneGeometry args={[anchorHeight / 2, anchorHeight, 24]} />
           <SolidMaterial
@@ -448,7 +508,7 @@ export function Structure({
         <mesh
           key={name}
           position={new THREE.Vector3().fromArray(frame.wings, wing * 3)}
-          onClick={pick({ kind: "wing", name })}
+          onPointerDown={pick({ kind: "wing", name })}
         >
           <octahedronGeometry args={[anchorHeight / 3]} />
           <SolidMaterial
