@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- The README's examples of a view in a URL escape it, as the guide's do: read back unescaped, a browser's escaped quotes made `JSON.parse` fail. The README and the guide say that `onViewChange` is not called when a run opens, and the guide that a new `data` array reloads the run.
 - Force arrows no longer hide the kite they act on: they are sized to the kite rather than to the whole run, so the longest is half the kite's span whatever the tether's length, and drawn as thin lines of `theme.forces.arrow_width` px with small heads, the aero arrows in a blue no segment wears. `ForceArrowsView` takes the shafts' `width` and the kite's `span`, and `framing` frames a subset of points, such as `kitePoints`.
 - A run's note opens from the info button rather than covering the top of the 3D view on a desktop; the overlay keeps the run's name, counts and legend. `RunInfo` and `Toolbar` take the `note`, and `RunInfo`'s `provenance` is optional.
 - A log written by SymbolicAWEModels is read: its frames carry panel corners and wing and body origins after the points, which were refused before.
