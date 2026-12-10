@@ -48,9 +48,9 @@ theme:
     anchor: "#a3361b" # the cone on each fixed point
     highlight: "#e06d2a" # the selected part and the picked group of points
   forces:
-    unloaded: "#1f5e55" # a segment carrying no spring force
-    tension: ["#e8a628", "#a3361b"] # evenly spaced up to the most tensile force of the scale
-    compression: ["#8f95b8"] # evenly spaced down to the most compressive force of the scale
+    unloaded: "#1f5e55" # a line at the bottom of its colour scale
+    tension: ["#e8a628", "#a3361b"] # evenly spaced up to the top of the scale
+    compression: ["#8f95b8"] # evenly spaced below zero, down to minus the top of the scale
     aero: "#2b6cb0" # aerodynamic force arrows
     drag: "#e06d2a" # drag force arrows
     arrow_width: 2 # [px] of the force arrows' shafts
@@ -63,7 +63,8 @@ controls:
   play: true # play/pause button, and Space toggling it; false: the run stands still
   speed: true # list of playback speeds, and shift+arrows stepping through it
   follow: true # switch carrying the camera along with the kite
-  forces: true # toggles for spring force colours and force arrows
+  forces: true # box colouring the lines and toggling the force arrows
+  line_colours: [force, stress, strain, peak, slack, drag] # what the lines can be coloured by
   add_panel: true # list adding a quantity as a panel, and the × removing one
   pin: true # the inspector's pin, adding a part's quantity as a panel
   csv: true # button saving the panels' quantities as CSV

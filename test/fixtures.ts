@@ -83,3 +83,38 @@ export function loopingV3Run(heading = -6222, course = 1906): Run {
 }
 
 const DEGREES = 180 / Math.PI;
+
+/** `run` with each of `lists` put in as a list column, one row per frame, decoded afresh. */
+export function withLists(run: Run, lists: Record<string, number[][]>): Run {
+  const columns = Object.fromEntries(
+    run.table.schema.fields.map(({ name }) => [name, run.table.getChild(name)!]),
+  );
+  for (const [name, rows] of Object.entries(lists)) {
+    columns[name] = vectorFromArray(rows, new List(new Field("item", new Float64())));
+  }
+  const table = new Table(columns);
+  run.table.schema.metadata.forEach((value, key) => table.schema.metadata.set(key, value));
+  return decodeRun(tableToIPC(table, "file"));
+}
+
+/**
+ * The V3 run with its winch reeling out: every frame stretched about the winch point by a
+ * factor growing from 1 to `stretch`, and `l_tether` growing with it from 150 m.
+ */
+export function reelingV3Run(stretch = 2): Run {
+  const run = decodeRun(fixture(V3_RUN));
+  const winch = run.pointIndex.get("39")!;
+  const frames = run.table.numRows;
+  const factor = (frame: number) => 1 + ((stretch - 1) * frame) / (frames - 1);
+  const stretched = (name: string) =>
+    Array.from({ length: frames }, (_, frame) => {
+      const row: number[] = Array.from(run.table.getChild(name)!.get(frame).toArray());
+      return row.map((value) => row[winch] + (value - row[winch]) * factor(frame));
+    });
+  return withLists(run, {
+    X: stretched("X"),
+    Y: stretched("Y"),
+    Z: stretched("Z"),
+    l_tether: Array.from({ length: frames }, (_, frame) => [150 * factor(frame)]),
+  });
+}

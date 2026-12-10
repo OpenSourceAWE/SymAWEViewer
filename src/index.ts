@@ -36,7 +36,7 @@ export {
 export {
   ForceArrowsView,
   Structure,
-  forceColors,
+  lineColors,
   framing,
   Z_UP_TO_Y_UP,
   type ForceArrowsViewProps,
@@ -65,7 +65,7 @@ export {
 export {
   ForceControls,
   NO_FORCES_SHOWN,
-  springGradient,
+  lineGradient,
   type ForceControlsProps,
   type ForcesShown,
 } from "./ForceControls";
@@ -84,9 +84,15 @@ export {
   runTimes,
   type ForceArrows,
   type Quantity,
-  type RunForces,
-  type SpringForces,
 } from "./quantities";
+export {
+  gradeLabel,
+  lineGrade,
+  LINE_GRADES,
+  runGrades,
+  type LineGrade,
+  type LineGradeId,
+} from "./lines";
 export {
   RunPanels,
   TimePanel,

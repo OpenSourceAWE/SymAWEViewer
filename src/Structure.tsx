@@ -170,22 +170,27 @@ function along(stops: THREE.Color[], share: number): THREE.Color {
 }
 
 /**
- * Flat `[r, g, b, ...]` for each segment's two ends, on the scale of `colours` from
- * `-limit` through zero to `+limit` [N]: saturated beyond it, unloaded where unknown.
+ * Flat `[r, g, b, ...]` for each segment's two ends: from `low` through the `tension`
+ * colours to `high`, below zero through the `compression` colours down to `-high`,
+ * saturated beyond, unloaded where unknown.
  */
-export function forceColors(
-  forces: ArrayLike<number>,
-  limit: number,
+export function lineColors(
+  values: ArrayLike<number>,
+  { low, high }: { low: number; high: number },
   colours: Pick<ForceColours, "compression" | "unloaded" | "tension">,
 ): Float32Array {
   const stops = (poles: string[]) =>
     [colours.unloaded, ...poles].map((hex) => new THREE.Color(hex));
   const tension = stops(colours.tension);
   const compression = stops(colours.compression);
-  const out = new Float32Array(forces.length * 6);
-  for (let i = 0; i < forces.length; i++) {
-    const share = Number.isFinite(forces[i]) ? Math.min(Math.abs(forces[i]) / limit, 1) : 0;
-    const color = along(forces[i] < 0 ? compression : tension, share);
+  const clamp = (share: number) => Math.min(Math.max(share, 0), 1) || 0;
+  const out = new Float32Array(values.length * 6);
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    const color =
+      value < 0
+        ? along(compression, clamp(-value / high))
+        : along(tension, clamp((value - low) / (high - low)));
     color.toArray(out, i * 6);
     color.toArray(out, i * 6 + 3);
   }
