@@ -328,6 +328,11 @@ describe("the viewer's playback keys and reverse play", () => {
     );
     await settle();
   }
+  /** Presses the pointer down on `target`. */
+  async function pressOn(target: Element) {
+    const down = new PointerEvent("pointerdown", { bubbles: true });
+    await act(async () => target.dispatchEvent(down));
+  }
   const speedShown = () => {
     const list = find<HTMLSelectElement>('[aria-label="speed"]')!;
     return list.selectedOptions[0].textContent;
@@ -364,6 +369,35 @@ describe("the viewer's playback keys and reverse play", () => {
     await press("Space", { target: field });
     field.remove();
     expect(views).toEqual([]);
+  });
+
+  it("sends the keys only to the viewer last pressed on a page with two", async () => {
+    const first: ViewerView[] = [];
+    const second: ViewerView[] = [];
+    await act(async () =>
+      root.render(
+        <>
+          <div id="first">
+            <SymAWEViewer data={v3} onViewChange={(view) => first.push(view)} />
+          </div>
+          <div id="second">
+            <SymAWEViewer data={v3} onViewChange={(view) => second.push(view)} />
+          </div>
+        </>,
+      ),
+    );
+    await settle();
+    await press("ArrowRight");
+    expect([first.length, second.length]).toEqual([0, 0]);
+    await pressOn(find('#second [aria-label="time"]')!);
+    await press("ArrowRight");
+    expect([first.length, second.length]).toEqual([0, 1]);
+    await pressOn(find('#first [aria-label="time"]')!);
+    await press("ArrowLeft", { shift: true });
+    expect([first.length, second.length]).toEqual([1, 1]);
+    await pressOn(document.body);
+    await press("Space");
+    expect([first.length, second.length]).toEqual([1, 1]);
   });
 
   it("plays backwards at a negative speed, looping from the start to the end", async () => {

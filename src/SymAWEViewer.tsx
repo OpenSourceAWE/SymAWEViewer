@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import { Canvas } from "@react-three/fiber";
 import { ForceControls, type ForcesShown } from "./ForceControls";
 import { ForceArrowsView, forceColors, framing, Structure } from "./Structure";
@@ -586,6 +593,8 @@ type LoadedRunProps = Pick<
 > & {
   run: Run;
   settings: ViewerSettings;
+  /** The viewer's box, where a press or focus gives it the playback keys. */
+  box: RefObject<HTMLDivElement | null>;
 };
 
 /**
@@ -599,6 +608,7 @@ function LoadedRun({
   onViewChange,
   actions = [],
   settings,
+  box,
 }: LoadedRunProps) {
   const { theme, controls } = settings;
   const fixed = useMemo(() => fixedOf(run, controls.open_panels), [run, controls.open_panels]);
@@ -653,7 +663,7 @@ function LoadedRun({
     toggle: controls.play && moving ? toggle : undefined,
     step: moving ? step : undefined,
     speed: controls.speed && moving ? faster : undefined,
-  });
+  }, box);
   const [sceneBox, sceneWidth] = useWidth();
 
   const { panels } = view;
@@ -915,7 +925,7 @@ export function SymAWEViewer({
 
   return (
     <div ref={box} className={className} style={{ ...column, ...outer, ...style }}>
-      <LoadedRun key={loaded.id} run={loaded.run} settings={settings} {...view} />
+      <LoadedRun key={loaded.id} run={loaded.run} settings={settings} box={box} {...view} />
     </div>
   );
 }
