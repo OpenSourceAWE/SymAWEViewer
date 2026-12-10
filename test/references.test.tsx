@@ -42,11 +42,14 @@ function drawnObjects(match: (object: THREE.Object3D) => boolean): THREE.Object3
   return found;
 }
 
+const segmentCount = v3Run.topology.segments.data.length;
+
 /** The start of every segment of each structure drawn, the run's first; forces are off. */
 const segmentStarts = () =>
-  drawnObjects((object) => object instanceof LineSegments2).map((line) =>
-    Array.from((line as LineSegments2).geometry.getAttribute("instanceStart").array),
-  );
+  drawnObjects((object) => object instanceof LineSegments2)
+    .map((line) => (line as LineSegments2).geometry.getAttribute("instanceStart"))
+    .filter((starts) => starts.count === segmentCount)
+    .map((starts) => Array.from(starts.array));
 
 /** How many structures the scene draws. */
 const structures = () => segmentStarts().length;
@@ -125,7 +128,10 @@ describe("references beside a run", () => {
     const errors: string[] = [];
     await show({
       data: v3,
-      references: [{ name: "broken", path: { times: [0, 1], positions: [0, 0, 0] } }, references[1]],
+      references: [
+        { name: "broken", path: { times: [0, 1], positions: [0, 0, 0] } },
+        references[1],
+      ],
       onError: (error) => errors.push(error.message),
     });
     expect(errors).toEqual([

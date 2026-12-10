@@ -291,6 +291,8 @@ export interface ColouredReference {
   colour: string;
 }
 
+const NO_REFERENCES: PanelReference[] = [];
+
 /** Each of `reference`'s lines cut to its frames within `start..end`. */
 function referenceLines(
   { times, quantities }: PanelReference,
@@ -324,7 +326,7 @@ export interface TimePanelProps {
 export function TimePanel({
   quantities,
   times,
-  references = [],
+  references = NO_REFERENCES,
   marks = [],
   frame,
   onSeek,

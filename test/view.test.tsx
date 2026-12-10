@@ -221,7 +221,7 @@ describe("the viewer's playback keys and reverse play", () => {
     for (let i = 0; i < 3; i++) await press("ArrowLeft", { shift: true });
     expect(views.at(-1)!.speed).toBe(-0.25);
     expect(speedShown()).toBe("◀ 0.25×");
-    expect(container.textContent).toContain("◀ 0.00 s");
+    expect(container().textContent).toContain("◀ 0.00 s");
     for (let i = 0; i < 9; i++) await press("ArrowRight", { shift: true });
     expect(views.at(-1)!.speed).toBe(4);
     expect(scrubberFrame()).toBe(0);

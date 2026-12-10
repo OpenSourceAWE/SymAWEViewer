@@ -78,7 +78,10 @@ export function frameAt(times: Float64Array, time: number): number | undefined {
   return nearestFrame(times, time);
 }
 
-/** The first frame of ascending `times` at or after `start`, and the one after the last up to `end`. */
+/**
+ * The first frame of ascending `times` at or after `start`, and the one past the last
+ * at or before `end`.
+ */
 export function framesWithin(times: Float64Array, start: number, end: number): [number, number] {
   const first = times.findIndex((time) => time >= start);
   if (first < 0) return [times.length, times.length];

@@ -395,7 +395,10 @@ export function pumpingCycles(
   });
 }
 
-/** `pumpingPower` where `run` logs a winch force and reel-out speed per winch; else undefined. */
+/**
+ * The mechanical power at `run`'s winches and its pumping cycles, where it logs a winch
+ * force and a reel-out speed per winch; else undefined.
+ */
 export function pumpingPower(run: Run): PumpingPower | undefined {
   const force = columnSeries(run, "winch_force");
   const speed = columnSeries(run, "v_reelout");
