@@ -43,6 +43,8 @@ export interface ViewerView {
   panelsOpen: boolean;
   /** Which of the run's forces are drawn. */
   forces: ForcesShown;
+  /** The names of the references hidden; every other reference is drawn. */
+  hiddenReferences: string[];
 }
 
 /** A view given in part: any field, or any field of its `camera` and `forces`, left out. */
@@ -60,6 +62,8 @@ export interface ViewContext {
   forces: RunForces;
   /** The kite's position in every frame, as `kitePath` gives it. */
   path: Float32Array;
+  /** The names of the references the host gives. */
+  references: string[];
 }
 
 const PART_KINDS: PartKind[] = ["point", "segment", "wing", "winch", "tether"];
@@ -167,6 +171,7 @@ export function openingView(context: ViewContext, controls: Controls): ViewerVie
     panels: defaultPanels(quantities, controls.open_panels),
     panelsOpen: controls.panels === "open",
     forces: NO_FORCES_SHOWN,
+    hiddenReferences: [],
   };
 }
 
@@ -223,6 +228,14 @@ const CHECKS: { [Field in keyof ViewerView]: Check<ViewerView[Field]> } = {
       else shown[key as keyof ForcesShown] = value;
     }
     return shown;
+  },
+  hiddenReferences: (given, { references }, _, drop) => {
+    if (!Array.isArray(given)) return undefined;
+    return given.filter((name) => {
+      const known = references.includes(name);
+      if (!known) drop(`reference ${String(name)}`);
+      return known;
+    });
   },
 };
 

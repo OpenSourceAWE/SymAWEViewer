@@ -55,6 +55,11 @@ theme:
     aero: "#2b6cb0" # aerodynamic force arrows
     drag: "#e06d2a" # drag force arrows
     arrow_width: 2 # [px] of the force arrows' shafts
+  references:
+    colours: ["#2b6cb0", "#1f5e55", "#e8a628"] # each reference's path, structure and legend entry, in order, repeating
+    width: 2 # [px] of a reference's kite path
+    fade: 0.55 # [0-1] how far a reference's structure is blended from its colour to the sky
+    structure: true # draw a reference run's structure at the cursor's time; false: its path alone
   plots:
     fill: "#e2d3aa" # card behind each 2D panel, outlined as a box; null for bare panels
     series: ["#505880", "#a3361b", "#1f5e55", "#e8a628"] # lines sharing a panel, in order, repeating
@@ -72,7 +77,7 @@ controls:
   inspector: true # clicking a part opens the inspector on it
   info: true # button showing the run's note and how the run was made
   legend: true # run name, counts and colour legend over the scene
-  readout: true # kite speed, height, winch force and time over the scene
+  readout: true # kite speed, height, winch force, pumping power and time over the scene
   panels: open # open, collapsed or hidden
   open_panels: # each a list of column names on one axis; a column the run lacks is skipped
     - [winch_force]
