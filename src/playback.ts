@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { nearestFrame } from "./quantities";
 
 /** The playback speeds offered, as multiples of real time, slowest backwards first. */
@@ -121,18 +121,45 @@ function transportAction(event: KeyboardEvent, keys: TransportKeys) {
   return direction && act ? () => act(direction) : undefined;
 }
 
-/** Runs the action of `keys` each key pressed anywhere on the page asks for. */
-export function useTransportKeys(keys: TransportKeys) {
+/** The boxes of the viewers on the page. */
+const viewers = new Set<RefObject<HTMLElement | null>>();
+
+/** The box of the viewer the user last pressed or focused, if any. */
+let chosen: RefObject<HTMLElement | null> | null = null;
+
+/** Whether the viewer in `box` takes the keys: it was chosen, or it is alone and none was. */
+function takesKeys(box: RefObject<HTMLElement | null>): boolean {
+  return chosen === box || (chosen === null && viewers.size === 1);
+}
+
+/**
+ * Runs the action of `keys` each key pressed on the page asks for, while the viewer in `box`
+ * is the one last pressed or focused, or the only one on the page with none chosen.
+ */
+export function useTransportKeys(keys: TransportKeys, box: RefObject<HTMLElement | null>) {
   const latest = useRef(keys);
   latest.current = keys;
   useEffect(() => {
+    viewers.add(box);
+    const choose = (event: Event) => {
+      if (box.current?.contains(event.target as Node)) chosen = box;
+      else if (chosen === box) chosen = null;
+    };
     const press = (event: KeyboardEvent) => {
-      const action = transportAction(event, latest.current);
+      const action = takesKeys(box) && transportAction(event, latest.current);
       if (!action) return;
       event.preventDefault();
       action();
     };
+    window.addEventListener("pointerdown", choose, true);
+    window.addEventListener("focusin", choose, true);
     window.addEventListener("keydown", press);
-    return () => window.removeEventListener("keydown", press);
-  }, []);
+    return () => {
+      viewers.delete(box);
+      if (chosen === box) chosen = null;
+      window.removeEventListener("pointerdown", choose, true);
+      window.removeEventListener("focusin", choose, true);
+      window.removeEventListener("keydown", press);
+    };
+  }, [box]);
 }

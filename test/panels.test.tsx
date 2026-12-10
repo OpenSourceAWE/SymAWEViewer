@@ -183,6 +183,13 @@ describe("a heading/course panel of a looping flight", () => {
     }
   });
 
+  it("spans one turn, with a gridline at each inner quarter of it", () => {
+    const labels = [...panel.matchAll(/text-anchor="end"[^>]*>(-?\d+)</g)].map(
+      ([, value]) => value,
+    );
+    expect(labels).toEqual(["-90", "0", "90"]);
+  });
+
   it("labels its time axis in seconds", () => {
     expect(panel).toMatch(/data-axis="x"[^>]*>t \[s\]</);
   });
