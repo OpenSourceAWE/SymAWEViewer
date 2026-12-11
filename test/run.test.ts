@@ -1,6 +1,7 @@
 import { RecordBatchStreamWriter, type Table } from "apache-arrow";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { arrowScale, partQuantities, RunForces, runQuantities, runTimes } from "../src/quantities";
+import { LineGrades } from "../src/lines";
+import { arrowScale, partQuantities, runForces, runQuantities, runTimes } from "../src/quantities";
 import { decodeRun, loadRun, openRun, streamRun, type Run, type RunRow } from "../src/run";
 import { fixture, growingV3Run, growTo, V3_RUN, v3Table } from "./fixtures";
 
@@ -22,10 +23,10 @@ function rowOf(frame: number): RunRow {
 const valuesOf = (run: Run) =>
   Object.fromEntries(runQuantities(run).map(({ id, values }) => [id, Array.from(values)]));
 
-/** The spring forces' range and colour limit of `run`. */
+/** The range and colour scale of the line force of `run`. */
 function springOf(run: Run) {
-  const { min, max, limit } = new RunForces(run).spring!;
-  return { min, max, limit };
+  const { min, max, low, high } = new LineGrades(run).get("force")!;
+  return { min, max, low, high };
 }
 
 /** A stream of `table` in record batches of one frame each. */
@@ -65,11 +66,11 @@ describe("a run grown frame by frame", () => {
     }
   });
 
-  it("has the same force ranges, colour limit and arrow scale as the whole run", () => {
+  it("has the same force ranges, colour scale and arrow scale as the whole run", () => {
     expect(springOf(run)).toEqual(springOf(whole));
-    const largest = (of: Run) => new RunForces(of).arrows.map((arrows) => arrows.largest);
+    const largest = (of: Run) => runForces(of).map((arrows) => arrows.largest);
     expect(largest(run)).toEqual(largest(whole));
-    expect(arrowScale(new RunForces(run), 3)).toBe(arrowScale(new RunForces(whole), 3));
+    expect(arrowScale(runForces(run), 3)).toBe(arrowScale(runForces(whole), 3));
   });
 
   it("holds at every length what the whole run holds in those frames", () => {
@@ -84,21 +85,21 @@ describe("a run grown frame by frame", () => {
   it("extends a quantity made before the frames arrived", () => {
     const growing = growingV3Run(1);
     const winch = runQuantities(growing).find(({ id }) => id === "winch_force")!;
-    const forces = new RunForces(growing);
+    const force = new LineGrades(growing).get("force")!;
     growTo(growing, FRAMES);
     expect(Array.from(winch.values)).toEqual(valuesOf(whole).winch_force);
-    expect(forces.spring!.limit).toBe(springOf(whole).limit);
+    expect(force.high).toBe(springOf(whole).high);
   });
 
-  it("widens its colour limit to the 99.9th percentile of the forces so far", () => {
+  it("widens its force colour scale to the 98th percentile of the forces so far", () => {
     for (const frames of [1, 5, 40]) {
-      const magnitudes = Array.from({ length: frames }, (_, frame) =>
-        Array.from(whole.column("spring_force")!.row(frame), Math.abs),
+      const forces = Array.from({ length: frames }, (_, frame) =>
+        Array.from(whole.column("spring_force")!.row(frame)),
       )
         .flat()
         .sort((a, b) => a - b);
-      const share = magnitudes[Math.floor(0.999 * (magnitudes.length - 1))];
-      expect(springOf(growingV3Run(frames)).limit).toBe(share);
+      const share = forces[Math.floor(0.98 * (forces.length - 1))];
+      expect(springOf(growingV3Run(frames)).high).toBe(share);
     }
   });
 });

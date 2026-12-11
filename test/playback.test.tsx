@@ -12,11 +12,12 @@ import {
 import {
   defaultPanels,
   partQuantities,
-  RunForces,
+  runForces,
   runQuantities,
   runTimes,
 } from "../src/quantities";
 import { ForceControls, NO_FORCES_SHOWN } from "../src/ForceControls";
+import { LineGrades } from "../src/lines";
 import { Inspector } from "../src/Inspector";
 import { FlightReadout, readoutValues } from "../src/Readout";
 import { DEFAULT_SETTINGS, resolveSettings, type Controls } from "../src/settings";
@@ -188,12 +189,16 @@ describe("the boxes over the scene", () => {
     theme: { surface: { fill: "#d6d6e4" }, text: { ink: "#505880", muted: "#8f95b8" } },
   });
   const part = { kind: "segment", name: "1_seg_6" } as const;
+  const lines = new LineGrades(run);
   const boxes = {
     forces: (
       <ForceControls
-        forces={new RunForces(run)}
-        shown={{ ...NO_FORCES_SHOWN, spring: true }}
+        grades={lines.offered}
+        lines={lines.get("force")!}
+        arrows={runForces(run)}
+        shown={NO_FORCES_SHOWN}
         theme={theme}
+        onLines={() => {}}
         onChange={() => {}}
       />
     ),

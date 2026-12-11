@@ -82,6 +82,12 @@ export class Series {
     return this.store.at(frame, slot);
   }
 
+  /** The `width` values of frame `frame`, which has arrived. */
+  row(frame: number): Float64Array {
+    this.extend();
+    return this.store.entry(frame);
+  }
+
   /** Value `slot` of each frame, as a series of its own. */
   component(slot: number): Series {
     return new Series(this.run, (frame) => this.at(frame, slot));

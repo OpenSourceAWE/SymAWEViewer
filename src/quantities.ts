@@ -1,6 +1,6 @@
 import { kitePath, partRow, type Part, type PartKind } from "./parts";
 import { wingOriginSlots, type Run, type RunColumn } from "./run";
-import { RunningQuantile, Series } from "./series";
+import { Series } from "./series";
 import { canopyPositions, columnValues, pointIndexOf } from "./topology";
 import type { NameList, NamePair } from "./generated/structure";
 import { DEFAULT_SETTINGS } from "./settings";
@@ -140,9 +140,6 @@ const COLUMNS: ColumnSpec[] = [
 /** Air density the aero coefficients are referred to [kg/m³], ISA at sea level. */
 const AIR_DENSITY = 1.225;
 
-/** The share of a run's spring forces the colour scale spans; the largest rest saturate. */
-const SPRING_SCALE_SHARE = 0.999;
-
 /** The longest force arrow of a run, as a share of the kite's span. */
 const LONGEST_ARROW_SHARE = 0.5;
 
@@ -151,62 +148,6 @@ const ARROW_COLUMNS = [
   { key: "aero", column: "aero_force", label: "aero force arrows" },
   { key: "drag", column: "drag_force", label: "drag force arrows" },
 ] as const;
-
-/** Each frame's force on every segment, with its range over the frames so far. */
-export class SpringForces {
-  private readonly magnitudes = new RunningQuantile(SPRING_SCALE_SHARE);
-  /** The most compressive and most tensile force of each frame [N]. */
-  private readonly extremes: Series;
-
-  constructor(
-    run: Run,
-    private readonly column: RunColumn,
-  ) {
-    this.extremes = new Series(run, (frame) => this.extremesOf(frame), 2);
-  }
-
-  /** One force per segment in frame `frame` [N], tension positive. */
-  row(frame: number): ArrayLike<number> {
-    return this.column.row(frame);
-  }
-
-  /** The most compressive force so far [N]. */
-  get min(): number {
-    return this.extremes.range?.[0] ?? 0;
-  }
-
-  /** The most tensile force so far [N]. */
-  get max(): number {
-    return this.extremes.range?.[1] ?? 0;
-  }
-
-  /** The largest magnitude so far [N]. */
-  get largest(): number {
-    return Math.max(0, this.max, -this.min);
-  }
-
-  /**
-   * The force either side of zero at which the colour scale saturates [N]: the
-   * `SPRING_SCALE_SHARE` quantile of the magnitudes so far, which only the largest exceed.
-   */
-  get limit(): number {
-    // Reading the extremes first brings the quantile up to the newest frame.
-    const largest = this.largest;
-    return this.magnitudes.value || largest;
-  }
-
-  /** The extremes of frame `frame`, adding its magnitudes to the quantile. */
-  private extremesOf(frame: number): [number, number] {
-    let [least, most] = [Infinity, -Infinity];
-    for (const force of this.column.row(frame)) {
-      if (!Number.isFinite(force)) continue;
-      this.magnitudes.add(Math.abs(force));
-      least = Math.min(least, force);
-      most = Math.max(most, force);
-    }
-    return [least, most];
-  }
-}
 
 /** A force on each slot of each frame, drawn as arrows from the slot's position. */
 export class ForceArrows {
@@ -245,36 +186,19 @@ export class ForceArrows {
 }
 
 /** The `spring_force` column of `run`, where it holds one force per segment. */
-function springColumn(run: Run): RunColumn | undefined {
+export function springColumn(run: Run): RunColumn | undefined {
   const spring = run.column("spring_force");
   return spring?.list && spring.width === run.topology.segments.data.length ? spring : undefined;
 }
 
-/** The forces of a run that can be drawn on its structure, as they stand so far. */
-export class RunForces {
-  private readonly springs?: SpringForces;
-  private readonly forces: ForceArrows[];
-
-  constructor(run: Run) {
-    const spring = springColumn(run);
-    if (spring) this.springs = new SpringForces(run, spring);
-    const slots = run.column("X")?.width;
-    this.forces = ARROW_COLUMNS.flatMap(({ key, column, label }) => {
-      const axes = XYZ.map((axis) => run.column(`${column}_${axis}`));
-      const fits = axes.every((axis) => axis?.list && axis.width === slots);
-      return fits ? [new ForceArrows(run, key, label, axes as RunColumn[])] : [];
-    });
-  }
-
-  /** The spring forces, where they index the segments and one so far is not zero. */
-  get spring(): SpringForces | undefined {
-    return this.springs && this.springs.largest > 0 ? this.springs : undefined;
-  }
-
-  /** The forces drawn as arrows that fit the slots and of which one so far is not zero. */
-  get arrows(): ForceArrows[] {
-    return this.forces.filter(({ largest }) => largest > 0);
-  }
+/** The forces of `run` that can be drawn as arrows: those whose columns fit its slots. */
+export function runForces(run: Run): ForceArrows[] {
+  const slots = run.column("X")?.width;
+  return ARROW_COLUMNS.flatMap(({ key, column, label }) => {
+    const axes = XYZ.map((axis) => run.column(`${column}_${axis}`));
+    const fits = axes.every((axis) => axis?.list && axis.width === slots);
+    return fits ? [new ForceArrows(run, key, label, axes as RunColumn[])] : [];
+  });
 }
 
 /** The quantity's label, preceded by the part it belongs to. */
@@ -616,10 +540,10 @@ export function runQuantities(run: Run, openPanels: string[][] = OPEN_PANELS): Q
 }
 
 /**
- * Metres per newton making the longest arrow a fixed share of the kite's `span` [m];
+ * Metres per newton making the longest of `arrows` a fixed share of the kite's `span` [m];
  * 0 without arrows.
  */
-export function arrowScale({ arrows }: Pick<RunForces, "arrows">, span: number): number {
+export function arrowScale(arrows: ForceArrows[], span: number): number {
   if (arrows.length === 0) return 0;
   return (span * LONGEST_ARROW_SHARE) / Math.max(...arrows.map(({ largest }) => largest));
 }
@@ -717,7 +641,7 @@ function motion(run: Run, slot: number, make: Make): Quantity[] {
 }
 
 /** The length of segment `row` in frame `frame` [m]. */
-function segmentLengthAt(run: Run, row: number): (frame: number) => number {
+export function segmentLengthAt(run: Run, row: number): (frame: number) => number {
   const [a, b] = columnValues<NamePair>(run.topology.segments, "points")[row].map((name) =>
     pointIndexOf(run, name, "segment"),
   );
@@ -732,12 +656,43 @@ function segmentForce(run: Run, row: number): Series | undefined {
   return springColumn(run) && slotSeries(run, "spring_force", row);
 }
 
-const restLength = (run: Run, row: number) =>
-  columnValues<number>(run.topology.segments, "rest_length")[row];
+/** The rows of the tethers of `run`, each listing the rows of its segments. */
+function tetherMembers(run: Run): number[][] {
+  const { tethers, segments } = run.topology;
+  const names = columnValues<string>(segments, "name");
+  return columnValues<NameList>(tethers, "segments").map((members) =>
+    members.map((name) => names.indexOf(name)),
+  );
+}
 
-/** Length and strain against `rest` [m], with the force where there is one. */
-function stretch(run: Run, make: Make, length: Series, rest: number, force?: Series) {
-  const strain = new Series(run, (frame) => (length.at(frame) - rest) / rest);
+/**
+ * The unstretched length of segment `row` in frame `frame` [m]: an even share of the length
+ * the winch reeling its tether has out, where that is logged, else its `rest_length`.
+ */
+export function segmentRestLengthAt(run: Run, row: number): (frame: number) => number {
+  const { segments, tethers, winches } = run.topology;
+  const rest = columnValues<number>(segments, "rest_length")[row];
+  const members = tetherMembers(run);
+  const tether = members.findIndex((owned) => owned.includes(row));
+  const name = columnValues<string>(tethers, "name")[tether];
+  const winch = columnValues<NameList>(winches, "tethers").findIndex((reeled) =>
+    reeled.includes(name),
+  );
+  const reeled = run.column("l_tether");
+  if (winch < 0 || !reeled || reeled.width <= winch) return () => rest;
+  const shared = members[tether].length;
+  return (frame) => reeled.at(frame, winch) / shared;
+}
+
+/** Length and strain against `rest` [m] in every frame, with the force where there is one. */
+function stretch(
+  run: Run,
+  make: Make,
+  length: Series,
+  rest: (frame: number) => number,
+  force?: Series,
+) {
+  const strain = new Series(run, (frame) => length.at(frame) / rest(frame) - 1);
   return [
     ...(force ? [make("force", "force", "N", force)] : []),
     make("length", "length", "m", length),
@@ -747,7 +702,7 @@ function stretch(run: Run, make: Make, length: Series, rest: number, force?: Ser
 
 function segmentQuantities(run: Run, row: number, make: Make): Quantity[] {
   const length = new Series(run, segmentLengthAt(run, row));
-  return stretch(run, make, length, restLength(run, row), segmentForce(run, row));
+  return stretch(run, make, length, segmentRestLengthAt(run, row), segmentForce(run, row));
 }
 
 function wingQuantities(run: Run, row: number, make: Make): Quantity[] {
@@ -785,14 +740,13 @@ function winchQuantities(run: Run, row: number, make: Make): Quantity[] {
 
 function tetherQuantities(run: Run, row: number, make: Make): Quantity[] {
   const { tethers, segments } = run.topology;
-  const names = columnValues<string>(segments, "name");
-  const members = columnValues<NameList>(tethers, "segments")[row].map((name) =>
-    names.indexOf(name),
-  );
+  const members = tetherMembers(run)[row];
   const lengths = members.map((member) => segmentLengthAt(run, member));
-  const length = new Series(run, (frame) => lengths.reduce((total, at) => total + at(frame), 0));
-  const rest = members.reduce((total, member) => total + restLength(run, member), 0);
-  const quantities = stretch(run, make, length, rest);
+  const rests = members.map((member) => segmentRestLengthAt(run, member));
+  const total = (parts: ((frame: number) => number)[]) => (frame: number) =>
+    parts.reduce((sum, at) => sum + at(frame), 0);
+  const length = new Series(run, total(lengths));
+  const quantities = stretch(run, make, length, total(rests));
   const ends = columnValues<NamePair>(segments, "points");
   for (const end of ["start_point", "end_point"]) {
     const point = columnValues<string>(tethers, end)[row];

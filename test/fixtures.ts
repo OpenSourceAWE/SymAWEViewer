@@ -116,3 +116,30 @@ export function retimedV3(retime: (time: number) => number): Uint8Array {
 }
 
 const DEGREES = 180 / Math.PI;
+
+/** The V3 run with each of `lists` put in as a list column, one row per frame. */
+export function withLists(lists: Record<string, number[][]>): Run {
+  const added = Object.entries(lists).map(([name, rows]) => [name, listColumn(rows)]);
+  return runOfTable(v3Table().assign(new Table(Object.fromEntries(added))));
+}
+
+/**
+ * The V3 run with its winch reeling out: every frame stretched about the winch point by a
+ * factor growing from 1 to `stretch`, and `l_tether` growing with it from 150 m.
+ */
+export function reelingV3Run(stretch = 2): Run {
+  const winch = decodeRun(fixture(V3_RUN)).pointIndex.get("39")!;
+  const frames = v3Log.numRows;
+  const factor = (frame: number) => 1 + ((stretch - 1) * frame) / (frames - 1);
+  const stretched = (name: string) =>
+    Array.from({ length: frames }, (_, frame) => {
+      const row: number[] = Array.from(v3Log.getChild(name)!.get(frame).toArray());
+      return row.map((value) => row[winch] + (value - row[winch]) * factor(frame));
+    });
+  return withLists({
+    X: stretched("X"),
+    Y: stretched("Y"),
+    Z: stretched("Z"),
+    l_tether: Array.from({ length: frames }, (_, frame) => [150 * factor(frame)]),
+  });
+}

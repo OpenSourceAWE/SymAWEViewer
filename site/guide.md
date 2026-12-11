@@ -59,7 +59,7 @@ The viewer shows a run while it is being produced, so a visitor watches the kite
 
 <!-- example: public/examples/stream.html -->
 
-While it grows, the viewer plays from the first frame. Playback holds at the newest frame rather than looping, and while it plays there it moves with each frame that arrives: a slow simulation is watched live, and a fast one plays at real time until you seek to its end. The panels and the scrubber extend, the readout and trail keep up, and the inspector, pinned panels and CSV cover what has arrived. The spring force colours span the forces so far, so the scale widens as larger ones arrive. The camera opens on the first frame and stays where it is. Once the run ends it loops like any other.
+While it grows, the viewer plays from the first frame. Playback holds at the newest frame rather than looping, and while it plays there it moves with each frame that arrives: a slow simulation is watched live, and a fast one plays at real time until you seek to its end. The panels and the scrubber extend, the readout and trail keep up, and the inspector, pinned panels and CSV cover what has arrived. The line colours span the values so far, so a scale widens as larger ones arrive. The camera opens on the first frame and stays where it is. Once the run ends it loops like any other.
 
 A frame whose columns, or whose lists' lengths, differ from the first frame's is refused: `append` throws and the run keeps what it had. A stream that breaks off keeps the frames that arrived and goes to `onError`. Appending a frame costs the same however long the run already is.
 
@@ -93,12 +93,13 @@ What the viewer shows is one object that survives JSON, so a host can keep it in
   "selection": { "kind": "segment", "name": "3" },
   "panels": [["winch_force"], ["v_app"]],
   "panelsOpen": true,
-  "forces": { "spring": true, "aero": false, "drag": false },
+  "lines": "strain",
+  "forces": { "aero": false, "drag": false },
   "hiddenReferences": []
 }
 ```
 
-`time` is in seconds, or the frame number for a run with no `time` column. The camera's `position` and `target` are east, north and up in metres: measured from the kite while it follows the kite, from the origin when it stands free. `selection` is the part the inspector is open on, `panels` the panels under the scene as lists of quantity ids sharing an axis, `forces` the force toggles, and `hiddenReferences` the references switched off.
+`time` is in seconds, or the frame number for a run with no `time` column. The camera's `position` and `target` are east, north and up in metres: measured from the kite while it follows the kite, from the origin when it stands free. `selection` is the part the inspector is open on, `panels` the panels under the scene as lists of quantity ids sharing an axis, `lines` what colours the lines, or `null` for their roles, `forces` the force arrow toggles, and `hiddenReferences` the references switched off.
 
 The props work like those of a React input:
 
@@ -136,7 +137,7 @@ A run logging `winch_force` and `v_reelout` also gets pumping power, the force t
 
 ## Settings
 
-Everything about the viewer's look, and which of its controls it shows, is one settings object, in YAML or JSON: the scene, ground, grid and fog, the line widths, the colours of the structure, the forces and the panels, the fonts, and switches for play, follow, the force toggles, the inspector, the legend, the readout, CSV and the panels a run opens on. symawe.com's look is the default. `settings` takes one of three things:
+Everything about the viewer's look, and which of its controls it shows, is one settings object, in YAML or JSON: the scene, ground, grid and fog, the line widths, the colours of the structure, the forces and the panels, the fonts, and switches for play, follow, the line colours and force toggles, the inspector, the legend, the readout, CSV and the panels a run opens on. symawe.com's look is the default. `settings` takes one of three things:
 
 - **A built-in, by name**: `"symawe"`, the default, or `"dark"`. The three.js example below uses `"dark"` to sit beside a dark scene.
 - **A file, by URL**: the plain page below loads this one, which widens the grid and hides the panels.

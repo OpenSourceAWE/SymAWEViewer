@@ -114,7 +114,8 @@ What the viewer shows is one plain object, `ViewerView`, which survives JSON:
 | `camera` | a `CameraView`: `mode`, `follow` or `free`, and the camera's `position` and `target`, each a `ViewPoint` of east, north and up [m]: measured from the kite while following, from the origin when free |
 | `selection` | the part the inspector is open on, as `{ kind, name }`, or `null` |
 | `panels`, `panelsOpen` | the panels under the scene, each a list of quantity ids sharing an axis, and whether they are unfolded |
-| `forces` | which force toggles are on: `spring`, `aero` and `drag` |
+| `lines` | what colours the lines: `force`, `stress`, `strain`, `peak`, `slack` or `drag`, or `null` for their roles |
+| `forces` | which force arrows are on: `aero` and `drag` |
 | `hiddenReferences` | the names of the [references](#comparing-runs) switched off |
 
 It works like a React input. `initialView` opens each run on it and leaves the viewer
@@ -158,20 +159,28 @@ the roles the run has, and the run's note opens from the info button in the tool
 
 ![The V3 beam model's bridle up close, pulley lines and fixed bridle in their role colours beside the legend](https://opensourceawe.github.io/SymAWEViewer/images/v3_beam_bridle.png)
 
-## Forces
+## Line colours and forces
 
-Toggles over the 3D view draw the forces a run carries, at the time cursor, and work on a run of any length. They are all off when a run opens, and a force the run does not hold is not offered.
+A box over the 3D view colours the lines and draws the forces a run carries, at the time cursor, on a run of any length. A run opens with the lines in their role colours and no arrows, and what the run does not log is not offered.
 
-- **Spring force** colours each segment by `spring_force` on a diverging scale: compression, zero, tension. Off, the segments wear their role colours again. The scale spans the same force on both sides of zero, and that force is the 99.9th percentile of the run's magnitudes, so a single spike cannot turn the rest of the flight grey; anything beyond it saturates. The legend gives the scale and the range the run really reaches, in N.
+- **Line colours** colour every segment by one of:
+  - **force**, its `spring_force` [kN];
+  - **stress**, that force over the cross-section of its `diameter` [MPa];
+  - **strain**, its length over its unstretched length, less one [%];
+  - **share of own peak force**, its tension as a share of the highest tension it carries in the run so far [%], on a scale from 0 to 100 %;
+  - **slack**, whether it carries no tension;
+  - **drag**, the mean of `point_drag` at its two ends [N].
+
+  Any other scale runs from the run's lowest value, not below zero, to the value 98 % of the run's values stay under, both as far as the run has arrived, so a few extreme lines cannot leave every other one the same colour; anything above saturates. A negative value, such as a compressed line, takes the compression colours down to minus the top of the scale. The legend gives the scale and the range the run really reaches. A segment of a tether a winch reels is unstretched at an even share of the winch's `l_tether`, so its strain does not grow as the tether reels out; any other segment is unstretched at its `rest_length`. The settings' `controls.line_colours` lists which of these the box offers.
 - **Aero and drag force arrows** start at each slot of `aero_force_*` or `drag_force_*` holding a force. All arrows of a run share one length per newton, so they can be compared with each other and across frames, and the legend names the longest of each. The longest arrow of the run is half the kite's span, and the arrows are thin lines with small heads, so the kite stays readable under them however long its tether.
 
-The settings' `theme.forces` colours them and sets the arrows' line width. The spring force scale runs from `unloaded` at zero through the `tension` colours to the most tensile force, and through the `compression` colours to the most compressive.
+The settings' `theme.forces` colours them and sets the arrows' line width. A line colour scale runs from `unloaded` at its bottom through the `tension` colours to its top, and below zero through the `compression` colours.
 
 ## Time and panels
 
 A run of more than one frame gets a scrubber and 2D panels under the 3D view, all on one time cursor: drag the scrubber, or click or drag in a panel, to seek. The [view](#the-view)'s `time` is the cursor, which a host sets and hears. A run with no `time` column runs its cursor in frame numbers.
 
-![The V3 kite's flight paused at 2 s: segments coloured by spring force and aero force arrows on the kite, the readout beside it, and six panels on one time cursor under the scrubber](https://opensourceawe.github.io/SymAWEViewer/images/v3_flight.png)
+![The V3 kite's flight paused at 2 s: segments coloured by force and aero force arrows on the kite, the readout beside it, and six panels on one time cursor under the scrubber](https://opensourceawe.github.io/SymAWEViewer/images/v3_flight.png)
 
 A run of one frame, such as a steady state, has no timeline: the same quantities are listed under the 3D view as a table of name, value and unit.
 
@@ -214,10 +223,10 @@ Times are compared as they are: a reference recorded from another start time is 
 Click a point, a segment, the anchor of a winch or a wing's marker to open a side panel on it; click empty space or × to close it. The part you press is the one picked, even where a playing flight carries it off the pointer before you let go, and a click reaches 5 px beside the thin segments. The selected part's segments are drawn over the others at the settings' `highlight_width`. The panel gives the part's name and what the structure document says about it, such as a segment's role, rest length and tether, and its state at the time cursor, each with its unit:
 
 - **Point**: position, velocity and speed, from its slot of `X`/`Y`/`Z` and `VX`/`VY`/`VZ`.
-- **Segment**: the `spring_force` row that indexes it, its length between its two points, and its strain against its rest length.
+- **Segment**: the `spring_force` row that indexes it, its length between its two points, and its strain against its unstretched length, as the line colours take it.
 - **Wing**: position, velocity and speed of its origin, and roll, pitch and yaw from its quaternion.
 - **Winch**: its slot of tether length, reel-out speed, winch force and the winch settings.
-- **Tether**: the length of its segments together, its strain, and the force in the segment at each end.
+- **Tether**: the length of its segments together, its strain against the length its winch has out, or against its segments' rest lengths where no winch reels it, and the force in the segment at each end.
 
 ![The inspector on a clicked tether segment: its role, points, rest length and tether, and its force, length and strain at 2 s](https://opensourceawe.github.io/SymAWEViewer/images/v3_inspect.png)
 
@@ -241,13 +250,15 @@ The same data is yours to draw in your own layout:
 | `findQuantity(run, quantities, id)` | a quantity of the run or of a part, by its id |
 | `quantitiesCsv(times, header, quantities)` | quantities over time as CSV |
 | `Inspector` | the side panel on one part |
-| `new RunForces(run)` | the spring force and force arrows a run offers |
-| `forceColors(forces, limit, colours)` | one frame's spring forces as segment colours, for `Structure`'s `segmentColors` |
-| `arrowScale(forces, span)` | the metres per newton of a run's arrows, for `arrowEnds`, from the kite's `span` |
+| `new LineGrades(run)`, `LINE_GRADES`, `gradeLabel(id)` | what a run's lines can be coloured by so far, every such grade, and its label |
+| `lineGrades.get(id)` | one grade of every segment in each frame, with its scale so far |
+| `lineColors(values, scale, colours)` | one frame of a grade as segment colours, for `Structure`'s `segmentColors` |
+| `runForces(run)` | the force arrows a run's columns can draw |
+| `arrowScale(arrows, span)` | the metres per newton of a run's arrows, for `arrowEnds`, from the kite's `span` |
 | `arrowEnds(run, arrows, frame, scale)` | one frame's arrows, for `ForceArrowsView` |
 | `ForceArrowsView` | arrows between `ends` in `color`: shafts `width` px wide, heads sized to the kite's `span` |
-| `ForceControls`, `NO_FORCES_SHOWN` | the force toggles with their legends, and all of them off |
-| `springGradient(colours)` | the spring force scale as a CSS gradient |
+| `ForceControls`, `NO_FORCES_SHOWN` | the line colour choice and arrow toggles with their legends, and no arrows |
+| `lineGradient(colours, compressive)` | a line colour scale as a CSS gradient |
 | `pumpingPower(run)`, `pumpingCycles(times, speed, power)` | pumping power per frame, and each complete cycle with its average power |
 
 Each of these takes the `theme` of resolved settings, and draws in the default theme

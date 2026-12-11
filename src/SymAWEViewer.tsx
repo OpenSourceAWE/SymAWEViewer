@@ -10,7 +10,8 @@ import {
 } from "react";
 import { Canvas } from "@react-three/fiber";
 import { ForceControls, type ForcesShown } from "./ForceControls";
-import { ForceArrowsView, forceColors, framing, Structure } from "./Structure";
+import { ForceArrowsView, framing, lineColors, Structure } from "./Structure";
+import { LineGrades, type LineGradeId } from "./lines";
 import { boxStyle, buttonStyle, selectStyle, themeFont } from "./chrome";
 import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
 import { RunPanels, stripStyle, useWidth, type ColouredReference } from "./TimePanel";
@@ -34,8 +35,9 @@ import {
   pumpingPower,
   nearestFrame,
   partQuantities,
-  RunForces,
+  runForces,
   runTimes,
+  type ForceArrows,
   type Quantity,
 } from "./quantities";
 import {
@@ -253,7 +255,7 @@ export function RunOverlay({
   run: Run;
   theme: Theme;
   highlight: PointGroup | null;
-  /** Whether segments are coloured by force, which leaves their roles out of the legend. */
+  /** Whether segments are coloured by a line grade, which leaves their roles out of the legend. */
   forceColoured: boolean;
   /** Whether the inspector is open, whose width the overlay leaves free. */
   inspecting: boolean;
@@ -547,7 +549,8 @@ function derivedOf(run: Run) {
     run,
     span: framing(run.frames[0]).span,
     kiteSpan: framing(run.frames[0], kitePoints(run)).span,
-    forces: new RunForces(run),
+    forces: runForces(run),
+    lines: new LineGrades(run),
     candidates: candidateQuantities(run),
     times: runTimes(run),
     path: kitePath(run),
@@ -568,7 +571,10 @@ interface RunNow {
   run: Run;
   span: number;
   kiteSpan: number;
-  forces: RunForces;
+  /** The forces drawn as arrows of which one so far is not zero. */
+  arrows: ForceArrows[];
+  /** What the lines can be coloured by so far. */
+  grades: LineGradeId[];
   metresPerNewton: number;
   /** The quantities worth a panel so far. */
   quantities: Quantity[];
@@ -582,19 +588,26 @@ interface RunNow {
   references: string[];
 }
 
-/** What drawing `derived`'s run needs now, showing `quantities` beside `references`. */
+/**
+ * What drawing `derived`'s run needs now, showing `quantities` beside `references` and
+ * offering the line colours of `lineColours` the run has so far.
+ */
 function runNow(
   derived: ReturnType<typeof derivedOf>,
   quantities: Quantity[],
   references: string[],
+  lineColours: LineGradeId[],
 ): RunNow {
+  const arrows = derived.forces.filter(({ largest }) => largest > 0);
   return {
     ...derived,
+    arrows,
+    grades: derived.lines.offered.filter((id) => lineColours.includes(id)),
     quantities,
     references,
     times: derived.times.values,
     path: derived.path?.values,
-    metresPerNewton: arrowScale(derived.forces, derived.kiteSpan),
+    metresPerNewton: arrowScale(arrows, derived.kiteSpan),
   };
 }
 
@@ -638,9 +651,9 @@ function RunScene({
   references,
 }: RunSceneProps) {
   const { scene } = theme;
-  const { run, forces, span, kiteSpan, metresPerNewton, times, path } = now;
+  const { run, span, kiteSpan, metresPerNewton, times, path } = now;
   const [orbit] = useState(finePointer);
-  const drawn = forces.arrows.filter(({ key }) => shownForces[key]);
+  const drawn = now.arrows.filter(({ key }) => shownForces[key]);
   const arrows = drawn.map((force) => ({
     key: force.key,
     ends: arrowEnds(run, force, frame, metresPerNewton),
@@ -741,8 +754,8 @@ function LoadedRun({
   const quantities = useSameQuantities(
     informativeQuantities(derived.candidates, controls.open_panels),
   );
-  const now = runNow(derived, quantities, referenceNames);
-  const { forces, times, path } = now;
+  const now = runNow(derived, quantities, referenceNames, controls.line_colours);
+  const { arrows, grades, times, path } = now;
   const [openedOn] = useState(now);
   const opening = useMemo(() => openingView(openedOn, controls), [openedOn, controls]);
   const { single } = run;
@@ -808,11 +821,11 @@ function LoadedRun({
     () => (selected ? partQuantities(run, selected) : []),
     [run, selected],
   );
-  const spring = view.forces.spring ? forces.spring : undefined;
-  const limit = spring?.limit;
+  const lines = view.lines ? derived.lines.get(view.lines)! : null;
+  const { low = 0, high = 0 } = lines ?? {};
   const segmentColors = useMemo(
-    () => spring && forceColors(spring.row(current), limit!, theme.forces),
-    [spring, current, limit, theme.forces],
+    () => (lines ? lineColors(lines.row(current), { low, high }, theme.forces) : undefined),
+    [lines, current, low, high, theme.forces],
   );
   const timed = Boolean(run.column("time"));
   const shownReferences = useMemo(
@@ -837,7 +850,7 @@ function LoadedRun({
       run={run}
       theme={theme}
       highlight={highlight}
-      forceColoured={Boolean(spring)}
+      forceColoured={lines !== null}
       inspecting={selected !== null}
       narrow={narrow}
       references={references}
@@ -868,9 +881,12 @@ function LoadedRun({
         {!narrow && legend}
         {controls.forces && (
           <ForceControls
-            forces={forces}
+            grades={grades}
+            lines={lines}
+            arrows={arrows}
             shown={view.forces}
             theme={theme}
+            onLines={(grade) => change({ lines: grade })}
             onChange={(shown) => change({ forces: shown })}
           />
         )}
