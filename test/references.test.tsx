@@ -5,6 +5,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { kitePath } from "../src/parts";
 import { runTimes } from "../src/quantities";
 import { decodeRun } from "../src/run";
+import { columnValues } from "../src/topology";
 import type { ViewerView } from "../src/view";
 import { fixture, retimedV3, V3_RUN } from "./fixtures";
 import { mountedViewer } from "./mounted";
@@ -115,6 +116,19 @@ describe("references beside a run", () => {
     expect(own.length).toBeGreaterThan(0);
     expect(referenceSeries("a second later")).toEqual(own);
     expect(referenceSeries("half speed")).toEqual([]);
+  });
+
+  it("plots a reference run's quantities on a selected part's panels", async () => {
+    const segment = columnValues<string>(v3Run.topology.segments, "name")[3];
+    await show({
+      data: v3,
+      references: [references[0]],
+      view: { selection: { kind: "segment", name: segment }, panels: [], panelsOpen: true },
+    });
+    expect(referenceSeries("a second later")).toEqual([
+      `segment:${segment}/force`,
+      `segment:${segment}/stretch`,
+    ]);
   });
 
   it("drops a hidden reference the host does not give, with a warning", async () => {

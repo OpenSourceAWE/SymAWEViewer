@@ -41,6 +41,7 @@ import {
   informativeQuantities,
   pumpingPower,
   nearestFrame,
+  partPanels,
   partQuantities,
   runForces,
   runTimes,
@@ -824,6 +825,10 @@ function LoadedRun({
     () => (selected ? partQuantities(run, selected) : []),
     [run, selected],
   );
+  const selectedPanels = useMemo(
+    () => (selected ? partPanels(selected, selectedQuantities) : []),
+    [selected, selectedQuantities],
+  );
   const lines = view.lines ? derived.lines.get(view.lines)! : null;
   const { low = 0, high = 0 } = lines ?? {};
   const segmentColors = useMemo(
@@ -957,6 +962,7 @@ function LoadedRun({
         frame={current}
         onSeek={(next) => moveTo(next, true)}
         panels={panels}
+        partPanels={selectedPanels}
         onPanelsChange={setPanels}
         open={view.panelsOpen}
         onOpenChange={(panelsOpen) => change({ panelsOpen })}

@@ -184,7 +184,7 @@ A run of more than one frame gets a scrubber and 2D panels under the 3D view, al
 
 A run of one frame, such as a steady state, has no timeline: the same quantities are listed under the 3D view as a table of name, value and unit.
 
-The panels open on the settings' `open_panels`, by default winch force, apparent wind, AoA, heading/course, tether length and depower/steering, and the list above them adds the run's other named scalar and vector columns and generic variables. Angles are shown in degrees, and a panel of heading, course or another angle held within one turn spans -180° to 180°. The list leaves out a column holding only zeros or NaN, unless a default panel opens on it.
+The panels open on the settings' `open_panels`, by default winch force, apparent wind, AoA, heading/course, tether length and depower/steering, and the list above them adds every other number the run logs: each scalar column, and each element of a vector column. The KiteUtils `sysstate.yaml` columns and `height`, `mechanical_power` and `flight_phase` have names and units; any other column is listed under the `name` and `unit` its column metadata gives, else under its own name and unitless. A list holding a value per position slot, such as `point_drag`, belongs to the points instead. Angles are shown in degrees, and a panel of heading, course or another angle held within one turn spans -180° to 180°. A force, power, energy or torque is shown in k from a thousand of its unit and in M from a million, such as kN and kW, all lines of a panel alike; CSV keeps the unprefixed unit. The list leaves out a column holding only zeros or NaN, unless a default panel opens on it.
 
 Three kinds of quantity are computed rather than read:
 
@@ -214,7 +214,7 @@ Each takes a `name`, unique among them, and one of `src`, `data` or `path`. A `s
 
 - **In the scene**, each reference draws its whole kite path in its colour. While the cursor's time lies within its times, a run also draws its structure at its frame nearest that time, in its colour faded towards the sky, and a bare path a marker at its kite. Outside its times only the path stays.
 - **In the legend**, each is named in its colour, a switch that hides and shows it everywhere. The names switched off are the view's `hiddenReferences`.
-- **On the panels**, a run that has a panel's quantities draws them dashed in its colour, over the run's time axis where their times overlap. Parts it shares with the run, such as a pinned segment of the same structure, compare too.
+- **On the panels**, a run that has a panel's quantities draws them dashed in its colour, over the run's time axis where their times overlap. Parts it shares with the run, such as a selected or pinned segment of the same structure, compare too.
 
 Times are compared as they are: a reference recorded from another start time is shifted by the host before it is handed over. The settings' `theme.references` sets their colours in order, their path width, how far a structure fades, and whether a run's structure is drawn at all. A reference that fails to load or repeats a name goes to `onError`, and the others are drawn.
 
@@ -222,15 +222,15 @@ Times are compared as they are: a reference recorded from another start time is 
 
 Click a point, a segment, the anchor of a winch or a wing's marker to open a side panel on it; click empty space or × to close it. The part you press is the one picked, even where a playing flight carries it off the pointer before you let go, and a click reaches 5 px beside the thin segments. The selected part's segments are drawn over the others at the settings' `highlight_width`. The panel gives the part's name and what the structure document says about it, such as a segment's role, rest length and tether, and its state at the time cursor, each with its unit:
 
-- **Point**: position, velocity and speed, from its slot of `X`/`Y`/`Z` and `VX`/`VY`/`VZ`.
-- **Segment**: the `spring_force` row that indexes it, its length between its two points, and its strain against its unstretched length, as the line colours take it.
+- **Point**: position, velocity and speed, from its slot of `X`/`Y`/`Z` and `VX`/`VY`/`VZ`, and its drag, from its slot of `point_drag`, else the length of its slot of `drag_force_*`.
+- **Segment**: the `spring_force` row that indexes it, its length between its two points, its rest length, and its stretch beyond that in mm and as strain, as the line colours take it. A segment of a tether a winch reels rests at an even share of the tether length `l_tether` that winch has out, any other at the rest length the document gives it; the former also shows its winch's tether length, winch force and reel-out speed.
 - **Wing**: position, velocity and speed of its origin, and roll, pitch and yaw from its quaternion.
 - **Winch**: its slot of tether length, reel-out speed, winch force and the winch settings.
-- **Tether**: the length of its segments together, its strain against the length its winch has out, or against its segments' rest lengths where no winch reels it, and the force in the segment at each end.
+- **Tether**: the length of its segments together, their rest length, stretch and strain together, and the force in the segment at each end.
 
 ![The inspector on a clicked tether segment: its role, points, rest length and tether, and its force, length and strain at 2 s](https://opensourceawe.github.io/SymAWEViewer/images/v3_inspect.png)
 
-A part the document names beside the selected one, such as a segment's tether or a winch's winch point, is a link to that part. **pin** adds a quantity as a 2D panel, named after its part, and **CSV** above the panels saves every panel's quantities over time, one row per frame, the time first.
+A part the document names beside the selected one, such as a segment's tether or a winch's winch point, is a link to that part. Selecting a part on a run of more than one frame puts its main quantities over the whole run first among the panels, until it is closed or another is selected: a point's height (position z) and drag, a segment's force and stretch, a tether's force at its start and stretch, a wing's height, and a winch's force and reel-out speed. **pin** keeps a quantity as a 2D panel, named after its part, and **CSV** above the panels saves every panel's quantities over time, one row per frame, the time first.
 
 The same data is yours to draw in your own layout:
 
@@ -242,10 +242,12 @@ The same data is yours to draw in your own layout:
 | `nearestFrame(times, time)` | the frame nearest a time |
 | `kiteAttitude(w, x, y, z)` | roll, pitch and yaw [rad] of a quaternion |
 | `run.column(name)` | any column of the run, for one not listed: `at(frame, slot)` and `row(frame)` |
-| `RunPanels`, `TimePanel` | the scrubber and the panels you hand it, or the table of a one-frame run, and one panel |
+| `RunPanels`, `TimePanel` | the scrubber and the panels you hand it, a selected part's first, or the table of a one-frame run, and one panel |
 | `run.provenance` | the run's `run` metadata key, decoded |
 | `panelsOfRun(choice, run, quantities, openPanels)` | the panels chosen on a run, or its defaults |
 | `partQuantities(run, part)` | the state over time of a point, segment, wing, winch or tether |
+| `partPanels(part, quantities)` | the panels selecting a part opens, as lists of quantity ids |
+| `inDisplayUnits(quantities)` | quantities of one panel in kN, kW and the like where they are large |
 | `partFacts(run, part)` | what the structure document says about a part |
 | `findQuantity(run, quantities, id)` | a quantity of the run or of a part, by its id |
 | `quantitiesCsv(times, header, quantities)` | quantities over time as CSV |
@@ -279,7 +281,7 @@ A flight opens following the kite, from beside it and towards the ground station
 
 Beside the scene a second view shows the kite in its own frame: the KA frame of its first wing, origin at the wing's origin, x from the leading edge back, y along the span and z from the bridle up. The kite stands still there while it flies, seen from ahead, so only its deformation moves and the bridle and canopy can be read through a figure eight. It shares the scene's highlight, selection and line colours, has its own orbit and "reset view", and stacks under the scene on a narrow screen. It needs the wing's orientation and origin in the log (`Qw`…`Qz` and the origin slots); the settings' `controls.body_view` turns it off.
 
-A readout in the corner gives kite speed [m/s], height [m], winch force [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the kite's mean z, is also a quantity the panels can show.
+A readout in the corner gives kite speed [m/s], height [m], winch force [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the run's `height` column or else the kite's mean z, is also a quantity the panels can show.
 
 The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed` behind a toggle above the scrubber, or `hidden` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `hidden` leaves it out.
 
@@ -324,7 +326,7 @@ record batch or an object of the columns below by name.
   those draw no point.
 - `spring_force` holds one force per row of the `segments` block, tension positive.
 - `aero_force_*` and `drag_force_*` hold one force per slot of `X`, `Y` and `Z`.
-- Any other `KiteUtils` `sysstate.yaml` column feeds the panels, its angles in radians as KiteUtils logs them. A column whose field metadata key `unit` says `deg` or `deg/s` is read in degrees instead; one declaring a unit the viewer cannot convert is left out of the panels with a console warning.
+- Any other numeric column feeds the panels, as [Time and panels](#time-and-panels) says. A `KiteUtils` `sysstate.yaml` angle is read in radians as KiteUtils logs it, or in degrees where its field metadata key `unit` says `deg` or `deg/s`; one declaring a unit the viewer cannot convert is left out of the panels with a console warning.
 - Schema metadata key `run`, optional, says how the run was made, as a JSON object: its `kind` of job, and whatever else the producer records, such as the SymbolicAWEModels job runner's kite, parameters, job key, runner version with its commits, and wall time. The viewer shows it under an info button in the toolbar over the scene's top-right corner, left of the inspector while one is open: the run's `note` from its structure document first, then the kind, then each plain entry, then a titled group for each object, its nested entries named by their path.
 
 The document is read against `schema/structure_schema.yml`, vendored from

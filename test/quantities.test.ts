@@ -2,6 +2,7 @@ import { Table, vectorFromArray } from "apache-arrow";
 import { describe, expect, it, vi } from "vitest";
 import {
   defaultPanels,
+  inDisplayUnits,
   kiteAttitude,
   nearestFrame,
   runQuantities,
@@ -11,7 +12,16 @@ import {
 import { decodeRun, Run } from "../src/run";
 import { Series } from "../src/series";
 import { connectivitySha } from "../src/topology";
-import { example, fixture, loopingV3Run, runOf, runOfTable, V3_RUN, v3Table } from "./fixtures";
+import {
+  example,
+  fixture,
+  listColumn,
+  loopingV3Run,
+  runOf,
+  runOfTable,
+  V3_RUN,
+  v3Table,
+} from "./fixtures";
 
 const run = decodeRun(fixture(V3_RUN));
 const quantities = runQuantities(run);
@@ -111,9 +121,81 @@ describe("runQuantities", () => {
     expect(quantity("var_15").label).toBe("var_15");
   });
 
+  it("offers any other number the run logs, named and with the unit its column gives", () => {
+    const ramp = (step: number) =>
+      vectorFromArray(Float64Array.from(run.frames, (_, frame) => frame * step));
+    const slots = raw("X").get(0).length;
+    const table = log.assign(new Table({
+      height: ramp(10),
+      mechanical_power: ramp(500),
+      flight_phase: ramp(1),
+      arm_twist: ramp(3),
+      winch_temperature: ramp(2),
+      point_drag: listColumn(Array.from(run.frames, () => Array(slots).fill(1))),
+    }));
+    const { metadata } = table.schema.fields.find(({ name }) => name === "winch_temperature")!;
+    metadata.set("name", "winch heat").set("unit", "K");
+    const found = runQuantities(runOfTable(table));
+    const of = (id: string) => found.find((candidate) => candidate.id === id)!;
+    expect(of("mechanical_power")).toMatchObject({ label: "mechanical power", unit: "W" });
+    expect(of("flight_phase")).toMatchObject({ label: "flight phase", unit: "-" });
+    expect(of("arm_twist")).toMatchObject({ label: "arm_twist", unit: "-" });
+    expect(of("winch_temperature")).toMatchObject({ label: "winch heat", unit: "K" });
+    expect(found.filter(({ id }) => id === "height")).toHaveLength(1);
+    expect(of("height").values[60]).toBe(600);
+    expect(found.map(({ column }) => column)).not.toContain("point_drag");
+  });
+
+  it("offers the KiteUtils columns it has no name for, but not the structure's", () => {
+    const ids = quantities.map(({ id }) => id);
+    expect(ids).toContain("turn_rate_x/1");
+    for (const structural of ["time", "X", "VZ", "drag_force_x", "spring_force", "Qw"]) {
+      expect(ids.filter((id) => id.split("/")[0] === structural)).toEqual([]);
+    }
+  });
+
   it("has only the kite's height for a run of positions only", () => {
     const positionsOnly = decodeRun(runOf(example("v3_psm_structure")));
     expect(runQuantities(positionsOnly).map(({ id }) => id)).toEqual(["height"]);
+  });
+});
+
+describe("inDisplayUnits", () => {
+  const of = (unit: string, ...values: number[]) =>
+    new Quantity({ id: unit, label: unit, unit }, Series.of(values));
+
+  it("shows forces from a thousand newtons in kN, and power from a thousand watts in kW", () => {
+    const [force] = inDisplayUnits([of("N", 300, -3200)]);
+    expect(force.unit).toBe("kN");
+    expect(Array.from(force.values)).toEqual([0.3, -3.2]);
+    expect(inDisplayUnits([of("W", 2.5e6)])[0]).toMatchObject({ unit: "MW" });
+    expect(inDisplayUnits([of("N", 999, NaN)])[0].unit).toBe("N");
+  });
+
+  it("gives every line of a panel the prefix the largest of them needs", () => {
+    const lines = inDisplayUnits([of("N", 10), of("N", 4000)]);
+    expect(lines.map(({ unit }) => unit)).toEqual(["kN", "kN"]);
+    expect(lines[0].values[0]).toBe(0.01);
+  });
+
+  it("moves a growing force to kN once it reaches a thousand newtons", () => {
+    const frames = { length: 1 };
+    const logged = [300, -3200];
+    const force = new Quantity(
+      { id: "N", label: "force", unit: "N" },
+      new Series(frames, (frame) => logged[frame]),
+    );
+    expect(inDisplayUnits([force])[0].unit).toBe("N");
+    frames.length = 2;
+    const [shown] = inDisplayUnits([force]);
+    expect(shown.unit).toBe("kN");
+    expect(Array.from(shown.values)).toEqual([0.3, -3.2]);
+  });
+
+  it("leaves lengths, speeds and angles as they are", () => {
+    for (const unit of ["m", "m/s", "deg", "-"]) {
+      expect(inDisplayUnits([of(unit, 5000)])[0].unit).toBe(unit);
+    }
   });
 });
 

@@ -88,6 +88,11 @@ export class Series {
     return this.store.entry(frame);
   }
 
+  /** `transform` of each frame's first value, as a series of its own. */
+  map(transform: (value: number) => number): Series {
+    return new Series(this.run, (frame) => transform(this.at(frame)));
+  }
+
   /** Value `slot` of each frame, as a series of its own. */
   component(slot: number): Series {
     return new Series(this.run, (frame) => this.at(frame, slot));
