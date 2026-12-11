@@ -337,6 +337,9 @@ definitions:
       readout:
         description: Kite speed, height, winch force, pumping power and its cycle average, and time at the cursor, over the scene.
         type: boolean
+      body_view:
+        description: A second view beside the scene, of the kite in its own frame seen from ahead, where the run logs the wing's orientation.
+        type: boolean
       panels:
         description: "open: the 2D panels show; collapsed: they start folded behind a toggle; hidden: left out."
         enum: [open, collapsed, hidden]

@@ -7,8 +7,15 @@ import {
   type RefObject,
 } from "react";
 import { Canvas } from "@react-three/fiber";
+import { BodyView, bodyFrames } from "./BodyView";
 import { ForceControls, type ForcesShown } from "./ForceControls";
-import { ForceArrowsView, framing, lineColors, Structure } from "./Structure";
+import {
+  ForceArrowsView,
+  framing,
+  lineColors,
+  Structure,
+  type StructureMarks,
+} from "./Structure";
 import { lineGrade, runGrades, type LineGradeId } from "./lines";
 import { boxStyle, buttonStyle, selectStyle, themeFont } from "./chrome";
 import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
@@ -117,14 +124,24 @@ export interface SymAWEViewerProps {
 
 const NO_REFERENCES: Reference[] = [];
 
-/** Below this scene width [px] actions show icons alone and the legend moves under the scene. */
+/**
+ * Below this viewer width [px] actions show icons alone, the legend moves under the scene
+ * and the body view stands under the scene rather than beside it.
+ */
 const NARROW = 720;
 
 const fill: CSSProperties = { position: "relative", width: "100%", height: "100%" };
 
 const column: CSSProperties = { ...fill, display: "flex", flexDirection: "column" };
 
-const sceneStyle: CSSProperties = { position: "relative", flex: "1 1 0", minHeight: 0 };
+const viewsStyle: CSSProperties = { display: "flex", flex: "1 1 0", minHeight: 0 };
+
+const sceneStyle: CSSProperties = {
+  position: "relative",
+  flex: "3 1 0",
+  minWidth: 0,
+  minHeight: 0,
+};
 
 const centred: CSSProperties = {
   ...fill,
@@ -614,15 +631,13 @@ interface RunSceneProps {
   onCamera: (camera: CameraView) => void;
   /** Called on a double-click; none to ignore it. */
   onDoubleClick?: () => void;
-  highlight: PointGroup | null;
-  onHighlight: (group: PointGroup | null) => void;
-  selected: Part | null;
-  /** Called with the part clicked, or null on a click beside the structure; none to ignore clicks. */
-  onSelect?: (part: Part | null) => void;
-  segmentColors?: Float32Array;
+  /** What the structure highlights and colours, and what a click on it does. */
+  marks: StructureMarks;
   shownForces: ForcesShown;
   /** The references drawn beside the run. */
   references: ColouredReference[];
+  /** Whether the camera may be orbited. */
+  orbit: boolean;
 }
 
 /** The 3D scene of `run` at `frame`: sky, ground, structure, force arrows, trail and camera. */
@@ -636,17 +651,13 @@ function RunScene({
   camera,
   onCamera,
   onDoubleClick,
-  highlight,
-  onHighlight,
-  selected,
-  onSelect,
-  segmentColors,
+  marks,
   shownForces,
   references,
+  orbit,
 }: RunSceneProps) {
   const { scene } = theme;
   const { span, kiteSpan, metresPerNewton, times, path } = fixed;
-  const [orbit] = useState(finePointer);
   const kite = path.length > 0;
   const arrows = useMemo(
     () =>
@@ -673,20 +684,7 @@ function RunScene({
       <color attach="background" args={[scene.sky]} />
       {scene.fog && <fog attach="fog" args={[scene.sky, scene.fog.near, scene.fog.far]} />}
       <Lights scene={scene} />
-      <Structure
-        run={run}
-        frame={run.frames[frame]}
-        theme={theme}
-        highlight={highlight}
-        onPick={(pick: PointPick) => onHighlight(nextGroup(pick, highlight))}
-        segmentColors={segmentColors}
-        selected={selected}
-        onSelect={onSelect}
-        onMiss={() => {
-          onHighlight(null);
-          onSelect?.(null);
-        }}
-      />
+      <Structure run={run} frame={run.frames[frame]} theme={theme} {...marks} />
       {arrows.map(({ key, ends }) => (
         <ForceArrowsView
           key={key}
@@ -812,8 +810,13 @@ function LoadedRun({
     step: moving ? step : undefined,
     speed: controls.speed && moving ? faster : undefined,
   }, box);
-  const [sceneBox, sceneWidth] = useWidth();
-  const narrow = sceneWidth < NARROW;
+  const [viewsBox, viewsWidth] = useWidth();
+  const narrow = viewsWidth < NARROW;
+  const [orbit] = useState(finePointer);
+  const body = useMemo(
+    () => (controls.body_view ? bodyFrames(run) : undefined),
+    [run, controls.body_view],
+  );
 
   const { panels } = view;
   const setPanels = (next: string[][]) => change({ panels: next });
@@ -872,72 +875,92 @@ function LoadedRun({
       onToggleReference={toggleReference}
     />
   );
+  const marks: StructureMarks = {
+    highlight,
+    onPick: (pick: PointPick) => setHighlight(nextGroup(pick, highlight)),
+    segmentColors,
+    selected,
+    onSelect: controls.inspector ? setSelected : undefined,
+    onMiss: () => {
+      setHighlight(null);
+      if (controls.inspector) setSelected(null);
+    },
+  };
 
   return (
     <>
-      <div ref={sceneBox} style={sceneStyle}>
-        <RunScene
-          run={run}
-          fixed={fixed}
-          theme={theme}
-          frame={current}
-          cleared={cleared}
-          backwards={backwards}
-          camera={view.camera}
-          onCamera={(camera) => change({ camera })}
-          onDoubleClick={controls.reset_view ? resetCamera : undefined}
-          highlight={highlight}
-          onHighlight={setHighlight}
-          selected={selected}
-          onSelect={controls.inspector ? setSelected : undefined}
-          segmentColors={segmentColors}
-          shownForces={view.forces}
-          references={shownReferences}
-        />
-        {!narrow && legend}
-        {controls.forces && (
-          <ForceControls
-            grades={grades}
-            lines={lines}
-            arrows={arrows}
-            shown={view.forces}
-            theme={theme}
-            onLines={(grade) => change({ lines: grade })}
-            onChange={(shown) => change({ forces: shown })}
-          />
-        )}
-        {selected && (
-          <Inspector
+      <div ref={viewsBox} style={{ ...viewsStyle, flexDirection: narrow ? "column" : "row" }}>
+        <div style={sceneStyle}>
+          <RunScene
             run={run}
-            part={selected}
-            quantities={selectedQuantities}
-            frame={current}
-            pinned={new Set(panels.flat())}
-            onPin={
-              controls.pin && lastFrame > 0 ? (id) => setPanels([...panels, [id]]) : undefined
-            }
-            onSelect={setSelected}
-            onClose={() => setSelected(null)}
+            fixed={fixed}
             theme={theme}
-          />
-        )}
-        <Toolbar
-          actions={actions}
-          press={(action) => action.onClick(view, run)}
-          note={controls.info ? run.topology.metadata.note : undefined}
-          provenance={controls.info ? run.provenance : undefined}
-          theme={theme}
-          narrow={narrow}
-          besideInspector={selected !== null}
-        />
-        {controls.readout && lastFrame > 0 && (
-          <FlightReadout
-            quantities={quantities}
-            times={times}
-            timed={timed}
+            frame={current}
+            cleared={cleared}
             backwards={backwards}
+            camera={view.camera}
+            onCamera={(camera) => change({ camera })}
+            onDoubleClick={controls.reset_view ? resetCamera : undefined}
+            marks={marks}
+            shownForces={view.forces}
+            references={shownReferences}
+            orbit={orbit}
+          />
+          {!narrow && legend}
+          {controls.forces && (
+            <ForceControls
+              grades={grades}
+              lines={lines}
+              arrows={arrows}
+              shown={view.forces}
+              theme={theme}
+              onLines={(grade) => change({ lines: grade })}
+              onChange={(shown) => change({ forces: shown })}
+            />
+          )}
+          {selected && (
+            <Inspector
+              run={run}
+              part={selected}
+              quantities={selectedQuantities}
+              frame={current}
+              pinned={new Set(panels.flat())}
+              onPin={
+                controls.pin && lastFrame > 0 ? (id) => setPanels([...panels, [id]]) : undefined
+              }
+              onSelect={setSelected}
+              onClose={() => setSelected(null)}
+              theme={theme}
+            />
+          )}
+          <Toolbar
+            actions={actions}
+            press={(action) => action.onClick(view, run)}
+            note={controls.info ? run.topology.metadata.note : undefined}
+            provenance={controls.info ? run.provenance : undefined}
+            theme={theme}
+            narrow={narrow}
+            besideInspector={selected !== null}
+          />
+          {controls.readout && lastFrame > 0 && (
+            <FlightReadout
+              quantities={quantities}
+              times={times}
+              timed={timed}
+              backwards={backwards}
+              frame={current}
+              theme={theme}
+            />
+          )}
+        </div>
+        {body && (
+          <BodyView
+            run={run}
+            frames={body}
             frame={current}
             theme={theme}
+            orbit={orbit}
+            marks={marks}
           />
         )}
       </div>
