@@ -16,6 +16,7 @@ import {
   runTimes,
 } from "../src/quantities";
 import { ForceControls, NO_FORCES_SHOWN } from "../src/ForceControls";
+import { lineGrade, runGrades } from "../src/lines";
 import { Inspector } from "../src/Inspector";
 import { FlightReadout, readoutValues } from "../src/Readout";
 import { DEFAULT_SETTINGS, resolveSettings, type Controls } from "../src/settings";
@@ -195,9 +196,12 @@ describe("the boxes over the scene", () => {
   const boxes = {
     forces: (
       <ForceControls
-        forces={runForces(run)}
-        shown={{ ...NO_FORCES_SHOWN, spring: true }}
+        grades={runGrades(run)}
+        lines={lineGrade(run, "force")!}
+        arrows={runForces(run)}
+        shown={NO_FORCES_SHOWN}
         theme={theme}
+        onLines={() => {}}
         onChange={() => {}}
       />
     ),

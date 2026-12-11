@@ -37,6 +37,22 @@ const forceToggle = (label: string) =>
     .find((element) => element.textContent?.includes(label))
     ?.querySelector("input") ?? null;
 
+/** The list choosing what colours the lines. */
+const lineChoice = () =>
+  [...container().querySelectorAll("label")]
+    .find((element) => element.textContent?.startsWith("colour"))
+    ?.querySelector("select") ?? null;
+
+/** Colours the lines by `grade`, or by role for "", as a user picks it from the list. */
+async function colourLinesBy(grade: string) {
+  const select = lineChoice()!;
+  await act(async () => {
+    select.value = grade;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle();
+}
+
 /** The colours of the structure's segments, as drawn. */
 function segmentColours(): number[] {
   const lines: LineSegments2[] = [];
@@ -87,7 +103,8 @@ describe("the viewer's view", () => {
   it("round-trips through JSON and opens again as it was", async () => {
     const views: ViewerView[] = [];
     await show({ data: v3, onViewChange: (view) => views.push(view) });
-    await click(forceToggle("spring force"));
+    await colourLinesBy("strain");
+    await click(forceToggle("aero force arrows"));
     await scrubTo(20);
     const view = views.at(-1)!;
     const copy = JSON.parse(JSON.stringify(view));
@@ -103,7 +120,8 @@ describe("the viewer's view", () => {
       actions: [{ label: "share", onClick: (shown) => pressed.push(shown) }],
     });
     expect(scrubberFrame()).toBe(20);
-    expect(forceToggle("spring force")!.checked).toBe(true);
+    expect(lineChoice()!.value).toBe("strain");
+    expect(forceToggle("aero force arrows")!.checked).toBe(true);
     await click(find('[aria-label="share"]'));
     expect(pressed).toEqual([view]);
     expect(reported).toEqual([]);
@@ -167,24 +185,38 @@ describe("the viewer's view", () => {
     expect(dropped[0]).toMatch(/: panel no_such_column, selection, wobble$/);
   });
 
-  it("puts the segments back in their role colours when spring force goes off", async () => {
+  it("puts the segments back in their role colours when the lines go back to role", async () => {
     await show({ data: v3 });
     const roles = segmentColours();
-    await click(forceToggle("spring force"));
-    expect(segmentColours()).not.toEqual(roles);
-    await click(forceToggle("spring force"));
+    await colourLinesBy("force");
+    const byForce = segmentColours();
+    expect(byForce).not.toEqual(roles);
+    await colourLinesBy("peak");
+    expect(segmentColours()).not.toEqual(byForce);
+    await colourLinesBy("");
     expect(segmentColours()).toEqual(roles);
   });
 
-  it("opens a new run with the forces off, unless its view says otherwise", async () => {
+  it("opens a new run in role colours with no arrows, unless its view says otherwise", async () => {
     await show({ data: v3 });
-    await click(forceToggle("spring force"));
-    expect(forceToggle("spring force")!.checked).toBe(true);
+    await colourLinesBy("force");
     await show({ data: v3.slice() });
-    expect(forceToggle("spring force")!.checked).toBe(false);
+    expect(lineChoice()!.value).toBe("");
+    expect(forceToggle("aero force arrows")!.checked).toBe(false);
 
-    await show({ data: v3.slice(), initialView: { forces: { spring: true } } });
-    expect(forceToggle("spring force")!.checked).toBe(true);
+    await show({ data: v3.slice(), initialView: { lines: "slack", forces: { aero: true } } });
+    expect(lineChoice()!.value).toBe("slack");
+    expect(forceToggle("aero force arrows")!.checked).toBe(true);
+  });
+
+  it("offers only the grades the settings list, and drops another from a view", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const settings = { controls: { line_colours: ["strain", "drag"] } } as never;
+    await show({ data: v3, settings, initialView: { lines: "force" } });
+    const offered = [...lineChoice()!.querySelectorAll("option")].map(({ value }) => value);
+    expect(offered).toEqual(["", "strain"]);
+    expect(lineChoice()!.value).toBe("");
+    expect(warn.mock.calls.map(String)).toContainEqual(expect.stringMatching(/dropped .*: lines$/));
   });
 
   /** Moves the orbit controls' target to `point`, as a pan by the user does. */
@@ -204,7 +236,7 @@ describe("the viewer's view", () => {
     const put = new THREE.Vector3(3, 40, -7);
     await pan(() => put);
     await scrubTo(30);
-    await click(forceToggle("spring force"));
+    await colourLinesBy("force");
     expect(target()).toEqual(put);
   });
 
@@ -220,7 +252,7 @@ describe("the viewer's view", () => {
     const { camera } = views.at(-1)!;
     expect(camera.mode).toBe("follow");
     await scrubTo(40);
-    await click(forceToggle("spring force"));
+    await colourLinesBy("force");
     expect(views.at(-1)!.camera).toEqual(camera);
     const kite = threePoint(kiteAt(kitePath(decodeRun(v3)), 40));
     expect(target().distanceTo(kite.add(threePoint(camera.target)))).toBeLessThan(1e-3);

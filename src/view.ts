@@ -7,8 +7,9 @@ import {
   findQuantity,
   nearestFrame,
   type Quantity,
-  type RunForces,
+  type ForceArrows,
 } from "./quantities";
+import type { LineGradeId } from "./lines";
 import type { Controls } from "./settings";
 import { boxFraming, frameBox, framing } from "./Structure";
 import { isRecord, type Run } from "./topology";
@@ -41,7 +42,9 @@ export interface ViewerView {
   panels: string[][];
   /** Whether the panels are unfolded. */
   panelsOpen: boolean;
-  /** Which of the run's forces are drawn. */
+  /** What the lines are coloured by, null for their roles. */
+  lines: LineGradeId | null;
+  /** Which of the run's force arrows are drawn. */
   forces: ForcesShown;
   /** The names of the references hidden; every other reference is drawn. */
   hiddenReferences: string[];
@@ -59,7 +62,9 @@ export interface ViewContext {
   /** The time of each frame, as `runTimes` gives them. */
   times: Float64Array;
   quantities: Quantity[];
-  forces: RunForces;
+  arrows: ForceArrows[];
+  /** What the lines can be coloured by. */
+  grades: LineGradeId[];
   /** The kite's position in every frame, as `kitePath` gives it. */
   path: Float32Array;
   /** The names of the references the host gives. */
@@ -170,6 +175,7 @@ export function openingView(context: ViewContext, controls: Controls): ViewerVie
     selection: null,
     panels: defaultPanels(quantities, controls.open_panels),
     panelsOpen: controls.panels === "open",
+    lines: null,
     forces: NO_FORCES_SHOWN,
     hiddenReferences: [],
   };
@@ -217,10 +223,14 @@ const CHECKS: { [Field in keyof ViewerView]: Check<ViewerView[Field]> } = {
       .filter((panel) => panel.length > 0);
   },
   panelsOpen: isBoolean,
-  forces: (given, { forces }, { forces: opening }, drop) => {
+  lines: (given, { grades }) =>
+    given === null || grades.includes(given as LineGradeId)
+      ? (given as LineGradeId | null)
+      : undefined,
+  forces: (given, { arrows }, { forces: opening }, drop) => {
     if (!isRecord(given)) return undefined;
-    const offered = { spring: Boolean(forces.spring), aero: false, drag: false };
-    forces.arrows.forEach(({ key }) => (offered[key] = true));
+    const offered = { aero: false, drag: false };
+    arrows.forEach(({ key }) => (offered[key] = true));
     const shown = { ...opening };
     for (const [key, value] of Object.entries(given)) {
       if (!Object.hasOwn(offered, key) || typeof value !== "boolean") drop(`forces.${key}`);

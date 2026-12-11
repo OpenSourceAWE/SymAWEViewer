@@ -231,13 +231,13 @@ definitions:
         additionalProperties: false
         properties:
           unloaded:
-            description: A segment carrying no spring force.
+            description: A line at the bottom of its colour scale.
             $ref: "#/definitions/colour"
           tension:
-            description: Evenly spaced from just above zero to the most tensile force of the scale.
+            description: Evenly spaced from just above the bottom of a line colour scale to its top.
             $ref: "#/definitions/colours"
           compression:
-            description: Evenly spaced from just below zero to the most compressive force of the scale.
+            description: Evenly spaced from just below zero to minus the top of a line colour scale.
             $ref: "#/definitions/colours"
           aero:
             description: The arrows of the aerodynamic force.
@@ -306,8 +306,16 @@ definitions:
         description: The button returning the camera to where it started, greyed while it is there, and double-click doing the same.
         type: boolean
       forces:
-        description: The toggles drawing spring force colours and force arrows.
+        description: The box colouring the lines and toggling the force arrows.
         type: boolean
+      line_colours:
+        description: >
+          What that box offers to colour the lines by, of force, stress, strain,
+          peak (share of the line's own peak force), slack and drag; a grade the
+          run lacks is not offered.
+        type: array
+        items:
+          enum: [force, stress, strain, peak, slack, drag]
       add_panel:
         description: The list adding a quantity as a 2D panel, and the × removing one.
         type: boolean
