@@ -27,10 +27,10 @@ const BEAM_KITE = [
   { zoom: 3 },
 ];
 
-/** The V3 flight paused at 2 s, as it opens following the kite, with spring forces and aero arrows. */
+/** The V3 flight paused at 2 s, as it opens following the kite, with line forces and aero arrows. */
 async function flightWithForces(viewer) {
   await viewer.getByLabel("time").fill("40");
-  await viewer.getByLabel("spring force").check();
+  await viewer.getByLabel("colour").selectOption("force");
   await viewer.getByLabel("aero force arrows").check();
 }
 

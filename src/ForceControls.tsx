@@ -1,24 +1,29 @@
 import type { CSSProperties, ReactNode } from "react";
-import { boxStyle, themeBorder } from "./chrome";
-import type { RunForces, SpringForces } from "./quantities";
+import { boxStyle, selectStyle, themeBorder } from "./chrome";
+import { gradeLabel, type LineGrade, type LineGradeId } from "./lines";
+import type { ForceArrows } from "./quantities";
 import { DEFAULT_THEME, type ForceColours, type Theme } from "./settings";
 
-/** Which of a run's forces are drawn. */
+/** Which of a run's force arrows are drawn. */
 export interface ForcesShown {
-  spring: boolean;
   aero: boolean;
   drag: boolean;
 }
 
-/** The forces drawn when a run opens: none, so segments wear their role colours. */
-export const NO_FORCES_SHOWN: ForcesShown = { spring: false, aero: false, drag: false };
+/** The arrows drawn when a run opens: none. */
+export const NO_FORCES_SHOWN: ForcesShown = { aero: false, drag: false };
 
-/** The forces to offer, which of them are shown, and where a toggle reports the new choice. */
+/** What the lines can be coloured by and the arrows offered, and what is chosen. */
 export interface ForceControlsProps {
-  forces: RunForces;
+  /** The grades to offer, in order. */
+  grades: LineGradeId[];
+  /** The grade the lines wear, null for their role colours. */
+  lines: LineGrade | null;
+  arrows: ForceArrows[];
   shown: ForcesShown;
   /** The default theme where not given. */
   theme?: Theme;
+  onLines: (grade: LineGradeId | null) => void;
   onChange: (shown: ForcesShown) => void;
 }
 
@@ -36,6 +41,9 @@ const scaleEndsStyle: CSSProperties = {
 };
 
 const newtons = (force: number) => `${Math.round(force)} N`;
+
+/** `value` of `grade` in its unit, to a tenth. */
+const reading = (value: number, { scale }: LineGrade) => (value * scale).toFixed(1);
 
 interface ToggleProps {
   label: string;
@@ -61,15 +69,23 @@ function Toggle({ label, checked, onChange, children }: ToggleProps) {
   );
 }
 
-/** The CSS gradient of the spring force scale, from most compressive to most tensile. */
-export function springGradient({ compression, unloaded, tension }: ForceColours): string {
-  const stops = [...compression].reverse().concat(unloaded, tension);
+/**
+ * The CSS gradient of a line colour scale, from its bottom to its top, or from minus its
+ * top through zero when `compressive`.
+ */
+export function lineGradient(
+  { compression, unloaded, tension }: ForceColours,
+  compressive: boolean,
+): string {
+  const stops = [...(compressive ? [...compression].reverse() : []), unloaded, ...tension];
   return `linear-gradient(to right, ${stops.join(", ")})`;
 }
 
-/** The scale of the spring force, and the range the run really reaches. */
-function SpringLegend({ spring, theme }: { spring: SpringForces; theme: Theme }) {
-  const { limit, min, max } = spring;
+/** The scale of `grade`, and the range the run really reaches. */
+function LineLegend({ grade, theme }: { grade: LineGrade; theme: Theme }) {
+  const compressive = grade.min < 0;
+  const [bottom, top] = grade.ends ?? [reading(grade.low, grade), reading(grade.high, grade)];
+  const unit = grade.ends ? "" : ` ${grade.unit}`;
   return (
     <div style={{ margin: "0.2rem 0 0.3rem" }}>
       <div
@@ -77,44 +93,71 @@ function SpringLegend({ spring, theme }: { spring: SpringForces; theme: Theme })
           height: 8,
           borderRadius: theme.surface.radius,
           border: themeBorder(theme),
-          background: springGradient(theme.forces),
+          background: lineGradient(theme.forces, compressive),
         }}
       />
       <div style={{ ...scaleEndsStyle, color: theme.text.ink }}>
-        <span>-{newtons(limit)}</span>
-        <span>0</span>
-        <span>+{newtons(limit)}</span>
+        {compressive && <span>-{top}</span>}
+        <span>{bottom}</span>
+        <span>
+          {top}
+          {unit}
+        </span>
       </div>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem" }}>
-        <span>compression</span>
-        <span>tension</span>
-      </div>
-      <div>
-        run {Math.round(min)} to {newtons(max)}
-      </div>
+      {!grade.ends && (
+        <div>
+          run {reading(grade.min, grade)} to {reading(grade.max, grade)}
+          {unit}
+        </div>
+      )}
     </div>
   );
 }
 
-/** A toggle per force `forces` offers, with the legend of each one shown. */
+/** A choice of what colours the lines among `grades`, with the legend of the one chosen. */
+function LineChoice({ grades, lines, theme, onLines }: {
+  grades: LineGradeId[];
+  lines: LineGrade | null;
+  theme: Theme;
+  onLines: (grade: LineGradeId | null) => void;
+}) {
+  return (
+    <div>
+      <label>
+        colour{" "}
+        <select
+          value={lines?.id ?? ""}
+          onChange={(event) => onLines((event.target.value || null) as LineGradeId | null)}
+          style={selectStyle(theme)}
+        >
+          <option value="">by role</option>
+          {grades.map((id) => (
+            <option key={id} value={id}>
+              {gradeLabel(id)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {lines && <LineLegend grade={lines} theme={theme} />}
+    </div>
+  );
+}
+
+/** A choice of what colours the lines, and a toggle per force arrow `arrows` offers. */
 export function ForceControls({
-  forces,
+  grades,
+  lines,
+  arrows,
   shown,
   theme = DEFAULT_THEME,
+  onLines,
   onChange,
 }: ForceControlsProps) {
-  const { spring, arrows } = forces;
-  if (!spring && arrows.length === 0) return null;
+  if (grades.length === 0 && arrows.length === 0) return null;
   return (
     <div style={{ ...placeStyle, ...boxStyle(theme) }}>
-      {spring && (
-        <Toggle
-          label="spring force"
-          checked={shown.spring}
-          onChange={(checked) => onChange({ ...shown, spring: checked })}
-        >
-          <SpringLegend spring={spring} theme={theme} />
-        </Toggle>
+      {grades.length > 0 && (
+        <LineChoice grades={grades} lines={lines} theme={theme} onLines={onLines} />
       )}
       {arrows.map(({ key, label, largest }) => (
         <Toggle

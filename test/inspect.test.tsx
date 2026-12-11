@@ -17,6 +17,7 @@ import {
   example,
   fixture,
   listColumn,
+  reelingV3Run,
   runOf,
   V3_RUN,
   withColumns,
@@ -145,6 +146,19 @@ describe("the state of a selected part of the V3 run", () => {
     expect(stateOf(part, "force_end_point").value).toBeCloseTo(logged("winch_force", 0), 3);
     const kiteEnd = logged("spring_force", segmentNames.indexOf("1_seg_1"));
     expect(stateOf(part, "force_start_point")).toEqual({ value: kiteEnd, unit: "N" });
+  });
+
+  it("keeps the strain of a reeled tether and its segments as the winch reels out", () => {
+    const reeling = reelingV3Run(2);
+    const last = run.frames.length - 1;
+    const strain = (of: typeof run, part: Part) =>
+      partQuantities(of, part).find(({ id }) => id.endsWith("/strain"))!.values[last];
+    for (const part of [
+      { kind: "tether", name: "1" },
+      { kind: "segment", name: "1_seg_3" },
+    ] as Part[]) {
+      expect(strain(reeling, part)).toBeCloseTo(strain(run, part), 4);
+    }
   });
 
   it("has no state for a part the run does not hold", () => {
