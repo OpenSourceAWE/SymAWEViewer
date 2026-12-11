@@ -272,12 +272,14 @@ export function kiteAttitude(w: number, x: number, y: number, z: number) {
   };
 }
 
+/** An orientation as the quaternion `w, x, y, z`. */
+export type Quaternion = readonly [number, number, number, number];
+
 /** A reader of the quaternion per frame of orientation slot `slot`, if the log holds one. */
-function quaternionAt(run: Run, slot = 0) {
+export function quaternionAt(run: Run, slot = 0): ((frame: number) => Quaternion) | undefined {
   const [w, x, y, z] = ["Qw", "Qx", "Qy", "Qz"].map((name) => run.column(name));
   if (!w || !x || !y || !z || w.width <= slot) return undefined;
-  return (frame: number) =>
-    [w.at(frame, slot), x.at(frame, slot), y.at(frame, slot), z.at(frame, slot)] as const;
+  return (frame) => [w.at(frame, slot), x.at(frame, slot), y.at(frame, slot), z.at(frame, slot)];
 }
 
 const ANGLES = ["roll", "pitch", "yaw"] as const;

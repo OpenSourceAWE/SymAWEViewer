@@ -2,16 +2,21 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type * as THREE from "three";
 import type { RootState } from "@react-three/fiber";
 
-/** A canvas the viewer rendered: what it holds, and whether it is still mounted. */
+/**
+ * A canvas the viewer rendered: what it holds, whether it is still mounted, and its scene
+ * and three.js state once drawn.
+ */
 export interface StubCanvas {
   content: ReactNode;
   camera?: object;
   mounted: boolean;
+  scene?: THREE.Scene;
+  state?: RootState;
 }
 
 /**
- * The canvases the viewer rendered, drawn by the test renderer when a test settles, and
- * the scene and three.js state of the one drawn last.
+ * The canvases the viewer rendered, in the order they mounted, drawn by the test renderer
+ * when a test settles, and the scene and three.js state of the first: the main view.
  */
 export const drawn = {
   canvases: [] as StubCanvas[],
@@ -24,8 +29,8 @@ export const drawn = {
  * `vi.mock("@react-three/fiber", ...)`, as no DOM test environment has WebGL.
  */
 export function stubFiber(fiber: typeof import("@react-three/fiber")) {
-  function Probe() {
-    drawn.state = fiber.useThree();
+  function Probe({ canvas }: { canvas: StubCanvas }) {
+    canvas.state = fiber.useThree();
     return null;
   }
 
@@ -34,7 +39,7 @@ export function stubFiber(fiber: typeof import("@react-three/fiber")) {
     canvas.current.content = (
       <>
         {children}
-        <Probe />
+        <Probe canvas={canvas.current} />
       </>
     );
     useEffect(() => {
