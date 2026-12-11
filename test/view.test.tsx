@@ -33,6 +33,11 @@ const {
   remount,
 } = mountedViewer();
 
+const bodyFrameButton = () =>
+  [...container().querySelectorAll("button")].find(
+    (button) => button.textContent === "body frame",
+  ) ?? null;
+
 const forceToggle = (label: string) =>
   [...container().querySelectorAll("label")]
     .find((element) => element.textContent?.includes(label))
@@ -420,6 +425,7 @@ describe("the body view", () => {
 
   it("holds the kite still while it flies, seen from ahead", async () => {
     await show({ data: v3 });
+    await click(bodyFrameButton());
     expect(drawn.canvases).toHaveLength(2);
     const [world, body] = drawn.canvases;
     const before = { world: kiteDrawn(world), body: kiteDrawn(body) };
@@ -434,5 +440,25 @@ describe("the body view", () => {
   it("is left out when the settings turn it off", async () => {
     await show({ data: v3, settings: { controls: { body_view: false } } });
     expect(drawn.canvases).toHaveLength(1);
+    expect(bodyFrameButton()).toBeNull();
+  });
+});
+
+describe("the scene on a phone", () => {
+  it("keeps the whole view until the body view is asked for", async () => {
+    await show({ data: v3 });
+    expect(drawn.canvases).toHaveLength(1);
+    expect(bodyFrameButton()!.getAttribute("aria-pressed")).toBe("false");
+    await click(bodyFrameButton());
+    expect(drawn.canvases).toHaveLength(2);
+    await click(bodyFrameButton());
+    expect(drawn.canvases).toHaveLength(1);
+  });
+
+  it("folds the line colours and force arrows to a button until opened", async () => {
+    await show({ data: v3 });
+    const folded = find<HTMLDetailsElement>("details:has(select)")!;
+    expect(folded.open).toBe(false);
+    expect(folded.querySelector("summary")!.textContent).toBe("forces");
   });
 });
