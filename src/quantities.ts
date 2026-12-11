@@ -110,9 +110,6 @@ const COLUMNS: ColumnSpec[] = [
 /** Air density the aero coefficients are referred to [kg/m³], ISA at sea level. */
 const AIR_DENSITY = 1.225;
 
-/** The share of a run's spring forces the colour scale spans; the largest rest saturate. */
-const SPRING_SCALE_SHARE = 0.999;
-
 /** The longest force arrow of a run, as a share of the kite's span. */
 const LONGEST_ARROW_SHARE = 0.5;
 
@@ -121,18 +118,6 @@ const ARROW_COLUMNS = [
   { key: "aero", column: "aero_force", label: "aero force arrows" },
   { key: "drag", column: "drag_force", label: "drag force arrows" },
 ] as const;
-
-/** Each frame's force on every segment. */
-export interface SpringForces {
-  /** One row per frame, one force per segment [N], tension positive. */
-  rows: ArrayLike<number>[];
-  /** The most compressive force of the run [N]. */
-  min: number;
-  /** The most tensile force of the run [N]. */
-  max: number;
-  /** The force either side of zero at which the colour scale saturates [N]. */
-  limit: number;
-}
 
 /** A force of each slot of each frame, drawn as arrows from the slot's position. */
 export interface ForceArrows {
@@ -146,19 +131,13 @@ export interface ForceArrows {
   largest: number;
 }
 
-/** The forces of a run that can be drawn on its structure. */
-export interface RunForces {
-  spring?: SpringForces;
-  arrows: ForceArrows[];
-}
-
 /** The quantity's label, preceded by the part it belongs to. */
 export function quantityLabel({ label, of }: Quantity): string {
   return of ? `${of} ${label}` : label;
 }
 
 /** Each row of list column `name` as an array, or undefined without the column. */
-function listRows(run: Run, name: string): ArrayLike<number>[] | undefined {
+export function listRows(run: Run, name: string): ArrayLike<number>[] | undefined {
   const column = run.table.getChild(name);
   if (!column || !DataType.isList(column.type)) return undefined;
   return Array.from({ length: run.table.numRows }, (_, frame) => column.get(frame).toArray());
@@ -498,31 +477,10 @@ export function runQuantities(run: Run, openPanels: string[][] = OPEN_PANELS): Q
 }
 
 /** The rows of `spring_force`, where each holds a force per segment. */
-function springRows(run: Run): ArrayLike<number>[] | undefined {
+export function springRows(run: Run): ArrayLike<number>[] | undefined {
   const rows = listRows(run, "spring_force");
   const segments = run.topology.segments.data.length;
   return rows?.every((row) => row.length === segments) ? rows : undefined;
-}
-
-/** `spring_force` where its rows index the segments and it holds a value besides zero and NaN. */
-function springForces(run: Run): SpringForces | undefined {
-  const rows = springRows(run);
-  if (!rows) return undefined;
-  let [min, max] = [Infinity, -Infinity];
-  const known: number[] = [];
-  for (const row of rows) {
-    for (let i = 0; i < row.length; i++) {
-      if (!Number.isFinite(row[i])) continue;
-      known.push(Math.abs(row[i]));
-      min = Math.min(min, row[i]);
-      max = Math.max(max, row[i]);
-    }
-  }
-  const magnitudes = Float64Array.from(known).sort();
-  const largest = magnitudes.at(-1) ?? 0;
-  if (largest === 0) return undefined;
-  const limit = magnitudes[Math.floor(SPRING_SCALE_SHARE * (magnitudes.length - 1))] || largest;
-  return { rows, min, max, limit };
 }
 
 /** The largest force of `force` where every row has a slot per position; else 0. */
@@ -539,22 +497,21 @@ function largestForce([x, y, z]: ArrayLike<number>[][], positions: ArrayLike<num
   return largest;
 }
 
-/** The forces of `run` that hold a value besides zero and NaN, and fit its segments or slots. */
-export function runForces(run: Run): RunForces {
+/** The force arrows of `run` that hold a value besides zero and NaN, and fit its slots. */
+export function runForces(run: Run): ForceArrows[] {
   const positions = vectorRows(run, ["X", "Y", "Z"])!;
-  const arrows = ARROW_COLUMNS.flatMap(({ key, column, label }) => {
+  return ARROW_COLUMNS.flatMap(({ key, column, label }) => {
     const force = forceRows(run, column);
     const largest = force ? largestForce(force, positions) : 0;
     return largest > 0 ? [{ key, label, force: force!, positions, largest }] : [];
   });
-  return { spring: springForces(run), arrows };
 }
 
 /**
- * Metres per newton making the longest arrow a fixed share of the kite's `span` [m];
+ * Metres per newton making the longest of `arrows` a fixed share of the kite's `span` [m];
  * 0 without arrows.
  */
-export function arrowScale({ arrows }: RunForces, span: number): number {
+export function arrowScale(arrows: ForceArrows[], span: number): number {
   if (arrows.length === 0) return 0;
   return (span * LONGEST_ARROW_SHARE) / Math.max(...arrows.map(({ largest }) => largest));
 }
@@ -646,7 +603,7 @@ function motion(run: Run, slot: number, make: Make): Quantity[] {
 }
 
 /** The length of segment `row` in every frame [m]. */
-function segmentLength(run: Run, row: number): Float64Array {
+export function segmentLength(run: Run, row: number): Float64Array {
   const [a, b] = columnValues<NamePair>(run.topology.segments, "points")[row].map((name) =>
     pointIndexOf(run, name, "segment"),
   );
@@ -661,20 +618,51 @@ function segmentForce(run: Run, row: number): Float64Array | undefined {
   return rows && Float64Array.from(rows, (forces) => forces[row]);
 }
 
-const restLength = (run: Run, row: number) =>
-  columnValues<number>(run.topology.segments, "rest_length")[row];
+/** The rows of the tethers of `run`, each listing the rows of its segments. */
+function tetherMembers(run: Run): number[][] {
+  const { tethers, segments } = run.topology;
+  const names = columnValues<string>(segments, "name");
+  return columnValues<NameList>(tethers, "segments").map((members) =>
+    members.map((name) => names.indexOf(name)),
+  );
+}
 
-/** Length and strain against `rest` [m], with the force where there is one. */
-function stretch(make: Make, length: Float64Array, rest: number, force?: Float64Array) {
+/**
+ * The unstretched length of every segment in every frame [m], one series per segment: an
+ * even share of the length the winch reeling its tether has out, where that is logged,
+ * else its `rest_length`.
+ */
+export function segmentRestLengths(run: Run): Float64Array[] {
+  const { segments, tethers, winches } = run.topology;
+  const series = columnValues<number>(segments, "rest_length").map((rest) =>
+    new Float64Array(run.frames.length).fill(rest),
+  );
+  const reeled = columnSeries(run, "l_tether");
+  const names = columnValues<string>(tethers, "name");
+  const members = tetherMembers(run);
+  columnValues<NameList>(winches, "tethers").forEach((reeledTethers, winch) => {
+    if (!reeled[winch]) return;
+    for (const tether of reeledTethers) {
+      const shared = members[names.indexOf(tether)];
+      const share = reeled[winch].map((length) => length / shared.length);
+      for (const segment of shared) series[segment] = share;
+    }
+  });
+  return series;
+}
+
+/** Length and strain against `rest` [m] in every frame, with the force where there is one. */
+function stretch(make: Make, length: Float64Array, rest: Float64Array, force?: Float64Array) {
   return [
     ...(force ? [make("force", "force", "N", force)] : []),
     make("length", "length", "m", length),
-    make("strain", "strain", "-", length.map((value) => (value - rest) / rest)),
+    make("strain", "strain", "-", length.map((value, i) => (value - rest[i]) / rest[i])),
   ];
 }
 
 function segmentQuantities(run: Run, row: number, make: Make): Quantity[] {
-  return stretch(make, segmentLength(run, row), restLength(run, row), segmentForce(run, row));
+  const length = segmentLength(run, row);
+  return stretch(make, length, segmentRestLengths(run)[row], segmentForce(run, row));
 }
 
 function wingQuantities(run: Run, row: number, make: Make): Quantity[] {
@@ -711,15 +699,14 @@ function winchQuantities(run: Run, row: number, make: Make): Quantity[] {
 
 function tetherQuantities(run: Run, row: number, make: Make): Quantity[] {
   const { tethers, segments } = run.topology;
-  const names = columnValues<string>(segments, "name");
-  const members = columnValues<NameList>(tethers, "segments")[row].map((name) =>
-    names.indexOf(name),
-  );
+  const members = tetherMembers(run)[row];
+  const rests = segmentRestLengths(run);
   const length = new Float64Array(run.frames.length);
+  const rest = new Float64Array(run.frames.length);
   for (const member of members) {
     segmentLength(run, member).forEach((value, i) => (length[i] += value));
+    rests[member].forEach((value, i) => (rest[i] += value));
   }
-  const rest = members.reduce((sum, member) => sum + restLength(run, member), 0);
   const quantities = stretch(make, length, rest);
   const ends = columnValues<NamePair>(segments, "points");
   for (const end of ["start_point", "end_point"]) {

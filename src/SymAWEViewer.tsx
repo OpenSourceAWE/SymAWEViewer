@@ -11,11 +11,12 @@ import { BodyView, bodyFrames } from "./BodyView";
 import { ForceControls, type ForcesShown } from "./ForceControls";
 import {
   ForceArrowsView,
-  forceColors,
   framing,
+  lineColors,
   Structure,
   type StructureMarks,
 } from "./Structure";
+import { lineGrade, runGrades, type LineGradeId } from "./lines";
 import { boxStyle, buttonStyle, selectStyle, themeFont } from "./chrome";
 import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
 import { RunPanels, stripStyle, useWidth, type ColouredReference } from "./TimePanel";
@@ -262,7 +263,7 @@ export function RunOverlay({
   run: Run;
   theme: Theme;
   highlight: PointGroup | null;
-  /** Whether segments are coloured by force, which leaves their roles out of the legend. */
+  /** Whether segments are coloured by a line grade, which leaves their roles out of the legend. */
   forceColoured: boolean;
   /** Whether the inspector is open, whose width the overlay leaves free. */
   inspecting: boolean;
@@ -547,16 +548,20 @@ export function Toolbar({ actions, press, note, provenance, theme, narrow, besid
   );
 }
 
-/** What drawing `run` needs that stays the same over its frames, opening on `openPanels`. */
-function fixedOf(run: Run, openPanels: string[][]) {
-  const forces = runForces(run);
+/**
+ * What drawing `run` needs that stays the same over its frames, opening on `openPanels`
+ * and offering the line colours of `lineColours` the run has.
+ */
+function fixedOf(run: Run, openPanels: string[][], lineColours: LineGradeId[]) {
+  const arrows = runForces(run);
   const { span } = framing(run.frames[0]);
   const kiteSpan = framing(run.frames[0], kitePoints(run)).span;
   return {
-    forces,
+    arrows,
+    grades: runGrades(run).filter((id) => lineColours.includes(id)),
     span,
     kiteSpan,
-    metresPerNewton: arrowScale(forces, kiteSpan),
+    metresPerNewton: arrowScale(arrows, kiteSpan),
     quantities: runQuantities(run, openPanels),
     times: runTimes(run),
     path: kitePath(run),
@@ -609,14 +614,14 @@ function RunScene({
   orbit,
 }: RunSceneProps) {
   const { scene } = theme;
-  const { forces, span, kiteSpan, metresPerNewton, times, path } = fixed;
+  const { span, kiteSpan, metresPerNewton, times, path } = fixed;
   const kite = path.length > 0;
   const arrows = useMemo(
     () =>
-      forces.arrows
+      fixed.arrows
         .filter(({ key }) => shownForces[key])
         .map((force) => ({ key: force.key, ends: arrowEnds(force, frame, metresPerNewton) })),
-    [forces, shownForces, frame, metresPerNewton],
+    [fixed.arrows, shownForces, frame, metresPerNewton],
   );
   const kiteNow = useMemo(() => (kite ? threePoint(kiteAt(path, frame)) : null), [path, frame]);
   return (
@@ -697,8 +702,11 @@ function LoadedRun({
   references,
 }: LoadedRunProps) {
   const { theme, controls } = settings;
-  const fixed = useMemo(() => fixedOf(run, controls.open_panels), [run, controls.open_panels]);
-  const { forces, quantities, times, path } = fixed;
+  const fixed = useMemo(
+    () => fixedOf(run, controls.open_panels, controls.line_colours),
+    [run, controls.open_panels, controls.line_colours],
+  );
+  const { arrows, grades, quantities, times, path } = fixed;
   const namesKey = JSON.stringify(referenceNames);
   const context = useMemo(
     () => ({ run, ...fixed, references: referenceNames }),
@@ -770,10 +778,13 @@ function LoadedRun({
     () => (selected ? partQuantities(run, selected) : []),
     [run, selected],
   );
-  const spring = view.forces.spring ? forces.spring : undefined;
+  const lines = useMemo(
+    () => (view.lines ? lineGrade(run, view.lines)! : null),
+    [run, view.lines],
+  );
   const segmentColors = useMemo(
-    () => spring && forceColors(spring.rows[current], spring.limit, theme.forces),
-    [spring, current, theme.forces],
+    () => (lines ? lineColors(lines.rows[current], lines, theme.forces) : undefined),
+    [lines, current, theme.forces],
   );
   const kite = path.length > 0;
   const timed = Boolean(run.table.getChild("time"));
@@ -799,7 +810,7 @@ function LoadedRun({
       run={run}
       theme={theme}
       highlight={highlight}
-      forceColoured={Boolean(spring)}
+      forceColoured={lines !== null}
       inspecting={selected !== null}
       narrow={narrow}
       references={references}
@@ -840,9 +851,12 @@ function LoadedRun({
           {!narrow && legend}
           {controls.forces && (
             <ForceControls
-              forces={forces}
+              grades={grades}
+              lines={lines}
+              arrows={arrows}
               shown={view.forces}
               theme={theme}
+              onLines={(grade) => change({ lines: grade })}
               onChange={(shown) => change({ forces: shown })}
             />
           )}
