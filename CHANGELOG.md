@@ -21,6 +21,7 @@
 - A 3 s trail behind the kite, whichever way it plays, cleared on a seek; `kitePath` and `kitePoints` give the kite's mean position.
 - A flight opens with the camera following the kite, which stays in view for the whole run on a desktop and a phone; a one-frame run opens framed on the structure. "follow kite" lets go and takes hold again, keeping where you orbited or panned to; on a touch screen the canvas lets the page scroll and orbits only for a fine pointer.
 - A readout of kite speed, height, winch force and time at the cursor.
+- A second view beside the scene holds the kite still in its own frame, seen from ahead, so only its deformation moves while it flies; it needs the wing's orientation in the log and `controls.body_view` turns it off. `Structure` takes `markerHeight` to size its anchor and wing markers.
 - A box over the 3D view colours each segment by its force, stress, strain, share of its own peak force, whether it is slack, or its drag from `point_drag`, on a scale topped at the value 98 % of the run's values stay under, with compression in its own colours and a legend; and toggles draw the aero and drag forces as arrows. A tether a winch reels takes its unstretched length from `l_tether`, so its strain, here and in the inspector, stays put as it reels out. The view's `lines` holds the choice, and the settings' `controls.line_colours` which grades are offered. `runGrades`, `lineGrade`, `lineColors`, `runForces`, `arrowScale`, `arrowEnds`, `ForceArrowsView` and `ForceControls` give the same for a custom layout.
 
 ### Fixed
