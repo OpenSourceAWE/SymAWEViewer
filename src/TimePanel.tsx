@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   findQuantity,
+  inDisplayUnits,
   nearestFrame,
   quantitiesCsv,
   quantityLabel,
@@ -310,7 +311,7 @@ function referenceLines(
 }
 
 export interface TimePanelProps {
-  /** The lines to draw on one axis, all in the first one's unit. */
+  /** The lines to draw on one axis, all in the first one's unit, shown prefixed where large. */
   quantities: Quantity[];
   times: Float64Array;
   /** Lines of references, each dashed in its colour where its times overlap `times`. */
@@ -327,7 +328,7 @@ export interface TimePanelProps {
 
 /** One 2D plot over time: click or drag to seek, hover to read a frame off it. */
 export function TimePanel({
-  quantities,
+  quantities: given,
   times,
   references = NO_REFERENCES,
   marks = [],
@@ -339,6 +340,7 @@ export function TimePanel({
   const { muted, accent } = theme.text;
   const [box, width] = useWidth();
   const [hovered, setHovered] = useState<number | null>(null);
+  const quantities = useMemo(() => inDisplayUnits(given), [given]);
 
   const start = times[0];
   const end = times[times.length - 1];
@@ -468,10 +470,11 @@ export function TimePanel({
 
 /** Each quantity's value in a run's only frame, one row each. */
 function FrameTable({ quantities, ink }: { quantities: Quantity[]; ink: string }) {
+  const shown = quantities.flatMap((quantity) => inDisplayUnits([quantity]));
   return (
     <table style={{ borderCollapse: "collapse" }}>
       <tbody>
-        {quantities.map(({ id, label, unit, values }) => (
+        {shown.map(({ id, label, unit, values }) => (
           <tr key={id}>
             <th scope="row" style={{ ...cellStyle, color: ink }}>{label}</th>
             <td style={{ ...cellStyle, textAlign: "right" }}>{formatValue(values[0])}</td>
@@ -495,6 +498,8 @@ export interface RunPanelsProps {
   onSeek: (frame: number) => void;
   /** The panels to draw, each a list of quantity ids sharing an axis. */
   panels: string[][];
+  /** The selected part's panels, drawn first where `panels` lacks them and not removable. */
+  partPanels?: string[][];
   onPanelsChange: (panels: string[][]) => void;
   /** Whether the panels are unfolded; as `controls.panels` opens them where not given. */
   open?: boolean;
@@ -507,6 +512,8 @@ export interface RunPanelsProps {
   /** The default theme where not given. */
   theme?: Theme;
 }
+
+const NO_PANELS: string[][] = [];
 
 /** The lines of each run reference holding a quantity of `panel`'s ids, those that hold one. */
 function panelReferences(panel: string[], references: ColouredReference[]): PanelReference[] {
@@ -538,6 +545,7 @@ export function RunPanels({
   frame,
   onSeek,
   panels,
+  partPanels = NO_PANELS,
   onPanelsChange,
   open: given,
   onOpenChange,
@@ -550,16 +558,20 @@ export function RunPanels({
   const [ownOpen, setOwnOpen] = useState(mode === "open");
   const open = given ?? ownOpen;
   const setOpen = onOpenChange ?? setOwnOpen;
+  const shown = new Set(panels.flat());
+  const picked = partPanels.filter((panel) => !panel.every((id) => shown.has(id)));
+  const drawn = [...picked, ...panels];
   const lines = useMemo(
-    () => panels.map((panel) => panel.flatMap((id) => findQuantity(run, quantities, id) ?? [])),
-    [run, panels, quantities],
+    () => drawn.map((panel) => panel.flatMap((id) => findQuantity(run, quantities, id) ?? [])),
+    [run, panels, partPanels, quantities],
   );
   const overlays = useMemo(
-    () => panels.map((panel) => panelReferences(panel, references)),
-    [panels, references],
+    () => drawn.map((panel) => panelReferences(panel, references)),
+    [panels, partPanels, references],
   );
   const cursor = Math.min(frame, times.length - 1);
-  const shown = new Set(panels.flat());
+  const removePanel = (index: number) =>
+    onPanelsChange(panels.filter((_, other) => other !== index));
   const showPanels = mode !== "hidden" && open;
   const timed = Boolean(run.table.getChild("time"));
   const saveCsv = () =>
@@ -638,7 +650,7 @@ export function RunPanels({
       </div>
       {showPanels && (
         <div style={{ ...gridStyle, marginTop: "0.5rem" }}>
-          {panels.map(
+          {drawn.map(
             (panel, i) =>
               lines[i].length > 0 && (
                 <TimePanel
@@ -650,8 +662,8 @@ export function RunPanels({
                   frame={cursor}
                   onSeek={onSeek}
                   onRemove={
-                    controls.add_panel
-                      ? () => onPanelsChange(panels.filter((_, other) => other !== i))
+                    controls.add_panel && i >= picked.length
+                      ? () => removePanel(i - picked.length)
                       : undefined
                   }
                   theme={theme}

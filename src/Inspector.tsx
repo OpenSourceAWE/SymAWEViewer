@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { partFacts, type Part } from "./parts";
-import type { Quantity } from "./quantities";
+import { inDisplayUnits, type Quantity } from "./quantities";
 import { boxStyle, plainButton } from "./chrome";
 import { DEFAULT_THEME, type Theme } from "./settings";
 import { formatValue } from "./TimePanel";
@@ -62,6 +62,7 @@ export function Inspector({
   theme = DEFAULT_THEME,
 }: InspectorProps) {
   const { ink } = theme.text;
+  const shown = quantities.flatMap((quantity) => inDisplayUnits([quantity]));
   return (
     <div
       style={{ ...placeStyle, ...boxStyle(theme) }}
@@ -93,7 +94,7 @@ export function Inspector({
       ))}
       <table style={tableStyle}>
         <tbody>
-          {quantities.map(({ id, label, unit, values }) => (
+          {shown.map(({ id, label, unit, values }) => (
             <tr key={id}>
               <td>{label}</td>
               <td style={{ color: ink, textAlign: "right" }}>

@@ -7,6 +7,7 @@ import {
   Table,
   tableToIPC,
   vectorFromArray,
+  type Vector,
 } from "apache-arrow";
 import { parse } from "yaml";
 import {
@@ -78,8 +79,12 @@ export function loopingV3Run(heading = -6222, course = 1906): Run {
         return (end * share + 60 * Math.sin(2 * Math.PI * share)) / DEGREES;
       }),
     );
-  const loops = new Table({ heading: looping(heading), course: looping(course) });
-  return { ...run, table: run.table.assign(loops) };
+  return withColumns(run, { heading: looping(heading), course: looping(course) });
+}
+
+/** `run` with each of `columns` added, or put in place of the column of that name. */
+export function withColumns(run: Run, columns: Record<string, Vector>): Run {
+  return { ...run, table: run.table.assign(new Table(columns)) };
 }
 
 /** The V3 run with its times made `retime` of them [s], as an Arrow file. */

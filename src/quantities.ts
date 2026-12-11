@@ -62,7 +62,7 @@ function plain(label: string, name: string, unit: string, elements?: string[]): 
   return { names: [name], label, unit, elements };
 }
 
-/** What `sysstate.yaml` says each plottable column of a run holds. */
+/** Each named plottable column: those of `sysstate.yaml`, and those SymbolicAWEModels adds. */
 const COLUMNS: ColumnSpec[] = [
   plain("winch force", "winch_force", "N"),
   plain("apparent wind", "v_app", "m/s"),
@@ -105,6 +105,20 @@ const COLUMNS: ColumnSpec[] = [
   angle("alpha3", "alpha3"),
   angle("alpha4", "alpha4"),
   plain("mechanical energy", "e_mech", "Wh"),
+  plain("mechanical power", "mechanical_power", "W"),
+  plain("height", "height", "m"),
+  plain("flight phase", "flight_phase", "-"),
+];
+
+/** Columns read for the structure or the attitude rather than plotted as logged. */
+const STRUCTURE_COLUMNS = new Set(["time", "spring_force", "Qw", "Qx", "Qy", "Qz"]);
+
+/** Units shown with a k or M prefix once a quantity reaches a thousand or a million of them. */
+const PREFIXED_UNITS = new Set(["N", "W", "Wh", "N·m"]);
+
+const PREFIXES = [
+  { prefix: "M", size: 1e6 },
+  { prefix: "k", size: 1e3 },
 ];
 
 /** Air density the aero coefficients are referred to [kg/m³], ISA at sea level. */
@@ -134,6 +148,28 @@ export interface ForceArrows {
 /** The quantity's label, preceded by the part it belongs to. */
 export function quantityLabel({ label, of }: Quantity): string {
   return of ? `${of} ${label}` : label;
+}
+
+/**
+ * `quantities`, drawn on one axis, in a thousand or a million of their unit where their
+ * largest magnitude reaches that, for a unit of force, power, energy or torque.
+ */
+export function inDisplayUnits(quantities: Quantity[]): Quantity[] {
+  const unit = quantities[0]?.unit;
+  if (!PREFIXED_UNITS.has(unit)) return quantities;
+  let peak = 0;
+  for (const { values } of quantities) {
+    for (const value of values) {
+      if (Number.isFinite(value)) peak = Math.max(peak, Math.abs(value));
+    }
+  }
+  const step = PREFIXES.find(({ size }) => peak >= size);
+  if (!step) return quantities;
+  return quantities.map((quantity) => ({
+    ...quantity,
+    unit: `${step.prefix}${quantity.unit}`,
+    values: quantity.values.map((value) => value / step.size),
+  }));
 }
 
 /** Each row of list column `name` as an array, or undefined without the column. */
@@ -204,19 +240,29 @@ function fromColumn(run: Run, spec: ColumnSpec): Quantity[] {
   });
 }
 
-/** The generic `var_NN` columns, each under the name its column metadata gives it. */
-function genericVariables(run: Run): Quantity[] {
+/** Whether `type` holds numbers, or lists of numbers. */
+function isNumeric(type: DataType): boolean {
+  const element = DataType.isList(type) ? type.children[0].type : type;
+  return DataType.isFloat(element) || DataType.isInt(element);
+}
+
+/**
+ * Every numeric column `COLUMNS` does not name and the structure does not use, such as
+ * the generic `var_NN`: under the name and unit its column metadata gives, else its own
+ * name, unitless. A list with a value per position slot belongs to the points, not here.
+ */
+function loggedColumns(run: Run): Quantity[] {
+  const named = new Set([...STRUCTURE_COLUMNS, ...COLUMNS.flatMap(({ names }) => names)]);
+  const rowLength = (name: string): number | undefined => run.table.getChild(name)?.get(0)?.length;
+  const slots = rowLength("X");
   return run.table.schema.fields
-    .filter((field) => /^var_\d+$/.test(field.name))
-    .flatMap((field) =>
-      columnSeries(run, field.name).map((values) => ({
-        id: field.name,
-        column: field.name,
-        label: field.metadata.get("name") ?? field.name,
-        unit: "-",
-        values,
-        periodic: false,
-      })),
+    .filter(({ name, type }) => isNumeric(type) && !named.has(name) && rowLength(name) !== slots)
+    .flatMap(({ name, metadata }) =>
+      fromColumn(run, {
+        names: [name],
+        label: metadata.get("name") ?? name,
+        unit: metadata.get("unit") ?? "-",
+      }),
     );
 }
 
@@ -267,7 +313,10 @@ function attitudeQuantities(run: Run): Quantity[] {
   return ANGLES.map((angle) => derived(angle, angle, "deg", angles[angle], angle !== "pitch"));
 }
 
-/** The kite's speed, the length of `vel_kite`, and its height, that of its mean point. */
+/**
+ * The kite's speed, the length of `vel_kite`, and, where the run logs none, its height,
+ * that of its mean point.
+ */
 function flightQuantities(run: Run): Quantity[] {
   const quantities: Quantity[] = [];
   const velocity = listRows(run, "vel_kite");
@@ -275,7 +324,7 @@ function flightQuantities(run: Run): Quantity[] {
     const speed = Float64Array.from(velocity, (row) => Math.hypot(row[0], row[1], row[2]));
     quantities.push(derived("kite_speed", "kite speed", "m/s", speed));
   }
-  const path = kitePath(run);
+  const path = run.table.getChild("height") ? [] : kitePath(run);
   if (path.length > 0) {
     const height = Float64Array.from(run.frames, (_, i) => path[i * 3 + 2]);
     quantities.push(derived("height", "height", "m", height));
@@ -457,8 +506,8 @@ function powerQuantities(run: Run): Quantity[] {
 
 /**
  * Everything of `run` that can be plotted over time, in degrees where it is an angle:
- * the columns of `openPanels`, those a run opens on, and any other holding a value besides
- * zero and NaN.
+ * the columns of `openPanels`, those a run opens on, and any other numeric column holding
+ * a value besides zero and NaN.
  */
 export function runQuantities(run: Run, openPanels: string[][] = OPEN_PANELS): Quantity[] {
   const quantities = [
@@ -467,7 +516,7 @@ export function runQuantities(run: Run, openPanels: string[][] = OPEN_PANELS): Q
     ...attitudeQuantities(run),
     ...aeroQuantities(run),
     ...powerQuantities(run),
-    ...genericVariables(run),
+    ...loggedColumns(run),
   ];
   const kept = new Set(openPanels.flat());
   for (const { column, values } of quantities) {
@@ -578,10 +627,15 @@ type Make = (
   periodic?: boolean,
 ) => Quantity;
 
+/** The column every quantity of `part` belongs to. */
+function partColumn(part: Part): string {
+  return `${part.kind}:${part.name}`;
+}
+
 /** A maker of the quantities of `part`, each with an id unique to the part. */
 function quantityMaker(part: Part): Make {
   const of = `${part.kind} ${part.name}`;
-  const column = `${part.kind}:${part.name}`;
+  const column = partColumn(part);
   return (key, label, unit, values, periodic = false) =>
     ({ id: `${column}/${key}`, column, label, unit, values, periodic, of });
 }
@@ -600,6 +654,19 @@ function motion(run: Run, slot: number, make: Make): Quantity[] {
     ...XYZ.map((axis, i) => make(`v${axis}`, `velocity ${axis}`, "m/s", velocity[i]!)),
     make("speed", "speed", "m/s", vx.map((value, i) => Math.hypot(value, vy[i], vz[i]))),
   ];
+}
+
+/** The drag on frame slot `slot` in every frame [N]: `point_drag`, else `drag_force_*`'s length. */
+function slotDrag(run: Run, slot: number): Float64Array | undefined {
+  const logged = slotSeries(run, "point_drag", slot);
+  if (logged) return logged;
+  const [x, y, z] = XYZ.map((axis) => slotSeries(run, `drag_force_${axis}`, slot));
+  return x && y && z && x.map((value, i) => Math.hypot(value, y[i], z[i]));
+}
+
+function pointQuantities(run: Run, row: number, make: Make): Quantity[] {
+  const drag = slotDrag(run, row);
+  return [...motion(run, row, make), ...(drag ? [make("drag", "drag", "N", drag)] : [])];
 }
 
 /** The length of segment `row` in every frame [m]. */
@@ -651,18 +718,34 @@ export function segmentRestLengths(run: Run): Float64Array[] {
   return series;
 }
 
-/** Length and strain against `rest` [m] in every frame, with the force where there is one. */
+/** The row of the winch reeling the tether that holds segment `row`, -1 for none. */
+function reelingWinch(run: Run, row: number): number {
+  const { tethers, winches } = run.topology;
+  const tether = tetherMembers(run).findIndex((members) => members.includes(row));
+  const name = columnValues<string>(tethers, "name")[tether];
+  return columnValues<NameList>(winches, "tethers").findIndex((reeled) => reeled.includes(name));
+}
+
+/** Length, rest length, stretch and strain from `length` and `rest` [m], with any force. */
 function stretch(make: Make, length: Float64Array, rest: Float64Array, force?: Float64Array) {
+  const stretched = length.map((value, i) => value - rest[i]);
   return [
     ...(force ? [make("force", "force", "N", force)] : []),
     make("length", "length", "m", length),
-    make("strain", "strain", "-", length.map((value, i) => (value - rest[i]) / rest[i])),
+    make("rest_length", "rest length", "m", rest),
+    make("stretch", "stretch", "mm", stretched.map((value) => value * 1000)),
+    make("strain", "strain", "-", stretched.map((value, i) => value / rest[i])),
   ];
 }
 
+/** The columns of the winch reeling a segment's tether that the segment shows. */
+const REELED_COLUMNS = ["l_tether", "winch_force", "v_reelout"];
+
 function segmentQuantities(run: Run, row: number, make: Make): Quantity[] {
   const length = segmentLength(run, row);
-  return stretch(make, length, segmentRestLengths(run)[row], segmentForce(run, row));
+  const own = stretch(make, length, segmentRestLengths(run)[row], segmentForce(run, row));
+  const winch = reelingWinch(run, row);
+  return winch < 0 ? own : [...own, ...winchColumns(run, winch, make, REELED_COLUMNS)];
 }
 
 function wingQuantities(run: Run, row: number, make: Make): Quantity[] {
@@ -685,12 +768,16 @@ const WINCH_COLUMNS = [
   "set_torque",
 ];
 
-function winchQuantities(run: Run, row: number, make: Make): Quantity[] {
-  const quantities = WINCH_COLUMNS.flatMap((name) => {
+function winchColumns(run: Run, row: number, make: Make, names: string[]): Quantity[] {
+  return names.flatMap((name) => {
     const spec = COLUMNS.find(({ names }) => names[0] === name)!;
     const values = slotSeries(run, name, row);
     return values ? [make(name, spec.label, spec.unit, values)] : [];
   });
+}
+
+function winchQuantities(run: Run, row: number, make: Make): Quantity[] {
+  const quantities = winchColumns(run, row, make, WINCH_COLUMNS);
   const force = slotSeries(run, "winch_force", row);
   const speed = slotSeries(run, "v_reelout", row);
   if (!force || !speed) return quantities;
@@ -719,17 +806,36 @@ function tetherQuantities(run: Run, row: number, make: Make): Quantity[] {
 }
 
 const PART_QUANTITIES: Record<PartKind, (run: Run, row: number, make: Make) => Quantity[]> = {
-  point: motion,
+  point: pointQuantities,
   segment: segmentQuantities,
   wing: wingQuantities,
   winch: winchQuantities,
   tether: tetherQuantities,
 };
 
+/** The keys of the quantities picking a part of each kind plots. */
+const PART_PLOTS: Record<PartKind, string[]> = {
+  point: ["z", "drag"],
+  segment: ["force", "stretch"],
+  wing: ["z"],
+  winch: ["winch_force", "v_reelout"],
+  tether: ["force_start_point", "stretch"],
+};
+
+/** The panels picking `part` opens, one per quantity it plots among its `quantities`. */
+export function partPanels(part: Part, quantities: Quantity[]): string[][] {
+  const ids = new Set(quantities.map(({ id }) => id));
+  return PART_PLOTS[part.kind]
+    .map((key) => `${partColumn(part)}/${key}`)
+    .filter((id) => ids.has(id))
+    .map((id) => [id]);
+}
+
 /**
- * The state of `part` in every frame: position and velocity of a point; force, length
- * and strain of a segment or a tether; position, velocity and attitude of a wing; and
- * the logged state and power of a winch. Empty for a part `run` does not hold.
+ * The state of `part` in every frame: position, velocity and drag of a point; force,
+ * length, rest length, stretch and strain of a segment or a tether, with the state of the
+ * winch reeling a segment's tether; position, velocity and attitude of a wing; and the
+ * logged state and power of a winch. Empty for a part `run` does not hold.
  */
 export function partQuantities(run: Run, part: Part): Quantity[] {
   const row = partRow(run, part);

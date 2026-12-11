@@ -35,6 +35,7 @@ import {
 import {
   arrowEnds,
   arrowScale,
+  partPanels,
   partQuantities,
   pumpingPower,
   runForces,
@@ -778,6 +779,10 @@ function LoadedRun({
     () => (selected ? partQuantities(run, selected) : []),
     [run, selected],
   );
+  const selectedPanels = useMemo(
+    () => (selected ? partPanels(selected, selectedQuantities) : []),
+    [selected, selectedQuantities],
+  );
   const lines = useMemo(
     () => (view.lines ? lineGrade(run, view.lines)! : null),
     [run, view.lines],
@@ -915,6 +920,7 @@ function LoadedRun({
         frame={current}
         onSeek={(next) => moveTo(next, true)}
         panels={panels}
+        partPanels={selectedPanels}
         onPanelsChange={setPanels}
         open={view.panelsOpen}
         onOpenChange={(panelsOpen) => change({ panelsOpen })}
