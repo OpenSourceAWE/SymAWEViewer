@@ -3,14 +3,15 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
-import { kitePath } from "../src/parts";
+import { bodyFrame } from "../src/BodyView";
+import { kitePath, kitePoints } from "../src/parts";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { framing } from "../src/Structure";
 import { columnValues, decodeRun } from "../src/topology";
 import { kiteAt, threePoint, type ViewerView } from "../src/view";
 import { example, fixture, runOf, V3_RUN } from "./fixtures";
 import { mountedViewer } from "./mounted";
-import { drawn } from "./stubCanvas";
+import { drawn, type StubCanvas } from "./stubCanvas";
 
 vi.mock("@react-three/fiber", async (original) =>
   (await import("./stubCanvas")).stubFiber(await original()),
@@ -360,5 +361,74 @@ describe("the viewer on a one-frame structure", () => {
     expect(views).toEqual([]);
     const { centre } = framing(decodeRun(structure).frames[0]);
     expect(target().distanceTo(centre)).toBeLessThan(1e-3);
+  });
+
+  it("has no body view, logging no orientation", async () => {
+    await show({ data: structure });
+    expect(drawn.canvases).toHaveLength(1);
+  });
+});
+
+/** Positions of the kite's points [three.js axes], as `canvas` draws them. */
+function kiteDrawn(canvas: StubCanvas): THREE.Vector3[] {
+  const all: THREE.Points[] = [];
+  canvas.scene!.traverse((object) => {
+    if (object instanceof THREE.Points) all.push(object);
+  });
+  const points = all.reduce((most, next) =>
+    next.geometry.getAttribute("position").count > most.geometry.getAttribute("position").count
+      ? next
+      : most,
+  );
+  points.updateWorldMatrix(true, false);
+  const positions = points.geometry.getAttribute("position");
+  return kitePoints(decodeRun(v3)).map((i) =>
+    new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(points.matrixWorld),
+  );
+}
+
+/** The farthest any of the kite's points moved between `from` and `to`. */
+const farthestMove = (from: THREE.Vector3[], to: THREE.Vector3[]) =>
+  Math.max(...from.map((point, i) => point.distanceTo(to[i])));
+
+describe("the body view", () => {
+  it("puts the wing's origin at zero and its KA axes along x, y and z", () => {
+    const quarterTurn = Math.SQRT1_2;
+    const frame = {
+      x: Float32Array.of(1, 1, 0),
+      y: Float32Array.of(3, 2, 2),
+      z: Float32Array.of(3, 3, 3),
+      wings: Float32Array.of(1, 2, 3),
+    };
+    const body = bodyFrame(frame, [quarterTurn, 0, 0, quarterTurn]);
+    expect(Array.from(body.wings)).toEqual([0, 0, 0]);
+    expect([body.x[0], body.y[0], body.z[0]]).toEqual([
+      expect.closeTo(1),
+      expect.closeTo(0),
+      expect.closeTo(0),
+    ]);
+    expect([body.x[2], body.y[2], body.z[2]]).toEqual([
+      expect.closeTo(0),
+      expect.closeTo(1),
+      expect.closeTo(0),
+    ]);
+  });
+
+  it("holds the kite still while it flies, seen from ahead", async () => {
+    await show({ data: v3 });
+    expect(drawn.canvases).toHaveLength(2);
+    const [world, body] = drawn.canvases;
+    const before = { world: kiteDrawn(world), body: kiteDrawn(body) };
+    await scrubTo(60);
+    expect(farthestMove(before.world, kiteDrawn(world))).toBeGreaterThan(1);
+    expect(farthestMove(before.body, kiteDrawn(body))).toBeLessThan(0.3);
+    const { target } = body.state!.controls as unknown as { target: THREE.Vector3 };
+    const lens = body.state!.camera.position.clone().sub(target).normalize();
+    expect(lens.x).toBeCloseTo(-1);
+  });
+
+  it("is left out when the settings turn it off", async () => {
+    await show({ data: v3, settings: { controls: { body_view: false } } });
+    expect(drawn.canvases).toHaveLength(1);
   });
 });

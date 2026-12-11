@@ -77,6 +77,7 @@ controls:
   info: true # button showing the run's note and how the run was made
   legend: true # run name, counts and colour legend over the scene
   readout: true # kite speed, height, winch force, pumping power and time over the scene
+  body_view: true # second view of the kite in its own frame, where the run logs its orientation
   panels: open # open, collapsed or hidden
   open_panels: # each a list of column names on one axis; a column the run lacks is skipped
     - [winch_force]

@@ -23,10 +23,12 @@ async function draw() {
         camera: canvas.camera,
       } as never);
       renderers.set(canvas, made);
-      drawn.scene = made.scene.instance as unknown as THREE.Scene;
+      canvas.scene = made.scene.instance as unknown as THREE.Scene;
     }
   }
   drawn.canvases = drawn.canvases.filter((canvas) => canvas.mounted);
+  drawn.scene = drawn.canvases[0]?.scene ?? null;
+  drawn.state = drawn.canvases[0]?.state ?? null;
 }
 
 /** Draws the scene the viewer last rendered, and lets the viewer take in what it reports. */
