@@ -3,10 +3,10 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
-import { bodyFrame } from "../src/BodyView";
+import { bodyFrame, bodyFrames } from "../src/BodyView";
 import { kitePath, kitePoints } from "../src/parts";
 import { SymAWEViewer } from "../src/SymAWEViewer";
-import { framing } from "../src/Structure";
+import { framing, pixelSize, segmentPickThreshold } from "../src/Structure";
 import { decodeRun, RunColumn, type Run } from "../src/run";
 import { columnValues } from "../src/topology";
 import { kiteAt, threePoint, type PartialView, type ViewerView } from "../src/view";
@@ -161,6 +161,10 @@ describe("the viewer's view", () => {
       plot.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 44 })),
     );
     expect(times.at(-1)).toBe(0);
+    await act(async () =>
+      plot.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 10_000 })),
+    );
+    expect(times.at(-1)).toBeCloseTo(3, 9);
   });
 
   it("drops with a warning what the run cannot show, keeping the rest", async () => {
@@ -404,6 +408,39 @@ describe("the viewer's playback keys and reverse play", () => {
   });
 });
 
+describe("the scene of the V3 run", () => {
+  it("sizes its force arrows to the kite, not to the tether", async () => {
+    await show({ data: v3 });
+    const before = new Set<THREE.Object3D>();
+    drawn.scene!.traverse((object) => before.add(object));
+    await click(forceToggle("aero force arrows"));
+    const shafts: LineSegments2[] = [];
+    drawn.scene!.traverse((object) => {
+      if (object instanceof LineSegments2 && !before.has(object)) shafts.push(object);
+    });
+    expect(shafts).toHaveLength(1);
+    const ends = shafts[0].geometry.getAttribute("instanceStart") as THREE.InterleavedBufferAttribute;
+    const flat = ends.data.array;
+    const lengths = Array.from({ length: flat.length / 6 }, (_, i) =>
+      Math.hypot(...[0, 1, 2].map((axis) => flat[i * 6 + 3 + axis] - flat[i * 6 + axis])),
+    );
+    const run = decodeRun(v3);
+    const kite = framing(run.frames[0], kitePoints(run)).span;
+    expect(Math.max(...lengths)).toBeGreaterThan(0.1 * kite);
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(0.5 * kite);
+  });
+
+  it("reaches 5 px beside a segment and a point for a click, as the camera sees them", async () => {
+    await show({ data: v3 });
+    const { raycaster, camera, size, advance } = drawn.state!;
+    advance(0);
+    const { centre } = framing(decodeRun(v3).frames[0]);
+    const pixel = pixelSize(camera, camera.position.distanceTo(centre), size.height);
+    expect(raycaster.params.Points.threshold).toBeCloseTo(5 * pixel, 6);
+    expect(raycaster.params.Line2).toEqual({ threshold: segmentPickThreshold(1) });
+  });
+});
+
 describe("the viewer on a log that repeats a time", () => {
   it("plays backwards through the frames that share it", async () => {
     const tickAt = animationFrames();
@@ -447,6 +484,7 @@ describe("the viewer on a one-frame structure", () => {
   it("has no body view, logging no orientation", async () => {
     await show({ data: structure });
     expect(drawn.canvases).toHaveLength(1);
+    expect(bodyFrames(decodeRun(structure))).toBeUndefined();
   });
 });
 

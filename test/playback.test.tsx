@@ -108,6 +108,8 @@ describe("trailStart", () => {
     expect(trailStart(times, 60, 0, true)).toBe(frameAt(TRAIL_SECONDS));
     expect(trailStart(times, 40, 30, true)).toBe(40);
     expect(trailStart(times, 10, 30, true)).toBe(30);
+    const longRun = Float64Array.from({ length: 201 }, (_, i) => i * 0.05);
+    expect(longRun[trailStart(longRun, 200, 0, true)]).toBeCloseTo(TRAIL_SECONDS);
   });
 });
 
@@ -117,10 +119,12 @@ describe("the kite's path", () => {
     const members = kitePoints(run);
     expect(members).toHaveLength(20);
     expect(path).toHaveLength(run.frames.length * 3);
-    const frame = run.frames[30];
-    const meanZ = members.reduce((sum, point) => sum + frame.z[point], 0) / members.length;
-    expect(path[30 * 3 + 2]).toBeCloseTo(meanZ, 3);
-    expect(meanZ).toBeGreaterThan(100);
+    run.frames.forEach((frame, i) => {
+      [frame.x, frame.y, frame.z].forEach((axis, j) => {
+        const mean = members.reduce((sum, point) => sum + axis[point], 0) / members.length;
+        expect(path[i * 3 + j]).toBeCloseTo(mean, 3);
+      });
+    });
   });
 
   it("gives the kite's height and speed as quantities", () => {

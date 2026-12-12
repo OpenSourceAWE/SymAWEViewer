@@ -64,13 +64,12 @@ describe("RunPanels", () => {
 
   it("moves the scrubber and every panel's cursor with the frame", () => {
     expect(render(30)).toContain('value="30"');
-    const panel = (frame: number) =>
-      renderToStaticMarkup(
-        <TimePanel quantities={[quantities[0]]} times={times} frame={frame} onSeek={() => {}} />,
-      );
-    const cursorAt = (html: string) => Number(html.match(/data-cursor="[^"]*" x1="([\d.]+)"/)![1]);
-    expect(cursorAt(panel(60))).toBeGreaterThan(cursorAt(panel(0)));
-    expect(panel(60)).toContain("609.8");
+    const cursors = (frame: number) =>
+      [...render(frame).matchAll(/data-cursor="[^"]*" x1="([\d.]+)"/g)].map(([, x]) => Number(x));
+    const [first, last] = [cursors(0), cursors(60)];
+    expect(last).toHaveLength(6);
+    last.forEach((x, panel) => expect(x).toBeGreaterThan(first[panel]));
+    expect(render(60)).toContain("609.8");
   });
 
   it("reads the cursor in seconds, or as a frame number for a run with no time column", () => {
@@ -134,8 +133,8 @@ describe("a run of one frame", () => {
   });
 });
 
-describe("clicking a panel", () => {
-  it("seeks to the time under the pointer, clamped to the plot", () => {
+describe("timeAtX", () => {
+  it("is the time under the pointer, clamped to the plot", () => {
     const width = 400;
     const plotRight = width - 8;
     expect(timeAtX(44, width, 0, 3)).toBeCloseTo(0, 9);

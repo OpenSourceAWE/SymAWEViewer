@@ -1,3 +1,4 @@
+import { Table } from "apache-arrow";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Inspector } from "../src/Inspector";
@@ -12,9 +13,9 @@ import {
   runTimes,
 } from "../src/quantities";
 import { RunPanels } from "../src/TimePanel";
-import { decodeRun, wingOriginSlots } from "../src/run";
+import { decodeRun, Run, wingOriginSlots } from "../src/run";
 import { Series } from "../src/series";
-import { columnValues } from "../src/topology";
+import { column, columnValues, connectivitySha, type Topology } from "../src/topology";
 import {
   example,
   fixture,
@@ -22,6 +23,7 @@ import {
   reelingV3Run,
   runOf,
   V3_RUN,
+  v3Table,
   withColumns,
 } from "./fixtures";
 
@@ -45,6 +47,24 @@ function reeledTo(length: number) {
   return withColumns({
     l_tether: listColumn(Array.from(run.frames, () => [length])),
   });
+}
+
+/**
+ * The V3 run with a winch `name` beside its own, the two logging 10 and 20 m of tether, 3 and
+ * 4 m/s and 500 and 600 N in every frame.
+ */
+function withSecondWinch(name: string): Run {
+  const { winches } = run.topology;
+  const row = [...winches.data[0]];
+  row[column(winches, "name")] = name;
+  const data = [...winches.data, row];
+  const topology = { ...run.topology, winches: { ...winches, data } } as Topology;
+  topology.metadata = { ...topology.metadata, connectivity_sha: connectivitySha(topology) };
+  const both = (...values: number[]) => listColumn(Array.from(run.frames, () => values));
+  const logs = { l_tether: both(10, 20), v_reelout: both(3, 4), winch_force: both(500, 600) };
+  const two = new Run(topology);
+  two.append(v3Table().assign(new Table(logs)));
+  return two;
 }
 
 const segmentNames = columnValues<string>(run.topology.segments, "name");
@@ -132,8 +152,13 @@ describe("the state of a selected part of the V3 run", () => {
   it("gives a winch its tether length, reel-out speed and force from its own slot", () => {
     const part: Part = { kind: "winch", name: "1" };
     expect(stateOf(part, "l_tether")).toEqual({ value: logged("l_tether", 0), unit: "m" });
-    expect(stateOf(part, "v_reelout").unit).toBe("m/s");
     expect(stateOf(part, "winch_force")).toEqual({ value: logged("winch_force", 0), unit: "N" });
+
+    const twoWinches = withSecondWinch("2");
+    const second: Part = { kind: "winch", name: "2" };
+    expect(stateOf(second, "l_tether", twoWinches)).toEqual({ value: 20, unit: "m" });
+    expect(stateOf(second, "v_reelout", twoWinches)).toEqual({ value: 4, unit: "m/s" });
+    expect(stateOf(second, "winch_force", twoWinches)).toEqual({ value: 600, unit: "N" });
   });
 
   it("gives a tether the length of its segments together, and the force at each end", () => {

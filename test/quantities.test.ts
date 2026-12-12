@@ -1,4 +1,5 @@
 import { Table, vectorFromArray } from "apache-arrow";
+import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import {
   defaultPanels,
@@ -242,15 +243,24 @@ describe("kiteAttitude", () => {
 });
 
 describe("aerodynamic quantities", () => {
-  it("splits the whole aero force into lift and drag", () => {
+  it("splits the whole aero force into drag along the apparent wind and lift across it", () => {
     for (const frame of [0, 30, 60]) {
       const total = Math.hypot(
         raw("aero_force_KA_x").get(frame).get(0),
         raw("aero_force_KA_y").get(frame).get(0),
         raw("aero_force_KA_z").get(frame).get(0),
       );
+      const force = ["x", "y", "z"].map((axis) =>
+        Array.from(raw(`aero_force_${axis}`).get(frame) as Iterable<number>).reduce(
+          (sum, value) => sum + value,
+        ),
+      );
+      const wind = new THREE.Vector3(...raw("v_wind_kite").get(frame)).sub(
+        new THREE.Vector3(...raw("vel_kite").get(frame)),
+      );
       const lift = quantity("lift").values[frame];
       const drag = quantity("drag").values[frame];
+      expect(drag).toBeCloseTo(new THREE.Vector3(...force).dot(wind.normalize()), 3);
       expect(Math.hypot(lift, drag)).toBeCloseTo(total, 0);
     }
   });
@@ -289,6 +299,7 @@ describe("aerodynamic quantities", () => {
     const ids = runQuantities(withoutCanopy).map((candidate) => candidate.id);
     expect(ids).toContain("lift_over_drag");
     expect(ids).not.toContain("CL");
+    expect(ids).not.toContain("CD");
   });
 });
 
@@ -320,8 +331,9 @@ describe("the time cursor", () => {
   });
 
   it("falls back to frame numbers for a run with no time column", () => {
-    const positionsOnly = decodeRun(runOf(example("v3_psm_structure")));
-    expect([...runTimes(positionsOnly).values]).toEqual([0]);
+    const names = log.schema.fields.map(({ name }) => name).filter((name) => name !== "time");
+    const untimed = runOfTable(log.select(names));
+    expect([...runTimes(untimed).values]).toEqual(Array.from({ length: 61 }, (_, i) => i));
   });
 
   it("finds the frame nearest a time, clamped to the run", () => {

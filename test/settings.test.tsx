@@ -20,6 +20,7 @@ import {
   SymAWEViewer,
   Toolbar,
   type ViewerAction,
+  type SymAWEViewerProps,
 } from "../src/SymAWEViewer";
 import { decodeRun } from "../src/run";
 import { fixture, V3_RUN } from "./fixtures";
@@ -280,6 +281,21 @@ describe("the viewer given another settings file", () => {
     await act(async () => arrive(new Response("controls: {csv: false}")));
     expect(scrubber()).toBe(before);
     expect(container.textContent).not.toContain("CSV");
+    await act(async () => root.unmount());
+  });
+});
+
+describe("the viewer given the panels to open", () => {
+  it("opens a run on them", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const settings: SymAWEViewerProps["settings"] = { controls: { open_panels: [["v_app"]] } };
+    await act(async () =>
+      root.render(<SymAWEViewer data={fixture(V3_RUN)} settings={settings} />),
+    );
+    const series = [...container.querySelectorAll("[data-series]")];
+    expect(series.map((line) => line.getAttribute("data-series"))).toEqual(["v_app"]);
     await act(async () => root.unmount());
   });
 });

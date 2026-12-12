@@ -171,6 +171,21 @@ describe("bodyPositions", () => {
     });
   });
 
+  it("moves a body with its own points alone", () => {
+    const positions = columnValues<Vec3>(document.points, "pos_ENU");
+    const written = decodeRun(runOf(document));
+    const [[name, members]] = pointGroups(written, "bodies");
+    const lifted = positions.map(([x, y, z], i): Vec3 => [x, y, members.includes(i) ? z + 5 : z]);
+    const of = decodeRun(runOf(document, lifted));
+    const rest = bodyPositions(written, written.frames[0]);
+    const placed = bodyPositions(of, of.frames[0]);
+    const fixed = pointGroups(written, "bodies");
+    columnValues<string>(document.bodies!, "name").forEach((body, i) => {
+      if (!fixed.has(body)) return;
+      expect(placed[i * 3 + 2] - rest[i * 3 + 2]).toBeCloseTo(body === name ? 5 : 0, 3);
+    });
+  });
+
   it("stands each tube between its two bodies at its own diameter", () => {
     const placed = bodyPositions(run, run.frames[0]);
     const bodyNames = columnValues<string>(run.topology.bodies, "name");
