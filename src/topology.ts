@@ -1,17 +1,12 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import {
-  CompressionType,
-  MessageReader,
-  tableFromIPC,
-  type Table as ArrowTable,
-} from "apache-arrow";
-import {
   BLOCK_COLUMNS,
   REQUIRED_BLOCKS,
   type AWESystemStructureSchema,
   type Table,
 } from "./generated/structure";
+import type { Frame, Run } from "./run";
 
 /** A `headers`/`data` block of the structure document. */
 export type TopologyTable = Table;
@@ -25,39 +20,8 @@ export type Topology = Required<StructureDocument>;
 /** The `metadata` block of a structure document. */
 export type TopologyMetadata = Topology["metadata"];
 
-export interface Frame {
-  x: Float32Array;
-  y: Float32Array;
-  z: Float32Array;
-  /** Flat `[x, y, z, ...]` origin of each wing of the `wings` block, in its row order. */
-  wings: Float32Array;
-}
-
-export interface Run {
-  topology: Topology;
-  frames: Frame[];
-  /** Point name to its index into every frame's coordinate arrays. */
-  pointIndex: Map<string, number>;
-  /** The whole log, one row per frame, for its columns beyond the positions. */
-  table: ArrowTable;
-  /** Where the run came from, when its file says. */
-  provenance?: RunProvenance;
-}
-
-/**
- * The `run` key of a run's Arrow schema metadata: what kind of job produced it, and
- * whatever else its producer records, such as its parameters and the commits it ran from.
- */
-export interface RunProvenance {
-  /** The kind of job, such as a steady state, a simulation or a sweep point. */
-  kind?: string;
-  [entry: string]: unknown;
-}
-
 /** The `awesIO_version` of the vendored `structure_schema.yml`. */
 export const AWESIO_VERSION = "0.1.0";
-
-const ARROW_FILE_MAGIC = "ARROW1";
 
 /** Column `name` of `table` as an index, throwing when the column is absent. */
 export function column(table: TopologyTable, name: string): number {
@@ -83,22 +47,6 @@ export function optionalColumnValues<T>(
   name: string,
 ): T[] | undefined {
   return table.headers.includes(name) ? columnValues<T>(table, name) : undefined;
-}
-
-/** The compression of the first record batch in Arrow IPC `bytes`, or null. */
-function bodyCompression(bytes: Uint8Array): CompressionType | null {
-  const magic = new TextDecoder().decode(bytes.subarray(0, ARROW_FILE_MAGIC.length));
-  // The file format is the stream format behind the magic, padded to 8 bytes.
-  const reader = new MessageReader(
-    magic === ARROW_FILE_MAGIC ? bytes.subarray(8) : bytes,
-  );
-  for (let message = reader.readMessage(); message; message = reader.readMessage()) {
-    if (message.isRecordBatch()) {
-      return message.header().compression?.type ?? null;
-    }
-    reader.readMessageBody(message.bodyLength);
-  }
-  return null;
 }
 
 /** Refuse a document of an unknown major awesIO version, and warn on an unknown minor. */
@@ -173,36 +121,11 @@ export function connectivitySha(topology: Topology, source = "topology"): string
 }
 
 /**
- * Decode both halves of an exported run: the structure document carried in the
- * Arrow schema metadata, and the world-frame coordinate columns.
- *
- * Refuses a compressed file, an unknown major `awesIO_version`, a document missing
- * a required block, a `connectivity_sha` that disagrees with the blocks, frames with
- * fewer positions than points, and `run` metadata that is not a JSON object. A frame
- * holds its points in its first slots, then panel corners, then wing and body origins;
- * the corners are not read. `source` only labels error messages.
+ * The structure `document` with every block it leaves out present and empty. Refuses an
+ * unknown major `awesIO_version`, a document missing a required block, and a
+ * `connectivity_sha` that disagrees with the blocks. `source` only labels error messages.
  */
-export function decodeRun(
-  bytes: ArrayBuffer | Uint8Array,
-  source = "run",
-): Run {
-  const ipc = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const compression = bodyCompression(ipc);
-  if (compression !== null) {
-    throw new Error(
-      `${source} is ${CompressionType[compression]}-compressed, and this viewer ` +
-        `reads uncompressed Arrow only. Write the run again without compression.`,
-    );
-  }
-
-  const table = tableFromIPC(ipc);
-  const raw = table.schema.metadata.get("topology");
-  if (!raw) {
-    throw new Error(`${source} carries no "topology" metadata`);
-  }
-
-  const document = JSON.parse(raw) as StructureDocument;
-  const provenance = runProvenance(table, source);
+export function readTopology(document: StructureDocument, source: string): Topology {
   const topology = readBlocks(document, source);
   checkVersion(topology.metadata.awesIO_version, source);
   const sha = connectivitySha(topology, source);
@@ -212,84 +135,12 @@ export function decodeRun(
         `but its blocks hash to ${sha}: they are not the structure it was written for.`,
     );
   }
-
-  const xs = table.getChild("X");
-  const ys = table.getChild("Y");
-  const zs = table.getChild("Z");
-  if (!xs || !ys || !zs) {
-    throw new Error(`${source} is missing X/Y/Z coordinate columns`);
-  }
-
-  if (table.numRows === 0) {
-    throw new Error(`${source} contains no frames`);
-  }
-  const pointCount = topology.points.data.length;
-  if (xs.get(0).length < pointCount) {
-    throw new Error(
-      `${source} frames carry ${xs.get(0).length} positions but its topology ` +
-        `has ${pointCount} points`,
-    );
-  }
-  const pointsOf = (row: ArrayLike<number>) => Float32Array.from(row).slice(0, pointCount);
-  const wingSlots = wingOriginSlots(table, topology.wings.data.length);
-  const frames: Frame[] = [];
-  for (let i = 0; i < table.numRows; i++) {
-    const [x, y, z] = [xs, ys, zs].map((axis) => axis.get(i).toArray() as ArrayLike<number>);
-    const wings = new Float32Array(wingSlots.length * 3);
-    wingSlots.forEach((slot, wing) => wings.set([x[slot], y[slot], z[slot]], wing * 3));
-    frames.push({ x: pointsOf(x), y: pointsOf(y), z: pointsOf(z), wings });
-  }
-
-  const names = columnValues<string>(topology.points, "name");
-  const pointIndex = new Map(names.map((name, i) => [name, i]));
-
-  return { topology, frames, pointIndex, table, provenance };
-}
-
-function runProvenance(table: ArrowTable, source: string): RunProvenance | undefined {
-  const raw = table.schema.metadata.get("run");
-  if (raw === undefined) return undefined;
-  let provenance: unknown;
-  try {
-    provenance = JSON.parse(raw);
-  } catch {
-    provenance = undefined;
-  }
-  if (!isRecord(provenance)) {
-    throw new Error(
-      `${source} carries "run" metadata that is not a JSON object: ${raw.slice(0, 80)}`,
-    );
-  }
-  return provenance;
+  return topology;
 }
 
 /** Whether `value` is a JSON object rather than an array, a scalar or null. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * The slot of each of `wings` wing origins in a frame of `table`: the origins of the
- * wings, then of the bodies, close each frame, one per orientation `Qw` holds. None
- * where the log holds no orientation for every wing.
- */
-export function wingOriginSlots(table: ArrowTable, wings: number): number[] {
-  const orientations = table.getChild("Qw")?.get(0)?.length ?? 0;
-  const slots = table.getChild("X")?.get(0)?.length ?? 0;
-  if (orientations < wings) return [];
-  return Array.from({ length: wings }, (_, wing) => slots - orientations + wing);
-}
-
-/**
- * Fetch and decode a run. Pass `init` when the host gates the file, so the
- * viewer never needs to know how a deployment authenticates.
- */
-export async function loadRun(url: string, init?: RequestInit): Promise<Run> {
-  const response = await fetch(url, init);
-  if (!response.ok) {
-    throw new Error(`could not fetch ${url}: ${response.status}`);
-  }
-  return decodeRun(await response.arrayBuffer(), url);
 }
 
 /** The index of point `name` into every frame, throwing where `referrer` names none. */

@@ -17,7 +17,7 @@ import {
   valueRange,
 } from "./TimePanel";
 import { DEFAULT_THEME, type Theme } from "./settings";
-import type { Run } from "./topology";
+import type { Run } from "./run";
 
 const viewStyle = (theme: Theme) => ({ ...stripStyle(theme), maxHeight: undefined });
 

@@ -27,8 +27,8 @@ import { SymAWEViewer } from "@symawe/viewer";
 
 Size the parent: the viewer fills it. [Using SymAWEViewer from your own
 software](https://opensourceawe.github.io/SymAWEViewer/guide.html) covers
-installing it, loading a run by URL, as bytes or behind a login, its callbacks,
-and hosts that are not React, such as a plain HTML page or a three.js app, with
+installing it, loading a run by URL, as bytes or behind a login, showing a run
+while a simulation still produces it, its callbacks, and hosts that are not React, such as a plain HTML page or a three.js app, with
 examples that run live.
 
 Everything inside the viewer's box is the viewer's: the 3D scene, the panels, the
@@ -167,11 +167,11 @@ A box over the 3D view colours the lines and draws the forces a run carries, at 
   - **force**, its `spring_force` [kN];
   - **stress**, that force over the cross-section of its `diameter` [MPa];
   - **strain**, its length over its unstretched length, less one [%];
-  - **share of own peak force**, its tension as a share of the highest tension it carries in the run [%];
+  - **share of own peak force**, its tension as a share of the highest tension it carries in the run so far [%], on a scale from 0 to 100 %;
   - **slack**, whether it carries no tension;
   - **drag**, the mean of `point_drag` at its two ends [N].
 
-  The scale runs from the run's lowest value, not below zero, to the value 98 % of the run's values stay under, so a few extreme lines cannot leave every other one the same colour; anything above saturates. A negative value, such as a compressed line, takes the compression colours down to minus the top of the scale. The legend gives the scale and the range the run really reaches. A segment of a tether a winch reels is unstretched at an even share of the winch's `l_tether`, so its strain does not grow as the tether reels out; any other segment is unstretched at its `rest_length`. The settings' `controls.line_colours` lists which of these the box offers.
+  Any other scale runs from the run's lowest value, not below zero, to the value 98 % of the run's values stay under, both as far as the run has arrived, so a few extreme lines cannot leave every other one the same colour; anything above saturates. A negative value, such as a compressed line, takes the compression colours down to minus the top of the scale. The legend gives the scale and the range the run really reaches. A segment of a tether a winch reels is unstretched at an even share of the winch's `l_tether`, so its strain does not grow as the tether reels out; any other segment is unstretched at its `rest_length`. The settings' `controls.line_colours` lists which of these the box offers.
 - **Aero and drag force arrows** start at each slot of `aero_force_*` or `drag_force_*` holding a force. All arrows of a run share one length per newton, so they can be compared with each other and across frames, and the legend names the longest of each. The longest arrow of the run is half the kite's span, and the arrows are thin lines with small heads, so the kite stays readable under them however long its tether.
 
 The settings' `theme.forces` colours them and sets the arrows' line width. A line colour scale runs from `unloaded` at its bottom through the `tension` colours to its top, and below zero through the `compression` colours.
@@ -236,12 +236,12 @@ The same data is yours to draw in your own layout:
 
 | Export | What it gives |
 | --- | --- |
-| `runQuantities(run)` | every quantity above, as plain arrays with a label and unit |
+| `runQuantities(run)` | every quantity above, each with its `values`, label and unit, which extend as the run grows |
 | `defaultPanels(quantities, openPanels)` | the panels a run opens on, as lists of quantity ids |
-| `runTimes(run)` | the time of each frame [s], or the frame numbers without a `time` column |
+| `runTimes(run)` | the time of each frame [s], or the frame numbers without a `time` column, as `.values` |
 | `nearestFrame(times, time)` | the frame nearest a time |
 | `kiteAttitude(w, x, y, z)` | roll, pitch and yaw [rad] of a quaternion |
-| `run.table` | the run's Arrow table, for any column not listed |
+| `run.column(name)` | any column of the run, for one not listed: `at(frame, slot)` and `row(frame)` |
 | `RunPanels`, `TimePanel` | the scrubber and the panels you hand it, a selected part's first, or the table of a one-frame run, and one panel |
 | `run.provenance` | the run's `run` metadata key, decoded |
 | `panelsOfRun(choice, run, quantities, openPanels)` | the panels chosen on a run, or its defaults |
@@ -252,12 +252,12 @@ The same data is yours to draw in your own layout:
 | `findQuantity(run, quantities, id)` | a quantity of the run or of a part, by its id |
 | `quantitiesCsv(times, header, quantities)` | quantities over time as CSV |
 | `Inspector` | the side panel on one part |
-| `runGrades(run)`, `LINE_GRADES`, `gradeLabel(id)` | what a run's lines can be coloured by, every such grade, and its label |
-| `lineGrade(run, id)` | one grade of every segment in every frame, with its scale |
+| `new LineGrades(run)`, `LINE_GRADES`, `gradeLabel(id)` | what a run's lines can be coloured by so far, every such grade, and its label |
+| `lineGrades.get(id)` | one grade of every segment in each frame, with its scale so far |
 | `lineColors(values, scale, colours)` | one frame of a grade as segment colours, for `Structure`'s `segmentColors` |
-| `runForces(run)` | the force arrows a run offers |
+| `runForces(run)` | the force arrows a run's columns can draw |
 | `arrowScale(arrows, span)` | the metres per newton of a run's arrows, for `arrowEnds`, from the kite's `span` |
-| `arrowEnds(arrows, frame, scale)` | one frame's arrows, for `ForceArrowsView` |
+| `arrowEnds(run, arrows, frame, scale)` | one frame's arrows, for `ForceArrowsView` |
 | `ForceArrowsView` | arrows between `ends` in `color`: shafts `width` px wide, heads sized to the kite's `span` |
 | `ForceControls`, `NO_FORCES_SHOWN` | the line colour choice and arrow toggles with their legends, and no arrows |
 | `lineGradient(colours, compressive)` | a line colour scale as a CSS gradient |
@@ -285,6 +285,8 @@ A readout in the corner gives kite speed [m/s], height [m], winch force [kN], pu
 
 The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed` behind a toggle above the scrubber, or `hidden` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `hidden` leaves it out.
 
+A run that is still growing plays from its first frame and holds at its newest rather than looping; while it plays there, it moves on with each frame that arrives. Once the run ends it loops like any other.
+
 `kitePath(run)` gives the kite's mean position per frame and `kitePoints(run)` the points it averages. `advanceTime`, `trailStart`, `stepFrame`, `nextSpeed`, `SPEEDS`, `STEP_SECONDS` and `TRAIL_SECONDS` are the playback rules, for a host driving its own clock through the view's `time`.
 
 ## Sweeps
@@ -310,9 +312,12 @@ It draws one panel per parameter that differs between points, plotting the chose
 
 ## Run format
 
-A run is one Arrow IPC file, uncompressed. `decodeRun` refuses a compressed one
-by name: arrow-js decodes only codecs the host registers, and this viewer
-registers none.
+A run is one Arrow IPC file or stream, uncompressed. `streamRun`, which `src` uses,
+reads a stream batch by batch as it downloads, and `loadRun` resolves once it
+is whole; `decodeRun` takes the bytes of either whole. Both refuse a compressed one by name: arrow-js decodes only codecs
+the host registers, and this viewer registers none. A host producing frames
+itself builds a `Run` of its structure document and `append`s them, each a
+record batch or an object of the columns below by name.
 
 - Schema metadata key `topology` holds an awesIO structure document as JSON:
   `headers`/`units`/`data` blocks referencing each other by name.

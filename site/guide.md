@@ -34,34 +34,51 @@ A host that is not React needs none of this: see Hosts that are not React, below
 
 ## Loading a run
 
-There are three ways to hand it a run:
+There are four ways to hand it a run:
 
-- **By URL**: `src="/runs/flight.arrow"`. The viewer fetches it.
+- **By URL**: `src="/runs/flight.arrow"`. The viewer fetches it, and shows an Arrow stream as it downloads.
 - **With credentials**: `src` plus `fetchOptions`, which go to that `fetch` unchanged, such as `{ credentials: "include" }` for a cookie session or `{ headers: { Authorization: "Bearer …" } }`.
 - **As bytes**: `data`, an `ArrayBuffer` or `Uint8Array` you fetched yourself, for a request your own client makes, such as one behind a token it refreshes. `data` wins over `src`.
+- **As a run**: `run`, a `Run` you hold, which may still be growing: see below. `run` wins over both.
 
 [Run it live.](examples/bytes.html)
 
 <!-- example: examples/bytes.tsx -->
 
-Changing `src` or `data` loads the new run and opens it on `initialView`, or where none is given on what the run opens with: nothing inspected, the default panels and every force toggle off. A `view` the host sets carries over to the new run. A run that fails to load, decode or verify shows its reason in the window and goes to `onError`.
+Changing `src`, `data` or `run` loads the new run and opens it on `initialView`, or where none is given on what the run opens with: nothing inspected, the default panels and every force toggle off. A `view` the host sets carries over to the new run. A run that fails to load, decode or verify shows its reason in the window and goes to `onError`.
+
+## A run that is still growing
+
+The viewer shows a run while it is being produced, so a visitor watches the kite fly while the simulation computes. A finished file is the same thing with every frame there at once: there is one viewer and one way it draws a run. A run grows in one of three ways:
+
+- **From a URL**: `src` pointing at an Arrow IPC stream, such as one a server writes record batch by record batch as its simulation steps. The viewer opens once the schema has arrived and appends each batch as it lands. A file in the IPC file format arrives whole, as its footer comes last.
+- **From your own loop**: `run`, a `Run` of your structure document, to which you `append` frames. A frame is an object holding each column by name, a number or a list of numbers: `time`, then `X`, `Y` and `Z` with a position per point, and whichever log columns your simulation has, under the names of the [run format](https://github.com/OpenSourceAWE/SymAWEViewer#run-format). `end()` says no more will come.
+- **From your own Arrow reader**: `openRun(reader.schema)` makes the run from the stream's schema, and `run.append(batch)` takes each record batch.
+
+[Run it live.](examples/stream.html)
+
+<!-- example: public/examples/stream.html -->
+
+While it grows, the viewer plays from the first frame. Playback holds at the newest frame rather than looping, and while it plays there it moves with each frame that arrives: a slow simulation is watched live, and a fast one plays at real time until you seek to its end. The panels and the scrubber extend, the readout and trail keep up, and the inspector, pinned panels and CSV cover what has arrived. The line colours span the values so far, so a scale widens as larger ones arrive. The camera opens on the first frame and stays where it is. Once the run ends it loops like any other.
+
+A frame whose columns, or whose lists' lengths, differ from the first frame's is refused: `append` throws and the run keeps what it had. A stream that breaks off keeps the frames that arrived and goes to `onError`. Appending a frame costs the same however long the run already is.
 
 ## Props and callbacks
 
 | Prop | What it does |
 | --- | --- |
-| `src`, `data`, `fetchOptions` | The run, as above. |
+| `src`, `data`, `run`, `fetchOptions` | The run, as above. |
 | `view` | What the viewer shows, set by the host: see The view, below. |
 | `initialView` | The view each run opens on, which the viewer then changes itself. |
 | `onViewChange(view)` | Called with the whole view at every change, by playback, a seek, the camera or a control: the React example above shows its time in its footer. |
-| `onLoad(run)` | Called once a run is decoded, with its topology and frames: use it for the frame count, the kite's name or the connectivity hash. |
-| `onError(error)` | Called when a run fails to load, decode or verify. |
+| `onLoad(run)` | Called once a run opens, with its topology and the frames so far: use it for the kite's name or the connectivity hash, and `run.length` and `run.complete` for how far it has come. |
+| `onError(error)` | Called when a run fails to load, decode or verify, or breaks off. |
 | `settings` | How the viewer looks and which of its controls show: a built-in's name, a settings file's URL, or the settings themselves. See below. |
 | `references` | Other runs or bare kite paths to compare against, drawn faded on the same time cursor: see Comparing runs, below. |
 | `actions` | Your own buttons, drawn in the viewer's toolbar in its theme. Each gets a `label`, an optional `icon` and an `onClick(view, run)` called with the view and the run: the React example's **mark** button is one. |
 | `className`, `style` | On the viewer's outer box. |
 
-The `Run` that `onLoad` gives you is the decoded file. `decodeRun` and `loadRun` give you the same without a viewer, and `runQuantities` the quantities its panels draw, for a host that wants a run's numbers. The [README](https://github.com/OpenSourceAWE/SymAWEViewer#readme) explains each prop and lists every export.
+The `Run` that `onLoad` gives you is the run the viewer shows. `decodeRun` and `loadRun` give you the same, whole, without a viewer, `streamRun` as it downloads, `run.subscribe` tells you when it grows, and `runQuantities` the quantities its panels draw, for a host that wants a run's numbers. The [README](https://github.com/OpenSourceAWE/SymAWEViewer#readme) explains each prop and lists every export.
 
 ## The view
 

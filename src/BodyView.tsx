@@ -4,11 +4,11 @@ import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { buttonStyle, themeFont } from "./chrome";
 import { kitePoints } from "./parts";
-import { quaternionRows, type Quaternion } from "./quantities";
+import { quaternionAt, type Quaternion } from "./quantities";
 import { Lights } from "./Scene";
 import type { Theme } from "./settings";
 import { framing, MARKERS_PER_SPAN, Structure, type StructureMarks } from "./Structure";
-import type { Frame, Run } from "./topology";
+import type { Frame, Run } from "./run";
 import { threePoint } from "./view";
 
 /**
@@ -44,7 +44,7 @@ export function bodyFrame(frame: Frame, quaternion: Quaternion): Frame {
 
 /** Each frame of `run` in its first wing's frame, where the run logs that wing's pose. */
 export function bodyFrames(run: Run): ((frame: number) => Frame) | undefined {
-  const quaternion = quaternionRows(run);
+  const quaternion = quaternionAt(run);
   if (!quaternion || run.frames[0].wings.length === 0) return undefined;
   return (frame) => bodyFrame(run.frames[frame], quaternion(frame));
 }

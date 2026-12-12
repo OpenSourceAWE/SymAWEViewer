@@ -7,9 +7,10 @@ import { bodyFrame } from "../src/BodyView";
 import { kitePath, kitePoints } from "../src/parts";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { framing } from "../src/Structure";
-import { columnValues, decodeRun } from "../src/topology";
-import { kiteAt, threePoint, type ViewerView } from "../src/view";
-import { example, fixture, runOf, V3_RUN } from "./fixtures";
+import { decodeRun, type Run } from "../src/run";
+import { columnValues } from "../src/topology";
+import { kiteAt, threePoint, type PartialView, type ViewerView } from "../src/view";
+import { example, fixture, growingV3Run, growTo, runOf, V3_RUN } from "./fixtures";
 import { mountedViewer } from "./mounted";
 import { drawn, type StubCanvas } from "./stubCanvas";
 
@@ -236,10 +237,30 @@ describe("the viewer's view", () => {
     await scrubTo(40);
     await colourLinesBy("force");
     expect(views.at(-1)!.camera).toEqual(camera);
-    const kite = threePoint(kiteAt(kitePath(decodeRun(v3)), 40));
+    const kite = threePoint(kiteAt(kitePath(decodeRun(v3))!.values, 40));
     expect(target().distanceTo(kite.add(threePoint(camera.target)))).toBeLessThan(1e-3);
   });
 });
+
+/** A clock the test moves: runs the animation frames the viewer asked for, at `now` [ms]. */
+function animationFrames() {
+  let clock = 0;
+  let requests = 0;
+  const queued = new Map<number, FrameRequestCallback>();
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    queued.set(++requests, callback);
+    return requests;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (request: number) => queued.delete(request));
+  return async (now: number) => {
+    clock = now;
+    const due = [...queued.values()];
+    queued.clear();
+    await act(async () => due.forEach((callback) => callback(now)));
+    await settle();
+  };
+}
 
 describe("the viewer's playback keys and reverse play", () => {
   /** Presses `code` on `target`, with shift where `shift` says. */
@@ -319,14 +340,8 @@ describe("the viewer's playback keys and reverse play", () => {
   });
 
   it("plays backwards at a negative speed, looping from the start to the end", async () => {
-    const ticks: FrameRequestCallback[] = [];
-    vi.stubGlobal("requestAnimationFrame", (tick: FrameRequestCallback) => ticks.push(tick));
-    vi.spyOn(performance, "now").mockReturnValue(0);
+    const tickAt = animationFrames();
     await show({ data: v3, initialView: { time: 1, speed: -1, playing: true } });
-    const tickAt = async (now: number) => {
-      await act(async () => ticks.shift()!(now));
-      await settle();
-    };
     await tickAt(500);
     expect(scrubberFrame()).toBe(10);
     expect(trailSegments()).toBe(10);
@@ -436,3 +451,86 @@ describe("the body view", () => {
     expect(drawn.canvases).toHaveLength(1);
   });
 });
+
+describe("the viewer on a run that is still growing", { timeout: 30_000 }, () => {
+  /** `run` grown to `frames` frames while the viewer shows it. */
+  async function growWhileShown(run: Run, frames: number) {
+    await act(async () => growTo(run, frames));
+    await settle();
+  }
+
+  it("extends its scrubber as frames arrive, opening on the whole run's panels", async () => {
+    const run = growingV3Run(1);
+    await show({ run });
+    const scrubber = () => find<HTMLInputElement>('[aria-label="time"]')!;
+    expect(scrubber().max).toBe("0");
+    await growWhileShown(run, 31);
+    expect(scrubber().max).toBe("30");
+    const grownPanels = panelSeries();
+
+    await remount();
+    await show({ data: v3 });
+    expect(grownPanels).toEqual(panelSeries());
+  });
+
+  it("follows the newest frame while it plays there, and stays put when paused", async () => {
+    const tick = animationFrames();
+    const run = growingV3Run(1);
+    await show({ run, initialView: { playing: true } });
+    await tick(0);
+    await growWhileShown(run, 10);
+    await tick(16);
+    expect(scrubberFrame()).toBe(9);
+    await growWhileShown(run, 20);
+    await tick(32);
+    expect(scrubberFrame()).toBe(19);
+
+    await click(find('[aria-label="pause"]'));
+    await growWhileShown(run, 30);
+    await tick(48);
+    expect(scrubberFrame()).toBe(19);
+  });
+
+  it("plays at real time behind the newest frame, holding there rather than looping", async () => {
+    const tick = animationFrames();
+    const run = growingV3Run(21);
+    await show({ run, initialView: { playing: true, time: 0 } });
+    await tick(0);
+    await tick(500);
+    expect(scrubberFrame()).toBe(10);
+    await tick(5000);
+    expect(scrubberFrame()).toBe(20);
+  });
+
+  it("keeps the camera where it is as frames arrive", async () => {
+    const views: ViewerView[] = [];
+    const run = growingV3Run(1);
+    await show({ run, onViewChange: (view) => views.push(view) });
+    const before = target();
+    await growWhileShown(run, 61);
+    expect(target().distanceTo(before)).toBe(0);
+    expect(views).toEqual([]);
+  });
+
+  it("shows a run grown to its end as it shows the same file loaded whole", async () => {
+    const initialView: PartialView = {
+      selection: { kind: "segment", name: segmentNames[3] },
+      lines: "force",
+      panels: [["winch_force"], [`segment:${segmentNames[3]}/force`]],
+    };
+    const opened = { initialView };
+    await show({ data: v3, ...opened });
+    await scrubTo(30);
+    const whole = { html: container().innerHTML, colours: segmentColours() };
+
+    await remount();
+    const run = growingV3Run(1);
+    await show({ run, ...opened });
+    await growWhileShown(run, 61);
+    await act(async () => run.end());
+    await scrubTo(30);
+    expect(container().innerHTML).toBe(whole.html);
+    expect(segmentColours()).toEqual(whole.colours);
+  });
+});
+

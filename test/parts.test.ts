@@ -13,7 +13,8 @@ import {
   type PointGroup,
 } from "../src/parts";
 import { tubeMatrices } from "../src/Structure";
-import { canopyPositions, column, columnValues, decodeRun } from "../src/topology";
+import { decodeRun } from "../src/run";
+import { canopyPositions, column, columnValues } from "../src/topology";
 import type { NamePair, Vec3 } from "../src/generated/structure";
 import { example, runOf, withoutColumn } from "./fixtures";
 
@@ -83,7 +84,7 @@ describe("kitePoints", () => {
     expect(pointGroups(run, "bodies").size).toBe(0);
     expect(faceCorners(run)).toHaveLength(20);
     expect(kitePoints(run)).toEqual(faceCorners(run));
-    expect(kitePath(run)).toHaveLength(3);
+    expect(kitePath(run)!.values).toHaveLength(3);
   });
 
   it("holds every point of a station, a body or a canopy face", () => {

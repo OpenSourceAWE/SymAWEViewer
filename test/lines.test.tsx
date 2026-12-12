@@ -2,12 +2,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { ForceControls, lineGradient, NO_FORCES_SHOWN } from "../src/ForceControls";
-import { lineGrade, runGrades, type LineGrade } from "../src/lines";
+import { LineGrades, type LineGrade, type LineGradeId } from "../src/lines";
 import { lineColors } from "../src/Structure";
 import { DEFAULT_THEME, resolveSettings, type ForceColours } from "../src/settings";
-import { columnValues, decodeRun, type Run } from "../src/topology";
+import { decodeRun, type Run } from "../src/run";
+import { columnValues } from "../src/topology";
 import type { NamePair } from "../src/generated/structure";
-import { example, fixture, reelingV3Run, runOf, V3_RUN, withLists } from "./fixtures";
+import {
+  example,
+  fixture,
+  growingV3Run,
+  growTo,
+  reelingV3Run,
+  runOf,
+  V3_RUN,
+  withLists,
+} from "./fixtures";
 
 const run = decodeRun(fixture(V3_RUN));
 const colours = DEFAULT_THEME.forces;
@@ -15,11 +25,18 @@ const mostTensile = colours.tension[colours.tension.length - 1];
 const mostCompressive = colours.compression[colours.compression.length - 1];
 const names = columnValues<string>(run.topology.segments, "name");
 
-/** Each row of list column `name` of `of`, as the log holds it. */
-function rows(name: string, of: Run = run): Float32Array[] {
-  const column = of.table.getChild(name)!;
-  return Array.from({ length: of.table.numRows }, (_, frame) => column.get(frame).toArray());
+/** Each row of list column `name`, as the log holds it. */
+function rows(name: string): ArrayLike<number>[] {
+  const column = run.column(name)!;
+  return Array.from({ length: run.length }, (_, frame) => column.row(frame));
 }
+
+const runGrades = (of: Run) => new LineGrades(of).offered;
+const lineGrade = (of: Run, id: LineGradeId) => new LineGrades(of).get(id);
+
+/** Every frame's values of `grade` of `of`. */
+const gradeRows = (grade: LineGrade, of: Run = run) =>
+  Array.from({ length: of.length }, (_, frame) => Array.from(grade.row(frame)));
 
 function expectRgb(actual: ArrayLike<number>, hex: string) {
   const { r, g, b } = new THREE.Color(hex);
@@ -38,7 +55,7 @@ const filled = (count: number, value = 0) => new Array<number>(count).fill(value
 
 /** Every finite value of `grade`, sorted. */
 function sorted(grade: LineGrade): number[] {
-  return grade.rows.flatMap((row) => Array.from(row)).filter(Number.isFinite).sort((a, b) => a - b);
+  return gradeRows(grade).flat().filter(Number.isFinite).sort((a, b) => a - b);
 }
 
 describe("the grades of the V3 run", () => {
@@ -48,9 +65,9 @@ describe("the grades of the V3 run", () => {
 
   it("gives the force of a segment as spring_force logs it", () => {
     const force = lineGrade(run, "force")!;
-    expect(force.rows).toHaveLength(61);
+    expect(force.row(60)).toHaveLength(95);
     const at = names.indexOf("1_seg_6");
-    expect(force.rows[30][at]).toBe(rows("spring_force")[30][at]);
+    expect(force.row(30)[at]).toBe(rows("spring_force")[30][at]);
     expect(force.unit).toBe("kN");
     expect(force.min).toBeCloseTo(-5593.36, 1);
     expect(force.max).toBeCloseTo(700.93, 1);
@@ -69,7 +86,7 @@ describe("the grades of the V3 run", () => {
     const diameter = columnValues<number>(run.topology.segments, "diameter")[at];
     const stress = lineGrade(run, "stress")!;
     const force = rows("spring_force")[30][at];
-    expect(stress.rows[30][at]).toBeCloseTo(force / (Math.PI * (diameter / 2) ** 2), 0);
+    expect(stress.row(30)[at]).toBeCloseTo(force / (Math.PI * (diameter / 2) ** 2), 0);
     expect(stress.unit).toBe("MPa");
   });
 
@@ -78,7 +95,7 @@ describe("the grades of the V3 run", () => {
     const at = names.indexOf("1_seg_6");
     const forces = rows("spring_force").map((row) => row[at]);
     const top = forces.indexOf(Math.max(...forces));
-    expect(peak.rows[top][at]).toBe(1);
+    expect(peak.row(top)[at]).toBe(1);
     expect(Math.max(...sorted(peak))).toBe(1);
     expect(Math.min(...sorted(peak))).toBe(0);
   });
@@ -86,8 +103,26 @@ describe("the grades of the V3 run", () => {
   it("marks a segment slack where it carries no tension", () => {
     const slack = lineGrade(run, "slack")!;
     const forces = rows("spring_force")[30];
-    Array.from(forces).forEach((force, i) => expect(slack.rows[30][i]).toBe(force <= 0 ? 1 : 0));
+    Array.from(forces).forEach((force, i) => expect(slack.row(30)[i]).toBe(force <= 0 ? 1 : 0));
     expect(slack.ends).toEqual(["taut", "slack"]);
+  });
+});
+
+describe("the grades of a run still growing", () => {
+  const scaleOf = ({ low, high, min, max }: LineGrade) => ({ low, high, min, max });
+
+  it("match the run loaded whole once every frame is in, read part way through", () => {
+    const growing = growingV3Run(10);
+    const grown = new LineGrades(growing);
+    grown.offered.forEach((id) => grown.get(id)!.high);
+    growTo(growing, run.length);
+    const whole = new LineGrades(run);
+    expect(grown.offered).toEqual(whole.offered);
+    for (const id of whole.offered) {
+      const [part, all] = [grown.get(id)!, whole.get(id)!];
+      expect(gradeRows(part, growing)).toEqual(gradeRows(all));
+      expect(scaleOf(part)).toEqual(scaleOf(all));
+    }
   });
 });
 
@@ -102,14 +137,14 @@ describe("strain of a tether the winch reels", () => {
     const before = lineGrade(run, "strain")!;
     const after = lineGrade(reeling, "strain")!;
     for (const segment of tether) {
-      expect(Math.abs(after.rows[last][segment])).toBeLessThan(0.01);
-      expect(after.rows[last][segment]).toBeCloseTo(before.rows[last][segment], 4);
+      expect(Math.abs(after.row(last)[segment])).toBeLessThan(0.01);
+      expect(after.row(last)[segment]).toBeCloseTo(before.row(last)[segment], 4);
     }
   });
 
   it("still counts a bridle line stretched with it against its own rest length", () => {
     const bridle = names.findIndex((_, i) => !tether.includes(i));
-    expect(lineGrade(reeling, "strain")!.rows[last][bridle]).toBeGreaterThan(0.9);
+    expect(lineGrade(reeling, "strain")!.row(last)[bridle]).toBeGreaterThan(0.9);
   });
 });
 
@@ -118,7 +153,7 @@ describe("drag of the lines", () => {
   const drag = Array.from({ length: run.frames.length }, (_, frame) =>
     Array.from({ length: points }, (_, point) => frame + point),
   );
-  const dragged = withLists(run, { point_drag: drag });
+  const dragged = withLists({ point_drag: drag });
 
   it("is offered once the log holds a drag per point", () => {
     expect(runGrades(dragged)).toContain("drag");
@@ -128,11 +163,11 @@ describe("drag of the lines", () => {
     const [a, b] = columnValues<NamePair>(run.topology.segments, "points")[7].map(
       (name) => run.pointIndex.get(name)!,
     );
-    expect(lineGrade(dragged, "drag")!.rows[12][7]).toBe((12 + a + 12 + b) / 2);
+    expect(lineGrade(dragged, "drag")!.row(12)[7]).toBe((12 + a + 12 + b) / 2);
   });
 
   it("is not offered where a row holds fewer values than the points", () => {
-    const short = withLists(run, { point_drag: drag.map((row) => row.slice(1)) });
+    const short = withLists({ point_drag: drag.map((row) => row.slice(1)) });
     expect(runGrades(short)).not.toContain("drag");
   });
 });
@@ -154,7 +189,7 @@ describe("what a run without forces offers", () => {
   it("scales a one-frame run whose segments all carry the same force", () => {
     const steady = lineGrade(oneFrameWith({ spring_force: filled(segmentCount, 5) }), "force")!;
     expect([steady.low, steady.high]).toEqual([5, 5]);
-    expectRgb(lineColors(steady.rows[0], steady, colours).subarray(0, 3), colours.unloaded);
+    expectRgb(lineColors(steady.row(0), steady, colours).subarray(0, 3), colours.unloaded);
   });
 });
 

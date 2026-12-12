@@ -5,7 +5,8 @@ import { ForceControls, NO_FORCES_SHOWN } from "../src/ForceControls";
 import { arrowParts, framing } from "../src/Structure";
 import { arrowEnds, arrowScale, runForces, type ForceArrows } from "../src/quantities";
 import { kitePoints } from "../src/parts";
-import { columnValues, decodeRun, type Run } from "../src/topology";
+import { decodeRun, type Run } from "../src/run";
+import { columnValues } from "../src/topology";
 import type { Vec3 } from "../src/generated/structure";
 import { example, fixture, runOf, V3_RUN } from "./fixtures";
 
@@ -13,9 +14,9 @@ const run = decodeRun(fixture(V3_RUN));
 const arrows = runForces(run);
 
 /** Each row of list column `name`, as the log holds it. */
-function rows(name: string): Float32Array[] {
-  const column = run.table.getChild(name)!;
-  return Array.from({ length: run.table.numRows }, (_, frame) => column.get(frame).toArray());
+function rows(name: string): ArrayLike<number>[] {
+  const column = run.column(name)!;
+  return Array.from({ length: run.length }, (_, frame) => column.row(frame));
 }
 
 const document = example("v3_psm_structure");
@@ -37,13 +38,13 @@ describe("force arrows of the V3 run", () => {
   });
 
   it("draws one arrow per slot holding a force", () => {
-    expect(arrowEnds(aero, 30, scale).length / 6).toBe(20);
-    expect(arrowEnds(drag, 30, scale).length / 6).toBe(pointCount);
+    expect(arrowEnds(run, aero, 30, scale).length / 6).toBe(20);
+    expect(arrowEnds(run, drag, 30, scale).length / 6).toBe(pointCount);
   });
 
   it("starts each arrow on its point and points it along the logged force", () => {
     const [x, y, z] = ["x", "y", "z"].map((axis) => rows(`drag_force_${axis}`)[30]);
-    const ends = arrowEnds(drag, 30, scale);
+    const ends = arrowEnds(run, drag, 30, scale);
     const frame = run.frames[30];
     for (let point = 0; point < pointCount; point++) {
       const at = point * 6;
@@ -85,7 +86,7 @@ describe("arrows of any run", () => {
       runOf(document, slots, { drag_force_x: axis, drag_force_y: axis, drag_force_z: axis }),
     );
     const [drag] = runForces(behind);
-    expect(Array.from(arrowEnds(drag, 0, 0.5))).toEqual([1, 2, 3, 6, 7, 8]);
+    expect(Array.from(arrowEnds(behind, drag, 0, 0.5))).toEqual([1, 2, 3, 6, 7, 8]);
   });
 });
 
@@ -129,7 +130,7 @@ describe("what a run offers", () => {
     ).toBe("");
   });
 
-  it("does not offer an arrow missing an axis, or holding only zeros", () => {
+  it("does not offer an arrow missing an axis, and finds no force in one of only zeros", () => {
     const partial = oneFrameWith({
       aero_force_x: filled(pointCount, 1),
       aero_force_y: filled(pointCount, 1),
@@ -137,7 +138,7 @@ describe("what a run offers", () => {
       drag_force_y: filled(pointCount),
       drag_force_z: filled(pointCount),
     });
-    expect(runForces(partial)).toEqual([]);
+    expect(runForces(partial).map(({ key, largest }) => [key, largest])).toEqual([["drag", 0]]);
   });
 
   it("does not offer an arrow with more slots than the frames have positions", () => {
