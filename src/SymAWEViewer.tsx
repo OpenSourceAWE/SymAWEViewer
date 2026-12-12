@@ -132,8 +132,8 @@ export interface SymAWEViewerProps {
 const NO_REFERENCES: Reference[] = [];
 
 /**
- * Below this viewer width [px] actions show icons alone, the legend moves under the scene
- * and the body view stands under the scene rather than beside it.
+ * Below this viewer width [px] actions show icons alone, the legend moves under the scene,
+ * the force box folds to a button and the body view stands under the scene only on request.
  */
 const NARROW = 720;
 
@@ -354,8 +354,21 @@ export function RunOverlay({
 /** `speed` as the speed list shows it, marked ◀ where it plays backwards. */
 const speedLabel = (speed: number) => `${speed < 0 ? "◀ " : ""}${Math.abs(speed)}×`;
 
-/** Play or pause, the playback speed, and following the kite, those `settings` show. */
-function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, settings }: {
+/**
+ * Play or pause, the playback speed, following the kite and showing the body view, those
+ * `settings` show.
+ */
+function Transport({
+  playing,
+  onPlaying,
+  speed,
+  onSpeed,
+  follow,
+  onFollow,
+  bodyShown,
+  onBodyShown,
+  settings,
+}: {
   playing: boolean;
   onPlaying: (playing: boolean) => void;
   speed: number;
@@ -363,6 +376,9 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, setti
   /** Whether the camera follows the kite, or undefined for a run with no kite. */
   follow?: boolean;
   onFollow: () => void;
+  /** Whether the body view is shown, or undefined where it is not for the user to choose. */
+  bodyShown?: boolean;
+  onBodyShown: (shown: boolean) => void;
   settings: ViewerSettings;
 }) {
   const { theme, controls } = settings;
@@ -400,6 +416,16 @@ function Transport({ playing, onPlaying, speed, onSpeed, follow, onFollow, setti
           style={buttonStyle(theme, follow)}
         >
           follow kite
+        </button>
+      )}
+      {bodyShown !== undefined && (
+        <button
+          type="button"
+          aria-pressed={bodyShown}
+          onClick={() => onBodyShown(!bodyShown)}
+          style={buttonStyle(theme, bodyShown)}
+        >
+          body frame
         </button>
       )}
     </>
@@ -816,6 +842,8 @@ function LoadedRun({
     () => (controls.body_view ? bodyFrames(run) : undefined),
     [run, controls.body_view],
   );
+  const [bodyAsked, setBodyAsked] = useState(false);
+  const bodyDrawn = !narrow || bodyAsked;
 
   const { panels } = view;
   const setPanels = (next: string[][]) => change({ panels: next });
@@ -903,6 +931,7 @@ function LoadedRun({
               arrows={arrows}
               shown={view.forces}
               theme={theme}
+              folded={narrow}
               onLines={(grade) => change({ lines: grade })}
               onChange={(shown) => change({ forces: shown })}
             />
@@ -942,7 +971,7 @@ function LoadedRun({
             />
           )}
         </div>
-        {body && (
+        {body && bodyDrawn && (
           <BodyView
             run={run}
             frames={body}
@@ -978,6 +1007,8 @@ function LoadedRun({
             onFollow={() =>
               change({ camera: toggleFollow(view.camera, kiteAt(path!, current)) })
             }
+            bodyShown={body && narrow ? bodyAsked : undefined}
+            onBodyShown={setBodyAsked}
             settings={settings}
           />
         }

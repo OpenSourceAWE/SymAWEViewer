@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { boxStyle, selectStyle, themeBorder } from "./chrome";
+import { boxStyle, buttonStyle, selectStyle, themeBorder, themeFont } from "./chrome";
 import { gradeLabel, type LineGrade, type LineGradeId } from "./lines";
 import type { ForceArrows } from "./quantities";
 import { DEFAULT_THEME, type ForceColours, type Theme } from "./settings";
@@ -23,6 +23,8 @@ export interface ForceControlsProps {
   shown: ForcesShown;
   /** The default theme where not given. */
   theme?: Theme;
+  /** Whether the box folds to a button until opened, as on a narrow viewer. */
+  folded?: boolean;
   onLines: (grade: LineGradeId | null) => void;
   onChange: (shown: ForcesShown) => void;
 }
@@ -33,6 +35,8 @@ const placeStyle: CSSProperties = {
   bottom: "0.75rem",
   maxWidth: "calc(100% - 1.5rem)",
 };
+
+const unfoldedStyle: CSSProperties = { marginTop: "0.4rem" };
 
 const scaleEndsStyle: CSSProperties = {
   display: "flex",
@@ -143,19 +147,23 @@ function LineChoice({ grades, lines, theme, onLines }: {
   );
 }
 
-/** A choice of what colours the lines, and a toggle per force arrow `arrows` offers. */
+/**
+ * A choice of what colours the lines, and a toggle per force arrow `arrows` offers, in a box
+ * over the scene's bottom-left corner, behind a "forces" button where `folded`.
+ */
 export function ForceControls({
   grades,
   lines,
   arrows,
   shown,
   theme = DEFAULT_THEME,
+  folded = false,
   onLines,
   onChange,
 }: ForceControlsProps) {
   if (grades.length === 0 && arrows.length === 0) return null;
-  return (
-    <div style={{ ...placeStyle, ...boxStyle(theme) }}>
+  const choices = (
+    <>
       {grades.length > 0 && (
         <LineChoice grades={grades} lines={lines} theme={theme} onLines={onLines} />
       )}
@@ -171,6 +179,15 @@ export function ForceControls({
           </div>
         </Toggle>
       ))}
-    </div>
+    </>
+  );
+  if (!folded) return <div style={{ ...placeStyle, ...boxStyle(theme) }}>{choices}</div>;
+  return (
+    <details style={{ ...placeStyle, font: themeFont(theme) }}>
+      <summary style={{ ...buttonStyle(theme), display: "inline-block", listStyle: "none" }}>
+        forces
+      </summary>
+      <div style={{ ...boxStyle(theme), ...unfoldedStyle }}>{choices}</div>
+    </details>
   );
 }
