@@ -24,9 +24,8 @@ import {
   optionalColumnValues,
   pointPositions,
   segmentPositions,
-  type Frame,
-  type Run,
 } from "./topology";
+import type { Frame, Run } from "./run";
 
 /** The simulation frame is z-up; three.js is y-up. */
 export const Z_UP_TO_Y_UP: [number, number, number] = [-Math.PI / 2, 0, 0];

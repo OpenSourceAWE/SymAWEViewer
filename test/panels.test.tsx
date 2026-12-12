@@ -1,13 +1,10 @@
 // @vitest-environment happy-dom
-import { tableToIPC } from "apache-arrow";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
-  MARGIN,
   niceTicks,
-  PLOT_HEIGHT,
   RunPanels,
   seriesPath,
   TimePanel,
@@ -15,12 +12,20 @@ import {
 } from "../src/TimePanel";
 import { defaultPanels, runQuantities, runTimes } from "../src/quantities";
 import { DEFAULT_SETTINGS, type Controls } from "../src/settings";
-import { decodeRun, type Run } from "../src/topology";
-import { example, fixture, loopingV3Run, runOf, V3_RUN } from "./fixtures";
+import { decodeRun, type Run } from "../src/run";
+import {
+  example,
+  fixture,
+  loopingV3Run,
+  runOf,
+  runOfTable,
+  V3_RUN,
+  v3Table,
+} from "./fixtures";
 
 const run = decodeRun(fixture(V3_RUN));
 const quantities = runQuantities(run);
-const times = runTimes(run);
+const times = runTimes(run).values;
 const identity = (value: number) => value;
 
 function renderPanels(of: Run, frame: number, panels = defaultPanels(quantities)) {
@@ -68,8 +73,9 @@ describe("RunPanels", () => {
 
   it("reads the cursor in seconds, or as a frame number for a run with no time column", () => {
     expect(render(60)).toContain("3.00 s");
-    const columns = run.table.schema.fields.map(({ name }) => name);
-    const untimed = { ...run, table: run.table.select(columns.filter((name) => name !== "time")) };
+    const table = v3Table();
+    const columns = table.schema.fields.map(({ name }) => name);
+    const untimed = runOfTable(table.select(columns.filter((name) => name !== "time")));
     const html = renderPanels(untimed, 60);
     expect(html).toContain("frame 60");
     expect(html).not.toContain("60.00 s");
@@ -81,7 +87,7 @@ describe("RunPanels", () => {
 });
 
 describe("a run of one frame", () => {
-  const steady = decodeRun(tableToIPC(run.table.slice(0, 1), "file"));
+  const steady = runOfTable(v3Table().slice(0, 1));
   const html = renderPanels(steady, 0, defaultPanels(runQuantities(steady)));
 
   it("shows its numbers as a table instead of a scrubber and panels", () => {
@@ -142,20 +148,20 @@ describe("seriesPath", () => {
 
   it("joins finite values into one line", () => {
     const path = seriesPath(Float64Array.from([1, 2, 3, 4]), steps, identity, identity, false);
-    expect(path).toBe("M0.0 1.0L1.0 2.0L2.0 3.0L3.0 4.0");
+    expect(path).toBe("M0 1L1 2L2 3L3 4");
   });
 
   it("leaves a gap at a value that is not finite", () => {
     const path = seriesPath(Float64Array.from([1, NaN, 3, 4]), steps, identity, identity, false);
-    expect(path).toBe("M0.0 1.0M2.0 3.0L3.0 4.0");
+    expect(path).toBe("M0 1M2 3L3 4");
   });
 
   it("breaks a periodic angle where it wraps instead of drawing across the plot", () => {
     const wrapping = Float64Array.from([170, 179, -179, -170]);
     expect(seriesPath(wrapping, steps, identity, identity, true)).toBe(
-      "M0.0 170.0L1.0 179.0M2.0 -179.0L3.0 -170.0",
+      "M0 170L1 179M2 -179L3 -170",
     );
-    expect(seriesPath(wrapping, steps, identity, identity, false)).toContain("L2.0 -179.0");
+    expect(seriesPath(wrapping, steps, identity, identity, false)).toContain("L2 -179");
   });
 });
 
@@ -173,12 +179,14 @@ describe("a heading/course panel of a looping flight", () => {
   });
 
   it("draws no line across the panel where an angle wraps", () => {
-    const plotHeight = PLOT_HEIGHT - MARGIN.top - MARGIN.bottom;
-    for (const [, path] of panel.matchAll(/<path data-series="[^"]+" d="([^"]+)"/g)) {
-      const points = [...path.matchAll(/([ML])[\d.-]+ ([\d.-]+)/g)];
+    const lines = [...panel.matchAll(/<g data-series="[^"]+">(.*?)<\/g>/g)];
+    expect(lines).toHaveLength(2);
+    for (const [, line] of lines) {
+      const path = [...line.matchAll(/ d="([^"]+)"/g)].map(([, d]) => d).join("");
+      const points = [...path.matchAll(/([ML])[\d.e-]+ ([\d.e-]+)/g)];
       expect(points.filter(([, move]) => move === "M").length).toBeGreaterThan(1);
-      points.forEach(([, move, y], i) => {
-        if (move === "L") expect(Math.abs(+y - +points[i - 1][2])).toBeLessThan(plotHeight / 2);
+      points.forEach(([, move, degrees], i) => {
+        if (move === "L") expect(Math.abs(+degrees - +points[i - 1][2])).toBeLessThan(180);
       });
     }
   });

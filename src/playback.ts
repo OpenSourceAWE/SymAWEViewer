@@ -7,10 +7,19 @@ export const SPEEDS = [-4, -2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2, 4];
 /** How far an arrow key moves the time cursor [s]. */
 export const STEP_SECONDS = 1;
 
-/** `time` moved on by `step` [s] through the run's `times`, wrapping from its end to its start. */
-export function advanceTime(times: Float64Array, time: number, step: number): number {
+/**
+ * `time` moved on by `step` [s] through the run's `times`: wrapping from one end to the other
+ * where the run is `complete`, else held between its first and newest frames.
+ */
+export function advanceTime(
+  times: Float64Array,
+  time: number,
+  step: number,
+  complete = true,
+): number {
   const start = times[0];
   const duration = times[times.length - 1] - start;
+  if (!complete) return Math.min(Math.max(time + step, start), start + Math.max(duration, 0));
   if (!(duration > 0)) return start;
   const elapsed = (time - start + step) % duration;
   return start + (elapsed < 0 ? elapsed + duration : elapsed);
@@ -57,6 +66,8 @@ export function prefersReducedMotion(): boolean {
 
 interface PlaybackOptions {
   times: Float64Array;
+  /** Whether every frame has arrived; playback holds at the newest frame until then. */
+  complete: boolean;
   frame: number;
   playing: boolean;
   /** Multiple of real time; negative plays backwards. */
@@ -67,31 +78,39 @@ interface PlaybackOptions {
 
 /**
  * Moves the time cursor through `times` at `speed` times real time while `playing`,
- * backwards where `speed` is negative.
+ * backwards where `speed` is negative. Playing on at the newest frame of a run still
+ * growing, it stays at the newest frame as more arrive.
  */
-export function usePlayback({ times, frame, playing, speed, onFrame }: PlaybackOptions) {
-  const clock = useRef({ time: times[frame], frame });
-  if (clock.current.frame !== frame) clock.current = { time: times[frame], frame };
-  const latest = useRef({ speed, onFrame });
-  latest.current = { speed, onFrame };
+export function usePlayback({ times, complete, frame, playing, speed, onFrame }: PlaybackOptions) {
+  const clock = useRef({ time: times[frame], frame, newest: frame === times.length - 1 });
+  if (clock.current.frame !== frame) {
+    clock.current = { time: times[frame], frame, newest: frame === times.length - 1 };
+  }
+  const latest = useRef({ times, complete, speed, onFrame });
+  latest.current = { times, complete, speed, onFrame };
 
   useEffect(() => {
-    if (!playing || times.length < 2) return;
+    if (!playing) return;
     let request = 0;
     let last = performance.now();
     const tick = (now: number) => {
-      const step = ((now - last) / 1000) * latest.current.speed;
+      const { times, complete, speed, onFrame } = latest.current;
+      const step = ((now - last) / 1000) * speed;
       last = now;
       const before = clock.current;
-      const time = advanceTime(times, before.time, step);
+      const newest = times.length - 1;
+      const time =
+        before.newest && !complete && step >= 0
+          ? times[newest]
+          : advanceTime(times, before.time, step, complete);
       const next = nearestFrame(times, time);
-      clock.current = { time, frame: next };
-      if (next !== before.frame) latest.current.onFrame(next, (time - before.time) * step < 0);
+      clock.current = { time, frame: next, newest: next === newest };
+      if (next !== before.frame) onFrame(next, (time - before.time) * step < 0);
       request = requestAnimationFrame(tick);
     };
     request = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(request);
-  }, [playing, times]);
+  }, [playing]);
 }
 
 /** What the playback keys do; a key whose action is left out is left to the page. */

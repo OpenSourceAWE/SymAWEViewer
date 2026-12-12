@@ -12,7 +12,8 @@ import {
 import type { LineGradeId } from "./lines";
 import type { Controls } from "./settings";
 import { boxFraming, frameBox, framing } from "./Structure";
-import { isRecord, type Run } from "./topology";
+import type { Run } from "./run";
+import { isRecord } from "./topology";
 
 /** A point in the simulation frame: east, north and up [m]. */
 export type ViewPoint = [number, number, number];
@@ -63,10 +64,10 @@ export interface ViewContext {
   times: Float64Array;
   quantities: Quantity[];
   arrows: ForceArrows[];
-  /** What the lines can be coloured by. */
+  /** What the lines can be coloured by so far. */
   grades: LineGradeId[];
-  /** The kite's position in every frame, as `kitePath` gives it. */
-  path: Float32Array;
+  /** The kite's position in every frame so far, as `kitePath` gives it; none without a kite. */
+  path?: Float64Array;
   /** The names of the references the host gives. */
   references: string[];
 }
@@ -87,7 +88,7 @@ export function viewPoint(point: THREE.Vector3): ViewPoint {
 }
 
 /** The kite's position at `frame` of a flat path, in the simulation frame. */
-export function kiteAt(path: Float32Array, frame: number): ViewPoint {
+export function kiteAt(path: Float64Array, frame: number): ViewPoint {
   return [path[frame * 3], path[frame * 3 + 1], path[frame * 3 + 2]];
 }
 
@@ -110,8 +111,8 @@ export function fieldOfView(aspect: number): number {
 
 /**
  * The camera `context`'s run opens with in `mode`: following, beside the kite and towards
- * the ground station so the tether leads into view; free, framing the whole flight, the
- * first frame and every place the kite flies through.
+ * the ground station so the tether leads into view; free, framing the whole flight so far,
+ * the first frame and every place the kite flies through.
  */
 export function openingCamera(
   { run, path }: ViewContext,
@@ -119,7 +120,7 @@ export function openingCamera(
 ): CameraView {
   const [first] = run.frames;
   if (mode === "follow") {
-    const kite = threePoint(kiteAt(path, 0));
+    const kite = threePoint(kiteAt(path!, 0));
     const anchors = anchorPoints(run.topology);
     const station = anchors.length > 0 ? framing(first, anchors).centre : new THREE.Vector3();
     const downwind = kite.clone().sub(station).setY(0);
@@ -135,7 +136,7 @@ export function openingCamera(
     };
   }
   const flight = frameBox(first);
-  for (let frame = 0; frame * 3 < path.length; frame++) {
+  for (let frame = 0; path && frame * 3 < path.length; frame++) {
     flight.expandByPoint(threePoint(kiteAt(path, frame)));
   }
   const { centre, span } = boxFraming(flight);
@@ -164,14 +165,17 @@ export function toggleFollow(camera: CameraView, kite: ViewPoint): CameraView {
   };
 }
 
-/** The view `context`'s run opens on under `controls` when the host gives none. */
+/**
+ * The view `context`'s run opens on under `controls` when the host gives none: on the whole
+ * flight, or following the kite where the run is still growing.
+ */
 export function openingView(context: ViewContext, controls: Controls): ViewerView {
-  const { times, quantities } = context;
+  const { run, times, quantities, path } = context;
   return {
     time: times[0],
-    playing: controls.play && times.length > 1 && !prefersReducedMotion(),
+    playing: controls.play && !run.single && !prefersReducedMotion(),
     speed: 1,
-    camera: openingCamera(context, "free"),
+    camera: openingCamera(context, path && !run.complete ? "follow" : "free"),
     selection: null,
     panels: defaultPanels(quantities, controls.open_panels),
     panelsOpen: controls.panels === "open",
@@ -252,7 +256,7 @@ const CHECKS: { [Field in keyof ViewerView]: Check<ViewerView[Field]> } = {
 function checkCamera(given: unknown, context: ViewContext, opening: ViewerView) {
   if (!isRecord(given)) return undefined;
   const mode =
-    given.mode === "free" || (given.mode === "follow" && context.path.length > 0)
+    given.mode === "free" || (given.mode === "follow" && context.path)
       ? given.mode
       : opening.camera.mode;
   const fallback = mode === opening.camera.mode ? opening.camera : openingCamera(context, mode);

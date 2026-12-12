@@ -7,9 +7,17 @@ import { bodyFrame } from "../src/BodyView";
 import { kitePath, kitePoints } from "../src/parts";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { framing } from "../src/Structure";
-import { columnValues, decodeRun } from "../src/topology";
-import { fieldOfView, FIELD_OF_VIEW, kiteAt, threePoint, type ViewerView } from "../src/view";
-import { example, fixture, runOf, V3_RUN } from "./fixtures";
+import { decodeRun, Run } from "../src/run";
+import { columnValues } from "../src/topology";
+import {
+  fieldOfView,
+  FIELD_OF_VIEW,
+  kiteAt,
+  threePoint,
+  type PartialView,
+  type ViewerView,
+} from "../src/view";
+import { example, fixture, growingV3Run, growTo, runOf, V3_RUN } from "./fixtures";
 import { mountedViewer } from "./mounted";
 import { drawn, type StubCanvas } from "./stubCanvas";
 
@@ -67,16 +75,20 @@ function segmentColours(): number[] {
   return Array.from((colours as THREE.InterleavedBufferAttribute).data.array);
 }
 
+/** The geometry of each piece of the trail drawn. */
+function trailPieces() {
+  const pieces: LineSegments2["geometry"][] = [];
+  drawn.scene!.traverse((object) => {
+    if (object.type === "Line2") pieces.push((object as LineSegments2).geometry);
+  });
+  return pieces;
+}
+
 /** How many segments of the kite's path the trail draws, or 0 where it draws none. */
 function trailSegments(): number {
-  let segments = 0;
-  drawn.scene!.traverse((object) => {
-    if (object.type === "Line2") {
-      const { geometry } = object as LineSegments2;
-      segments = Math.min(geometry.instanceCount, geometry.getAttribute("instanceStart").count);
-    }
-  });
-  return segments;
+  const drawnOf = (piece: LineSegments2["geometry"]) =>
+    Math.min(piece.instanceCount, piece.getAttribute("instanceStart").count);
+  return trailPieces().reduce((segments, piece) => segments + drawnOf(piece), 0);
 }
 
 const target = () =>
@@ -89,7 +101,7 @@ const lensView = () => ({ position: drawn.state!.camera.position.clone(), target
 function seesWholeFlight(): boolean {
   const { camera } = drawn.state!;
   camera.updateMatrixWorld();
-  const path = kitePath(decodeRun(v3));
+  const path = kitePath(decodeRun(v3))!.values;
   for (let frame = 0; frame * 3 < path.length; frame++) {
     const { x, y } = threePoint(kiteAt(path, frame)).project(camera);
     if (Math.abs(x) > 1 || Math.abs(y) > 1) return false;
@@ -128,7 +140,7 @@ describe("the viewer's view", () => {
     expect(reported).toEqual([]);
   });
 
-  it("shows the frame, selection and panels a host sets", async () => {
+  it("shows the frame, selection and panels a host sets, the selection's plots first", async () => {
     const segment = segmentNames[3];
     await show({
       data: v3,
@@ -142,7 +154,11 @@ describe("the viewer's view", () => {
     expect(scrubberFrame()).toBe(40);
     expect(container().textContent).toContain("2.00 s");
     expect(find("[data-inspector]")!.getAttribute("data-inspector")).toBe(`segment ${segment}`);
-    expect(panelSeries()).toEqual(["v_app"]);
+    expect(panelSeries()).toEqual([
+      `segment:${segment}/force`,
+      `segment:${segment}/stretch`,
+      "v_app",
+    ]);
   });
 
   it("moves the cursor where the host's view moves it, and reports seeks", async () => {
@@ -255,7 +271,7 @@ describe("the viewer's view", () => {
     await scrubTo(40);
     await colourLinesBy("force");
     expect(views.at(-1)!.camera).toEqual(camera);
-    const kite = threePoint(kiteAt(kitePath(decodeRun(v3)), 40));
+    const kite = threePoint(kiteAt(kitePath(decodeRun(v3))!.values, 40));
     expect(target().distanceTo(kite.add(threePoint(camera.target)))).toBeLessThan(1e-3);
   });
 
@@ -331,6 +347,26 @@ describe("fieldOfView", () => {
     expect(across(0.25)).toBeCloseTo(across(1), 9);
   });
 });
+
+/** A clock the test moves: runs the animation frames the viewer asked for, at `now` [ms]. */
+function animationFrames() {
+  let clock = 0;
+  let requests = 0;
+  const queued = new Map<number, FrameRequestCallback>();
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    queued.set(++requests, callback);
+    return requests;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (request: number) => queued.delete(request));
+  return async (now: number) => {
+    clock = now;
+    const due = [...queued.values()];
+    queued.clear();
+    await act(async () => due.forEach((callback) => callback(now)));
+    await settle();
+  };
+}
 
 describe("the viewer's playback keys and reverse play", () => {
   /** Presses `code` on `target`, with shift where `shift` says. */
@@ -410,14 +446,8 @@ describe("the viewer's playback keys and reverse play", () => {
   });
 
   it("plays backwards at a negative speed, looping from the start to the end", async () => {
-    const ticks: FrameRequestCallback[] = [];
-    vi.stubGlobal("requestAnimationFrame", (tick: FrameRequestCallback) => ticks.push(tick));
-    vi.spyOn(performance, "now").mockReturnValue(0);
+    const tickAt = animationFrames();
     await show({ data: v3, initialView: { time: 1, speed: -1, playing: true } });
-    const tickAt = async (now: number) => {
-      await act(async () => ticks.shift()!(now));
-      await settle();
-    };
     await tickAt(500);
     expect(scrubberFrame()).toBe(10);
     expect(trailSegments()).toBe(decodeRun(v3).frames.length - 1 - 10);
@@ -527,3 +557,123 @@ describe("the body view", () => {
     expect(drawn.canvases).toHaveLength(1);
   });
 });
+
+describe("the viewer on a run that is still growing", { timeout: 30_000 }, () => {
+  /** `run` grown to `frames` frames while the viewer shows it. */
+  async function growWhileShown(run: Run, frames: number) {
+    await act(async () => growTo(run, frames));
+    await settle();
+  }
+
+  it("extends its scrubber as frames arrive, opening on the whole run's panels", async () => {
+    const run = growingV3Run(1);
+    await show({ run });
+    const scrubber = () => find<HTMLInputElement>('[aria-label="time"]')!;
+    expect(scrubber().max).toBe("0");
+    await growWhileShown(run, 31);
+    expect(scrubber().max).toBe("30");
+    const grownPanels = panelSeries();
+
+    await remount();
+    await show({ data: v3 });
+    expect(grownPanels).toEqual(panelSeries());
+  });
+
+  it("follows the newest frame while it plays there, and stays put when paused", async () => {
+    const tick = animationFrames();
+    const run = growingV3Run(1);
+    await show({ run, initialView: { playing: true } });
+    await tick(0);
+    await growWhileShown(run, 10);
+    await tick(16);
+    expect(scrubberFrame()).toBe(9);
+    await growWhileShown(run, 20);
+    await tick(32);
+    expect(scrubberFrame()).toBe(19);
+
+    await click(find('[aria-label="pause"]'));
+    await growWhileShown(run, 30);
+    await tick(48);
+    expect(scrubberFrame()).toBe(19);
+  });
+
+  it("plays at real time behind the newest frame, holding there rather than looping", async () => {
+    const tick = animationFrames();
+    const run = growingV3Run(21);
+    await show({ run, initialView: { playing: true, time: 0 } });
+    await tick(0);
+    await tick(500);
+    expect(scrubberFrame()).toBe(10);
+    await tick(5000);
+    expect(scrubberFrame()).toBe(20);
+  });
+
+  it("keeps the camera where it is as frames arrive", async () => {
+    const views: ViewerView[] = [];
+    const run = growingV3Run(1);
+    await show({ run, onViewChange: (view) => views.push(view) });
+    const before = target();
+    await growWhileShown(run, 61);
+    expect(target().distanceTo(before)).toBe(0);
+    expect(views).toEqual([]);
+  });
+
+  it("opens following the kite, and frames what has arrived by whole flight", async () => {
+    const run = growingV3Run(1);
+    await show({ run, settings: { controls: { body_view: false } } });
+    expect(find('[aria-pressed="true"]')?.textContent).toBe("follow kite");
+    await growWhileShown(run, 31);
+    expect(button("reset view").disabled).toBe(true);
+    await click(button("whole flight"));
+    expect(button("reset view").disabled).toBe(true);
+    await growWhileShown(run, 61);
+    const before = target();
+    await click(button("whole flight"));
+    expect(target().distanceTo(before)).toBeGreaterThan(0);
+    expect(seesWholeFlight()).toBe(true);
+    expect(button("reset view").disabled).toBe(true);
+  });
+
+  it("extends its trail by its last piece alone, leaving the rest as built", async () => {
+    const flight = decodeRun(v3);
+    const run = new Run(example("v3_psm_structure"));
+    const appendTo = (frames: number) => {
+      for (let frame = run.length; frame < frames; frame++) {
+        const { x, y, z } = flight.frames[frame % flight.length];
+        run.append({ time: frame * 0.05, X: x, Y: y, Z: z });
+      }
+    };
+    appendTo(300);
+    await show({ run, initialView: { playing: false, time: 280 * 0.05 } });
+    expect(trailSegments()).toBe(280);
+    const [first, last] = trailPieces();
+    await act(async () => appendTo(310));
+    await settle();
+    expect(trailSegments()).toBe(280);
+    expect(trailPieces()[0]).toBe(first);
+    expect(trailPieces()[1]).not.toBe(last);
+  });
+
+  it("shows a run grown to its end as it shows the same file loaded whole", async () => {
+    const initialView: PartialView = {
+      selection: { kind: "segment", name: segmentNames[3] },
+      lines: "force",
+      panels: [["winch_force"], [`segment:${segmentNames[3]}/force`]],
+      camera: { mode: "follow" },
+    };
+    const opened = { initialView };
+    await show({ data: v3, ...opened });
+    await scrubTo(30);
+    const whole = { html: container().innerHTML, colours: segmentColours() };
+
+    await remount();
+    const run = growingV3Run(1);
+    await show({ run, ...opened });
+    await growWhileShown(run, 61);
+    await act(async () => run.end());
+    await scrubTo(30);
+    expect(container().innerHTML).toBe(whole.html);
+    expect(segmentColours()).toEqual(whole.colours);
+  });
+});
+

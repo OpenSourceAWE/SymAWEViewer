@@ -1,11 +1,8 @@
-import {
-  listRows,
-  segmentLength,
-  segmentRestLengths,
-  springRows,
-} from "./quantities";
+import { segmentLengthAt, segmentRestLengthAt, springColumn } from "./quantities";
+import type { Run, RunColumn } from "./run";
+import { RunningQuantile, Series } from "./series";
 import type { Controls } from "./settings";
-import { columnValues, optionalColumnValues, pointIndexOf, type Run } from "./topology";
+import { columnValues, optionalColumnValues, pointIndexOf } from "./topology";
 import type { NamePair } from "./generated/structure";
 
 /** What the segments can be coloured by. */
@@ -14,8 +11,8 @@ export type LineGradeId = Controls["line_colours"][number];
 /** The share of a grade's values the top of its colour scale stays above. */
 const SCALE_SHARE = 0.98;
 
-/** One frame's value of every segment, in the grade's SI unit. */
-type GradeRows = ArrayLike<number>[];
+/** The value of every segment in a frame, in the grade's SI unit. */
+type FrameValues = (frame: number) => ArrayLike<number>;
 
 interface GradeSpec {
   label: string;
@@ -24,35 +21,12 @@ interface GradeSpec {
   scale: number;
   /** What the scale's two ends say, where numbers would not read. */
   ends?: [string, string];
-  /** Every frame's values, or undefined where the run does not log what the grade needs. */
-  rows: (run: Run) => GradeRows | undefined;
-}
-
-/** A grade of every segment in every frame, with the colour scale it is drawn on. */
-export interface LineGrade {
-  id: LineGradeId;
-  label: string;
-  unit: string;
-  /** Factor from the values to `unit`. */
-  scale: number;
-  ends?: [string, string];
-  /** One row per frame, one value per segment, in SI units. */
-  rows: GradeRows;
-  /** The bottom of the colour scale: the lowest value, not below zero. */
-  low: number;
-  /** The top of the colour scale: the value 98 % of the values stay under. */
-  high: number;
-  /** The lowest and highest value of the run. */
-  min: number;
-  max: number;
-}
-
-/** The series `series` gives of every segment, turned into one row per frame. */
-function byFrame(run: Run, series: (row: number) => ArrayLike<number>): GradeRows {
-  const segments = Array.from(run.topology.segments.data, (_, row) => series(row));
-  return Array.from(run.frames, (_, frame) =>
-    Float64Array.from(segments, (values) => values[frame]),
-  );
+  /** Whether it is offered only once a spring force so far is not zero. */
+  loaded: boolean;
+  /** The bottom and top of the scale, where the values are a share rather than measured. */
+  span?: [number, number];
+  /** The values of a frame, or undefined where the run does not log what the grade needs. */
+  values: (run: Run) => FrameValues | undefined;
 }
 
 /** The cross-section of every segment [m²], where every one has a `diameter`. */
@@ -64,71 +38,87 @@ function crossSections(run: Run): Float64Array | undefined {
   return Float64Array.from(diameters as number[], (diameter) => Math.PI * (diameter / 2) ** 2);
 }
 
-/** The highest tension of every segment over the run [N], at least zero. */
-function peaks(forces: GradeRows): Float64Array {
-  const peak = new Float64Array(forces[0].length);
-  for (const row of forces) {
-    for (let i = 0; i < row.length; i++) peak[i] = Math.max(peak[i], row[i]);
-  }
-  return peak;
+/** The highest tension of every segment over the frames so far [N], at least zero. */
+function peaks(run: Run, spring: RunColumn): () => Float64Array {
+  const peak = new Float64Array(spring.width);
+  const running = new Series(
+    run,
+    (frame) => {
+      spring.row(frame).forEach((force, i) => (peak[i] = Math.max(peak[i], force)));
+      return peak;
+    },
+    spring.width,
+  );
+  return () => running.row(run.length - 1);
 }
 
-/** Each frame's mean `point_drag` at every segment's two ends [N], where rows reach every point. */
-function segmentDrag(run: Run): GradeRows | undefined {
-  const drag = listRows(run, "point_drag");
-  if (!drag) return undefined;
+/** Each frame's mean `point_drag` at every segment's two ends [N], where it holds every point. */
+function segmentDrag(run: Run): FrameValues | undefined {
+  const drag = run.column("point_drag");
+  if (!drag?.list) return undefined;
   const ends = columnValues<NamePair>(run.topology.segments, "points").map((pair) =>
     pair.map((name) => pointIndexOf(run, name, "segment")),
   );
-  const slots = Math.max(...ends.flat()) + 1;
-  if (!drag.every((row) => row.length >= slots)) return undefined;
-  return drag.map((row) => Float64Array.from(ends, ([a, b]) => (row[a] + row[b]) / 2));
+  if (drag.width <= Math.max(...ends.flat())) return undefined;
+  const mean = (frame: number, [a, b]: number[]) => (drag.at(frame, a) + drag.at(frame, b)) / 2;
+  return (frame) => Float64Array.from(ends, (pair) => mean(frame, pair));
 }
 
-/** `spring_force`, where its rows index the segments and it holds a value besides zero and NaN. */
-function springForces(run: Run): GradeRows | undefined {
-  const rows = springRows(run);
-  const loaded = (row: ArrayLike<number>) =>
-    Array.prototype.some.call(row, (force: number) => force !== 0 && !Number.isNaN(force));
-  return rows?.some(loaded) ? rows : undefined;
+/** Each frame's `spring_force` mapped by `grade` of each force and its segment. */
+function fromForces(
+  run: Run,
+  grade: (force: number, segment: number) => number,
+): FrameValues | undefined {
+  const spring = springColumn(run);
+  return spring && ((frame) => Float64Array.from(spring.row(frame), grade));
 }
-
-/** Each of `rows` with `grade` of each value and its segment. */
-const map = (rows: GradeRows, grade: (value: number, segment: number) => number) =>
-  rows.map((row) => Float64Array.from(row, grade));
 
 const GRADES: Record<LineGradeId, GradeSpec> = {
-  force: { label: "line force", unit: "kN", scale: 1e-3, rows: springForces },
+  force: {
+    label: "line force",
+    unit: "kN",
+    scale: 1e-3,
+    loaded: true,
+    values: (run) => fromForces(run, (force) => force),
+  },
   stress: {
     label: "line stress",
     unit: "MPa",
     scale: 1e-6,
-    rows: (run) => {
-      const forces = springForces(run);
+    loaded: true,
+    values: (run) => {
       const area = crossSections(run);
-      return forces && area && map(forces, (force, i) => force / area[i]);
+      return area && fromForces(run, (force, i) => force / area[i]);
     },
   },
   strain: {
     label: "line strain",
     unit: "%",
     scale: 100,
-    rows: (run) => {
-      const rest = segmentRestLengths(run);
-      return byFrame(run, (row) =>
-        segmentLength(run, row).map((length, frame) => length / rest[row][frame] - 1),
-      );
+    loaded: false,
+    values: (run) => {
+      const rows = run.topology.segments.data.map((_, row) => row);
+      const lengths = rows.map((row) => segmentLengthAt(run, row));
+      const rests = rows.map((row) => segmentRestLengthAt(run, row));
+      return (frame) => Float64Array.from(lengths, (at, i) => at(frame) / rests[i](frame) - 1);
     },
   },
   peak: {
     label: "share of own peak force",
     unit: "%",
     scale: 100,
-    rows: (run) => {
-      const forces = springForces(run);
-      if (!forces) return undefined;
-      const peak = peaks(forces);
-      return map(forces, (force, i) => Math.max(force, 0) / (peak[i] || 1));
+    loaded: true,
+    span: [0, 1],
+    values: (run) => {
+      const spring = springColumn(run);
+      if (!spring) return undefined;
+      const peak = peaks(run, spring);
+      return (frame) => {
+        const highest = peak();
+        return Float64Array.from(spring.row(frame), (force, i) =>
+          Math.max(force, 0) / (highest[i] || 1),
+        );
+      };
     },
   },
   slack: {
@@ -136,12 +126,11 @@ const GRADES: Record<LineGradeId, GradeSpec> = {
     unit: "",
     scale: 1,
     ends: ["taut", "slack"],
-    rows: (run) => {
-      const forces = springForces(run);
-      return forces && map(forces, (force) => (force <= 0 ? 1 : 0));
-    },
+    loaded: true,
+    span: [0, 1],
+    values: (run) => fromForces(run, (force) => (force <= 0 ? 1 : 0)),
   },
-  drag: { label: "drag", unit: "N", scale: 1, rows: segmentDrag },
+  drag: { label: "drag", unit: "N", scale: 1, loaded: false, values: segmentDrag },
 };
 
 /** Every grade, in the order they are offered. */
@@ -150,36 +139,92 @@ export const LINE_GRADES = Object.keys(GRADES) as LineGradeId[];
 /** What grade `id` colours the lines by, as a label. */
 export const gradeLabel = (id: LineGradeId) => GRADES[id].label;
 
-/** The grades `run` logs what they need for, in `LINE_GRADES` order. */
-export function runGrades(run: Run): LineGradeId[] {
-  const forces = springForces(run) !== undefined;
-  const offered: Record<LineGradeId, boolean> = {
-    force: forces,
-    stress: forces && crossSections(run) !== undefined,
-    strain: true,
-    peak: forces,
-    slack: forces,
-    drag: segmentDrag(run) !== undefined,
-  };
-  return LINE_GRADES.filter((id) => offered[id]);
-}
+/** A grade of every segment in each frame so far, with the colour scale it is drawn on. */
+export class LineGrade {
+  readonly label: string;
+  readonly unit: string;
+  /** Factor from the values to `unit`. */
+  readonly scale: number;
+  readonly ends?: [string, string];
+  private readonly span?: [number, number];
+  /** The measured values, each frame computed once; none where `span` sets the scale. */
+  private readonly measured?: Series;
+  private readonly top = new RunningQuantile(SCALE_SHARE);
 
-/** The finite values of `rows`, sorted. */
-function sortedValues(rows: GradeRows): Float64Array {
-  const values: number[] = [];
-  for (const row of rows) {
-    for (let i = 0; i < row.length; i++) if (Number.isFinite(row[i])) values.push(row[i]);
+  constructor(
+    run: Run,
+    readonly id: LineGradeId,
+    private readonly values: FrameValues,
+  ) {
+    ({ label: this.label, unit: this.unit, scale: this.scale, ends: this.ends } = GRADES[id]);
+    this.span = GRADES[id].span;
+    if (this.span) return;
+    const segments = run.topology.segments.data.length;
+    this.measured = new Series(run, (frame) => this.measure(frame), segments);
   }
-  return Float64Array.from(values).sort();
+
+  /** The value of every segment in frame `frame`, in SI units. */
+  row(frame: number): ArrayLike<number> {
+    return this.measured ? this.measured.row(frame) : this.values(frame);
+  }
+
+  /** The lowest value so far. */
+  get min(): number {
+    return this.span?.[0] ?? this.measured!.range?.[0] ?? 0;
+  }
+
+  /** The highest value so far. */
+  get max(): number {
+    return this.span?.[1] ?? this.measured!.range?.[1] ?? 0;
+  }
+
+  /** The bottom of the colour scale: the lowest value, not below zero. */
+  get low(): number {
+    return Math.max(this.min, 0);
+  }
+
+  /** The top of the colour scale: the value 98 % of the values so far stay under. */
+  get high(): number {
+    // Reading the maximum first brings the quantile up to the newest frame.
+    const max = this.max;
+    const top = this.span ? 0 : (this.top.value ?? 0);
+    return top > 0 ? top : max;
+  }
+
+  /** Whether a value so far is something other than zero and NaN. */
+  get informative(): boolean {
+    return this.measured?.informative ?? true;
+  }
+
+  /** The values of frame `frame`, adding them to the quantile. */
+  private measure(frame: number): ArrayLike<number> {
+    const values = this.values(frame);
+    for (let i = 0; i < values.length; i++) {
+      if (Number.isFinite(values[i])) this.top.add(values[i]);
+    }
+    return values;
+  }
 }
 
-/** Grade `id` of every segment of `run` in every frame, or undefined where the run lacks it. */
-export function lineGrade(run: Run, id: LineGradeId): LineGrade | undefined {
-  const { rows: gradeRows, ...spec } = GRADES[id];
-  const rows = gradeRows(run);
-  if (!rows) return undefined;
-  const values = sortedValues(rows);
-  const [min, max] = [values[0] ?? 0, values.at(-1) ?? 0];
-  const top = values[Math.floor(SCALE_SHARE * (values.length - 1))] ?? 0;
-  return { id, ...spec, rows, low: Math.max(min, 0), high: top > 0 ? top : max, min, max };
+/** The line grades of a run, each made once and extending as its frames arrive. */
+export class LineGrades {
+  private readonly grades = new Map<LineGradeId, LineGrade>();
+
+  constructor(run: Run) {
+    for (const id of LINE_GRADES) {
+      const values = GRADES[id].values(run);
+      if (values) this.grades.set(id, new LineGrade(run, id, values));
+    }
+  }
+
+  /** The grades the run logs what they need for so far, in `LINE_GRADES` order. */
+  get offered(): LineGradeId[] {
+    const loaded = this.grades.get("force")?.informative ?? false;
+    return [...this.grades.keys()].filter((id) => loaded || !GRADES[id].loaded);
+  }
+
+  /** Grade `id`, where the run logs what it needs. */
+  get(id: LineGradeId): LineGrade | undefined {
+    return this.grades.get(id);
+  }
 }

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from "
 import { useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { framePieces } from "./series";
 import type { SceneTheme } from "./settings";
 import { Z_UP_TO_Y_UP } from "./Structure";
 import { fieldOfView, threePoint, viewPoint, type CameraView } from "./view";
@@ -88,7 +89,7 @@ export function Lights({ scene }: { scene: SceneTheme }) {
 }
 
 /** Flat `[x, y, z, ...]` of a flat path's frames from `from` to `until`, in that order. */
-function framesBetween(path: Float32Array, from: number, until: number): number[] {
+function framesBetween(path: Float64Array, from: number, until: number): number[] {
   const step = until < from ? -1 : 1;
   const points: number[] = [];
   for (let frame = from; frame !== until + step; frame += step) {
@@ -97,30 +98,51 @@ function framesBetween(path: Float32Array, from: number, until: number): number[
   return points;
 }
 
-/**
- * The kite's path from frame `from` to frame `to`, in either order, of a flat path in the
- * simulation frame. Its line is built from `from` as far as `until`, and drawn only to
- * `to`: a trail whose `from` and `until` stay put as `to` moves is built once.
- */
-export function Trail({ path, from, to, until = to, color, width }: {
-  path: Float32Array;
+interface TrailProps {
+  /** Flat path in the simulation frame. */
+  path: Float64Array;
   from: number;
   to: number;
+  /** `to` where left out. */
   until?: number;
   color: string;
   /** [px] */
   width: number;
-}) {
+}
+
+/** One line of `path` built from frame `from` to frame `until`, and drawn only to `to`. */
+function TrailPiece({ path, from, to, until, color, width }: Required<TrailProps>) {
   const line = useRef<ComponentRef<typeof Line>>(null);
-  const points = useMemo(() => framesBetween(path, from, until), [path, from, until]);
+  // A path that grows is a longer view of the same buffer, whose frames so far stay the same.
+  const points = useMemo(
+    () => framesBetween(path, from, until),
+    [path.buffer, path.byteOffset, from, until],
+  );
   const segments = Math.abs(to - from);
   useLayoutEffect(() => {
     if (line.current) line.current.geometry.instanceCount = segments;
   }, [points, segments]);
   if (segments < 1) return null;
+  return <Line ref={line} points={points} color={color} lineWidth={width} />;
+}
+
+/**
+ * The kite's path from frame `from` to frame `to`, in either order. Its line is built in
+ * pieces from `from` as far as `until`: where those stay put as `to` moves each piece is
+ * built once, and where `until` grows only the last is built again.
+ */
+export function Trail({ from, to, until = to, ...line }: TrailProps) {
   return (
     <group rotation={Z_UP_TO_Y_UP}>
-      <Line ref={line} points={points} color={color} lineWidth={width} />
+      {framePieces(from, until).map(([start, end], piece) => (
+        <TrailPiece
+          key={piece}
+          {...line}
+          from={start}
+          to={THREE.MathUtils.clamp(to, Math.min(start, end), Math.max(start, end))}
+          until={end}
+        />
+      ))}
     </group>
   );
 }

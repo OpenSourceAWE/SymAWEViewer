@@ -21,7 +21,7 @@ import {
   Toolbar,
   type ViewerAction,
 } from "../src/SymAWEViewer";
-import { decodeRun } from "../src/topology";
+import { decodeRun } from "../src/run";
 import { fixture, V3_RUN } from "./fixtures";
 
 const settingsFile = (name: string) =>

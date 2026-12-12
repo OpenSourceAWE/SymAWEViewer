@@ -2,19 +2,22 @@ import { describe, expect, it } from "vitest";
 import { Table, vectorFromArray } from "apache-arrow";
 import { pumpingCycles, pumpingPower, runQuantities } from "../src/quantities";
 import { readoutValues } from "../src/Readout";
-import { decodeRun, type Run } from "../src/topology";
-import { fixture, listColumn, V3_RUN } from "./fixtures";
+import { decodeRun, openRun, type Run } from "../src/run";
+import { fixture, listColumn, runOfTable, V3_RUN, v3Table } from "./fixtures";
 
-/** The V3 run one second a frame, reeling at `speed` [m/s] in each, its winch force kept. */
-function reelingV3(speed: (frame: number) => number): Run {
-  const run = decodeRun(fixture(V3_RUN));
-  const frames = Array.from({ length: run.table.numRows }, (_, frame) => frame);
+/** The V3 log one second a frame, reeling at `speed` [m/s] in each, its winch force kept. */
+function reelingV3Log(speed: (frame: number) => number): Table {
+  const table = v3Table();
+  const frames = Array.from({ length: table.numRows }, (_, frame) => frame);
   const columns = new Table({
     time: vectorFromArray(Float64Array.from(frames)),
     v_reelout: listColumn(frames.map((frame) => [speed(frame)])),
   });
-  return { ...run, table: run.table.assign(columns) };
+  return table.assign(columns);
 }
+
+/** The V3 run one second a frame, reeling at `speed` [m/s] in each, its winch force kept. */
+const reelingV3 = (speed: (frame: number) => number): Run => runOfTable(reelingV3Log(speed));
 
 /** Reel-out at 2 m/s for frames 0 to 19 and from 40, reel-in at 3 m/s between. */
 const pumping = (frame: number) => (frame < 20 || frame >= 40 ? 2 : -3);
@@ -62,12 +65,12 @@ describe("pumping power", () => {
 
   it("is winch force times reel-out speed in every frame of a run", () => {
     const run = reelingV3(pumping);
-    const force = run.table.getChild("winch_force")!;
+    const force = run.column("winch_force")!;
     const quantities = runQuantities(run);
     const power = quantities.find(({ id }) => id === "power")!;
     expect(power.unit).toBe("W");
     power.values.forEach((value, frame) =>
-      expect(value).toBeCloseTo(force.get(frame).get(0) * pumping(frame), 6),
+      expect(value).toBeCloseTo(force.at(frame, 0) * pumping(frame), 6),
     );
   });
 
@@ -88,6 +91,19 @@ describe("pumping power", () => {
     expect(labels(0)).not.toContain("cycle average");
     expect(labels(10)).toContain("cycle average");
     expect(readoutValues(quantities, 10).find(({ label }) => label === "power")!.unit).toBe("kW");
+  });
+
+  it("extends a growing run's power, and averages its cycles once it has ended", () => {
+    const log = reelingV3Log(oneCycle);
+    const run = openRun(log.schema, "growing");
+    const ids = () => runQuantities(run).map(({ id }) => id);
+    for (let frame = 0; frame < log.numRows; frame++) run.append(log.slice(frame, frame + 1));
+    expect(ids()).toContain("power");
+    expect(ids()).not.toContain("cycle_power");
+    run.end();
+    const average = (of: Run) => runQuantities(of).find(({ id }) => id === "cycle_power")!;
+    const whole = runOfTable(log);
+    expect(Array.from(average(run).values)).toEqual(Array.from(average(whole).values));
   });
 
   it("leaves a run whose winch never reels without power", () => {

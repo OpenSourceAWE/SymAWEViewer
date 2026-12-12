@@ -16,16 +16,16 @@ import {
   runTimes,
 } from "../src/quantities";
 import { ForceControls, NO_FORCES_SHOWN } from "../src/ForceControls";
-import { lineGrade, runGrades } from "../src/lines";
+import { LineGrades } from "../src/lines";
 import { Inspector } from "../src/Inspector";
 import { FlightReadout, readoutValues } from "../src/Readout";
 import { DEFAULT_SETTINGS, resolveSettings, type Controls } from "../src/settings";
 import { RunPanels } from "../src/TimePanel";
-import { decodeRun } from "../src/topology";
-import { fixture, V3_RUN } from "./fixtures";
+import { decodeRun } from "../src/run";
+import { fixture, runOfTable, V3_RUN, v3Table } from "./fixtures";
 
 const run = decodeRun(fixture(V3_RUN));
-const times = runTimes(run);
+const times = runTimes(run).values;
 const quantities = runQuantities(run);
 const valueOf = (id: string, frame: number) =>
   quantities.find((quantity) => quantity.id === id)!.values[frame];
@@ -108,7 +108,7 @@ describe("trailStart", () => {
 
 describe("the kite's path", () => {
   it("is the mean of the wing's station points in every frame", () => {
-    const path = kitePath(run);
+    const path = kitePath(run)!.values;
     const members = kitePoints(run);
     expect(members).toHaveLength(20);
     expect(path).toHaveLength(run.frames.length * 3);
@@ -119,7 +119,7 @@ describe("the kite's path", () => {
   });
 
   it("gives the kite's height and speed as quantities", () => {
-    expect(valueOf("height", 30)).toBeCloseTo(kitePath(run)[30 * 3 + 2], 3);
+    expect(valueOf("height", 30)).toBeCloseTo(kitePath(run)!.values[30 * 3 + 2], 3);
     const velocity = ["x", "y", "z"].map((axis) => valueOf(`vel_kite/${axis}`, 60));
     expect(valueOf("kite_speed", 60)).toBeCloseTo(Math.hypot(...velocity));
   });
@@ -145,9 +145,10 @@ describe("FlightReadout", () => {
   });
 
   it("leaves out what the run does not carry", () => {
-    const columns = run.table.schema.fields.map(({ name }) => name);
+    const table = v3Table();
+    const columns = table.schema.fields.map(({ name }) => name);
     const kept = columns.filter((name) => name !== "vel_kite" && name !== "winch_force");
-    const bare = { ...run, table: run.table.select(kept) };
+    const bare = runOfTable(table.select(kept));
     expect(readoutValues(runQuantities(bare), 0).map(({ label }) => label)).toEqual(["height"]);
   });
 });
@@ -193,11 +194,12 @@ describe("the boxes over the scene", () => {
     theme: { surface: { fill: "#d6d6e4" }, text: { ink: "#505880", muted: "#8f95b8" } },
   });
   const part = { kind: "segment", name: "1_seg_6" } as const;
+  const lines = new LineGrades(run);
   const boxes = {
     forces: (
       <ForceControls
-        grades={runGrades(run)}
-        lines={lineGrade(run, "force")!}
+        grades={lines.offered}
+        lines={lines.get("force")!}
         arrows={runForces(run)}
         shown={NO_FORCES_SHOWN}
         theme={theme}
