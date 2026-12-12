@@ -134,8 +134,8 @@ export interface SymAWEViewerProps {
 const NO_REFERENCES: Reference[] = [];
 
 /**
- * Below this viewer width [px] actions show icons alone, the legend moves under the scene
- * and the body view stands under the scene rather than beside it.
+ * Below this viewer width [px] actions show icons alone, the legend moves under the scene,
+ * the force box folds to a button and the body view stands under the scene only on request.
  */
 const NARROW = 720;
 
@@ -357,8 +357,8 @@ export function RunOverlay({
 const speedLabel = (speed: number) => `${speed < 0 ? "◀ " : ""}${Math.abs(speed)}×`;
 
 /**
- * Play or pause, the playback speed, following the kite or showing the whole flight, and
- * resetting the camera, those `settings` show.
+ * Play or pause, the playback speed, following the kite or showing the whole flight,
+ * resetting the camera, and showing the body view, those `settings` show.
  */
 function Transport({
   playing,
@@ -370,6 +370,8 @@ function Transport({
   onWholeFlight,
   moved,
   onReset,
+  bodyShown,
+  onBodyShown,
   settings,
 }: {
   playing: boolean;
@@ -383,6 +385,9 @@ function Transport({
   /** Whether the camera stands anywhere but where it started. */
   moved: boolean;
   onReset: () => void;
+  /** Whether the body view is shown, or undefined where it is not for the user to choose. */
+  bodyShown?: boolean;
+  onBodyShown: (shown: boolean) => void;
   settings: ViewerSettings;
 }) {
   const { theme, controls } = settings;
@@ -440,6 +445,16 @@ function Transport({
           style={buttonStyle(theme, false, moved)}
         >
           reset view
+        </button>
+      )}
+      {bodyShown !== undefined && (
+        <button
+          type="button"
+          aria-pressed={bodyShown}
+          onClick={() => onBodyShown(!bodyShown)}
+          style={buttonStyle(theme, bodyShown)}
+        >
+          body frame
         </button>
       )}
     </>
@@ -864,6 +879,8 @@ function LoadedRun({
     () => (controls.body_view ? bodyFrames(run) : undefined),
     [run, controls.body_view],
   );
+  const [bodyAsked, setBodyAsked] = useState(false);
+  const bodyDrawn = !narrow || bodyAsked;
 
   const { panels } = view;
   const setPanels = (next: string[][]) => change({ panels: next });
@@ -961,6 +978,7 @@ function LoadedRun({
               arrows={arrows}
               shown={view.forces}
               theme={theme}
+              folded={narrow}
               onLines={(grade) => change({ lines: grade })}
               onChange={(shown) => change({ forces: shown })}
             />
@@ -1000,7 +1018,7 @@ function LoadedRun({
             />
           )}
         </div>
-        {body && (
+        {body && bodyDrawn && (
           <BodyView
             run={run}
             frames={body}
@@ -1039,6 +1057,8 @@ function LoadedRun({
             onWholeFlight={() => change({ camera: openingCamera(now, "free") })}
             moved={moved}
             onReset={resetCamera}
+            bodyShown={body && narrow ? bodyAsked : undefined}
+            onBodyShown={setBodyAsked}
             settings={settings}
           />
         }

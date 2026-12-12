@@ -90,8 +90,9 @@ corner, drawn in the viewer's theme. Each has a label, an optional icon as SVG p
 in a 24 × 24 box, and a callback that receives what the viewer shows, its
 [view](#the-view), and the run. On a viewer
 narrower than 720 px a button with an icon shows the icon alone, its label as its tooltip,
-and the legend keeps only the run's name and colours and moves out of the scene to a band
-above the scrubber, so it never covers the kite.
+the legend keeps only the run's name and colours and moves out of the scene to a band
+above the scrubber, and the box of line colours and force arrows folds to a "forces" button,
+so neither covers the kite or the readout.
 
 ```tsx
 <SymAWEViewer
@@ -279,7 +280,7 @@ Behind the kite runs a trail of its path, the mean of the points of its spanwise
 
 A run opens on the whole flight: the camera stands still, framing the first frame and every place the kite flies through, and "whole flight" returns it there. "follow kite" carries the camera and its target along by the kite's every step, so the kite stays where you orbited or panned it to; pressed again it lets go, leaving the camera where it stands. Starting to follow centres the camera on the kite at the same distance, and a host's `initialView` of `{ camera: { mode: "follow" } }` opens following from beside the kite and towards the ground station at four kite spans, the tether leading down from it. "reset view", greyed while the camera is where it started, and a double-click on the scene put it back there: where the run opened in the camera's mode, or that mode's opening camera. Scrolling zooms towards what is under the pointer, and the camera never orbits to straight under its target. A view narrower than it is tall widens the field of view to see as far across as a square one. The camera's mode and position are part of the [view](#the-view). On a touch screen the canvas passes vertical swipes to the page so it never traps scrolling, and orbits only where the pointer is fine, such as a mouse.
 
-Beside the scene a second view shows the kite in its own frame: the KA frame of its first wing, origin at the wing's origin, x from the leading edge back, y along the span and z from the bridle up. The kite stands still there while it flies, seen from ahead, so only its deformation moves and the bridle and canopy can be read through a figure eight. It shares the scene's highlight, selection and line colours, has its own orbit and "reset view", and stacks under the scene on a narrow screen. It needs the wing's orientation and origin in the log (`Qw`…`Qz` and the origin slots); the settings' `controls.body_view` turns it off.
+Beside the scene a second view shows the kite in its own frame: the KA frame of its first wing, origin at the wing's origin, x from the leading edge back, y along the span and z from the bridle up. The kite stands still there while it flies, seen from ahead, so only its deformation moves and the bridle and canopy can be read through a figure eight. It shares the scene's highlight, selection and line colours, has its own orbit and "reset view". On a screen narrower than 720 px it stacks under the scene only once "body frame", beside "follow kite", asks for it, so a phone keeps its height for the scene. It needs the wing's orientation and origin in the log (`Qw`…`Qz` and the origin slots); the settings' `controls.body_view` turns it off.
 
 A readout in the corner gives kite speed [m/s], height [m], winch force [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the run's `height` column or else the kite's mean z, is also a quantity the panels can show.
 
