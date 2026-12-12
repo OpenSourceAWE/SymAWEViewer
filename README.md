@@ -90,9 +90,8 @@ corner, drawn in the viewer's theme. Each has a label, an optional icon as SVG p
 in a 24 × 24 box, and a callback that receives what the viewer shows, its
 [view](#the-view), and the run. On a viewer
 narrower than 720 px a button with an icon shows the icon alone, its label as its tooltip,
-the legend keeps only the run's name and colours and moves out of the scene to a band
-above the scrubber, and the box of line colours and force arrows folds to a "forces" button,
-so neither covers the kite or the readout.
+the legend moves out of the scene to a band above the scrubber, and the line colours and
+force arrows fold to a "forces" button, so neither covers the kite.
 
 ```tsx
 <SymAWEViewer
@@ -148,16 +147,18 @@ names:
   lines where the file gives no `diameter`. Frames carry points only, so a body
   moves with the mean displacement of the points fixed to it, and a body with
   none with the bodies its tubes join it to.
+- **Points** as round dots, which shrink with a distant kite.
 - **Canopy faces** as a translucent surface over their corners.
 - **Each `fixed` point** as a cone: the ground anchor.
-- **Each wing's origin** as a small marker, where the log holds it: the slots
+- **The origin of a wing without a canopy** as a small marker, where the log holds it: the slots
   behind a frame's points are panel corners, then one origin per orientation
   in `Qw`, the wings' first.
 - **Bodies and spanwise stations** as groups of points. Clicking a point
   highlights its body, clicking again each station it belongs to.
 
-The settings' `theme.structure` colours each of these; the overlay carries a legend of
-the roles the run has, and the run's note opens from the info button in the toolbar.
+The settings' `theme.structure` colours each of these. The kite's own view carries a legend of
+the roles the run has, or the scene where there is no such view. The "i" in the scene's corner
+opens the run's name, counts and note, how it was made and how to move the view.
 
 ![The V3 beam model's bridle up close, pulley lines and fixed bridle in their role colours beside the legend](https://opensourceawe.github.io/SymAWEViewer/images/v3_beam_bridle.png)
 
@@ -182,11 +183,11 @@ The settings' `theme.forces` colours them and sets the arrows' line width. A lin
 
 A run of more than one frame gets a scrubber and 2D panels under the 3D view, all on one time cursor: drag the scrubber, or click or drag in a panel, to seek. The [view](#the-view)'s `time` is the cursor, which a host sets and hears. A run with no `time` column runs its cursor in frame numbers.
 
-![The V3 kite's flight paused at 2 s: segments coloured by force and aero force arrows on the kite, the readout beside it, and six panels on one time cursor under the scrubber](https://opensourceawe.github.io/SymAWEViewer/images/v3_flight.png)
+![The V3 kite's flight paused at 2 s: segments coloured by force and aero force arrows on the kite, and six panels on one time cursor under the scrubber](https://opensourceawe.github.io/SymAWEViewer/images/v3_flight.png)
 
 A run of one frame, such as a steady state, has no timeline: the same quantities are listed under the 3D view as a table of name, value and unit.
 
-The panels open on the settings' `open_panels`, by default winch force, apparent wind, AoA, heading/course, tether length and depower/steering, and the list above them adds every other number the run logs: each scalar column, and each element of a vector column. The KiteUtils `sysstate.yaml` columns and `height`, `mechanical_power` and `flight_phase` have names and units; any other column is listed under the `name` and `unit` its column metadata gives, else under its own name and unitless. A list holding a value per position slot, such as `point_drag`, belongs to the points instead. Angles are shown in degrees, and a panel of heading, course or another angle held within one turn spans -180° to 180°. A force, power, energy or torque is shown in k from a thousand of its unit and in M from a million, such as kN and kW, all lines of a panel alike; CSV keeps the unprefixed unit. The list leaves out a column holding only zeros or NaN, unless a default panel opens on it.
+The panels open on the settings' `open_panels`, by default apparent wind, winch force, pumping power, height, tether length and steering, and the list above them adds every other number the run logs: each scalar column, and each element of a vector column. The KiteUtils `sysstate.yaml` columns and `height`, `mechanical_power` and `flight_phase` have names and units; any other column is listed under the `name` and `unit` its column metadata gives, else under its own name and unitless. A list holding a value per position slot, such as `point_drag`, belongs to the points instead. Angles are shown in degrees, and a panel of heading, course or another angle held within one turn spans -180° to 180°. A force, power, energy or torque is shown in k from a thousand of its unit and in M from a million, such as kN and kW, all lines of a panel alike; CSV keeps the unprefixed unit. Steering and depower are in %. A value is written with three significant figures of the largest the quantity reaches, always with as many decimals, so it neither jitters nor changes width while the run plays. The list leaves out a column holding only zeros or NaN, unless a default panel opens on it.
 
 Three kinds of quantity are computed rather than read:
 
@@ -222,10 +223,10 @@ Times are compared as they are: a reference recorded from another start time is 
 
 ## Inspecting a part
 
-Click a point, a segment, the anchor of a winch or a wing's marker to open a side panel on it; click empty space or × to close it. The part you press is the one picked, even where a playing flight carries it off the pointer before you let go, and a click reaches 5 px beside the thin segments and the points: it picks the point nearest the pointer there, or else the nearest segment, whichever of them lies in front. The selected part's segments are drawn over the others at the settings' `highlight_width`. The panel gives the part's name and what the structure document says about it, such as a segment's role, rest length and tether, and its state at the time cursor, each with its unit:
+Click a point, a segment, the anchor of a winch or a wing to open a box on it; click empty space or × to close it. The part you press is the one picked, even where a playing flight carries it off the pointer before you let go, and a click reaches 5 px beside the thin segments and the points: it picks the point nearest the pointer there, or else the nearest segment, whichever of them lies in front. The part under the pointer and the selected one are drawn wider in both views, at the settings' `highlight_width`, in their own colour or in `theme.structure.selected`. The box gives the part's name and what the structure document says about it, such as a segment's role, rest length and tether, and its state at the time cursor, each with its unit:
 
 - **Point**: position, velocity and speed, from its slot of `X`/`Y`/`Z` and `VX`/`VY`/`VZ`, and its drag, from its slot of `point_drag`, else the length of its slot of `drag_force_*`.
-- **Segment**: the `spring_force` row that indexes it, its length between its two points, its rest length, and its stretch beyond that in mm and as strain, as the line colours take it. A segment of a tether a winch reels rests at an even share of the tether length `l_tether` that winch has out, any other at the rest length the document gives it; the former also shows its winch's tether length, winch force and reel-out speed.
+- **Segment**: the `spring_force` row that indexes it, its length between its two points, its rest length, and its stretch beyond that in mm and as strain in %, as the line colours take it. A segment of a tether a winch reels rests at an even share of the tether length `l_tether` that winch has out, any other at the rest length the document gives it; the former also shows its winch's tether length, winch force and reel-out speed.
 - **Wing**: position, velocity and speed of its origin, and roll, pitch and yaw from its quaternion.
 - **Winch**: its slot of tether length, reel-out speed, winch force and the winch settings.
 - **Tether**: the length of its segments together, their rest length, stretch and strain together, and the force in the segment at each end.
@@ -267,7 +268,7 @@ The same data is yours to draw in your own layout:
 
 Each of these takes the `theme` of resolved settings, and draws in the default theme
 without one. Software that builds something other than a run viewer can drop
-`Structure` into its own `Canvas`, with `highlight` and `onPick` for the groups, `onSelect` for a clicked part, `onMiss` for a click on none, and `markerHeight` [m] to size its anchor and wing markers. Without `onPick` or `onSelect` the pointer passes through its parts to whatever is behind:
+`Structure` into its own `Canvas`, with `highlight` and `onPick` for the groups, `onSelect` for a clicked part, `onHover` for the part under the pointer, `onMiss` for a click on none, and `markerHeight` [m] to size its anchor markers. Without `onPick` or `onSelect` the pointer passes through its parts to whatever is behind:
 
 ```tsx
 import { framing, loadRun, Structure } from "@symawe/viewer";
@@ -275,15 +276,15 @@ import { framing, loadRun, Structure } from "@symawe/viewer";
 
 ## Playing a run
 
-A run of more than one frame starts playing as soon as it loads, at real time, and loops. Play/pause, the speed list, the keys and the scrubber all move the same time cursor. The list runs from 0.25× to 4× forwards and backwards; a backwards speed, and the clock in the readout while it is chosen, are marked ◀, and a run playing backwards loops from its start to its end. Space plays and pauses, the left and right arrows step a second back or on, and shift with an arrow moves through the speed list, from forwards through the slowest speeds into backwards. The keys go to the viewer last clicked or focused; on a page with one viewer it takes them from the start, and on a page with more, none does until one is clicked, nor after a click outside them all. They are ignored while a text field or list has them, and Space while a button has it. A visitor whose system asks for reduced motion gets the run paused on its first frame.
+A run of more than one frame starts playing as soon as it loads, at real time, and loops. Play/pause, the speed buttons, the keys and the scrubber all move the same time cursor. The buttons run from 0.25× to 4×, and the ◀ before them plays backwards at any of them, which marks the clock ◀; a run playing backwards loops from its start to its end. Space plays and pauses, the left and right arrows step a second back or on, and shift with an arrow moves through the speeds, from forwards through the slowest speeds into backwards. The keys go to the viewer last clicked or focused; on a page with one viewer it takes them from the start, and on a page with more, none does until one is clicked, nor after a click outside them all. They are ignored while a text field or list has them, and Space while a button has it. A visitor whose system asks for reduced motion gets the run paused on its first frame.
 
 Behind the kite runs a trail of its path, the mean of the points of its spanwise stations, its bodies and its canopy faces, over the whole flight played so far: before the cursor, or after it while the run plays backwards. The settings' `theme.scene.trail.seconds` shortens it to that many seconds; such a trail is cleared by a seek, an arrow step or turning the direction round, and grows again from there.
 
 A run opens on the whole flight: the camera stands still, framing the first frame and every place the kite flies through, and "whole flight" returns it there. "follow kite" moves the camera beside the kite, towards the ground station at four kite spans with the tether leading down from it, and carries it along by the kite's every step, so the kite stays where you orbit or pan it to; pressed again it lets go, leaving the camera where it stands. A host's `initialView` of `{ camera: { mode: "follow" } }` opens that way. "reset view", greyed while the camera is where it started, and a double-click on the scene put it back there: where the run opened in the camera's mode, or that mode's opening camera. Scrolling zooms towards what is under the pointer, and the camera never orbits to straight under its target. A view narrower than it is tall widens the field of view to see as far across as a square one. The camera's mode and position are part of the [view](#the-view). On a touch screen the canvas passes vertical swipes to the page so it never traps scrolling, and orbits only where the pointer is fine, such as a mouse.
 
-Beside the scene a second view shows the kite in its own frame: the KA frame of its first wing, origin at the wing's origin, x from the leading edge back, y along the span and z from the bridle up. The kite stands still there while it flies, seen from ahead, so only its deformation moves and the bridle and canopy can be read through a figure eight. It shares the scene's highlight, selection and line colours, has its own orbit and "reset view". On a screen narrower than 720 px it stacks under the scene only once "body frame", beside "follow kite", asks for it, so a phone keeps its height for the scene. It needs the wing's orientation and origin in the log (`Qw`…`Qz` and the origin slots); the settings' `controls.body_view` turns it off.
+Beside the scene a second view shows the kite in its own frame: the KA frame of its first wing, origin at the wing's origin, x from the leading edge back, y along the span and z from the bridle up. The kite stands still there while it flies, seen from ahead, so only its deformation moves and the bridle and canopy can be read through a figure eight. It shares the scene's highlight, selection and line colours, and has its own orbit and "reset view". On a screen narrower than 720 px it stacks under the scene only once "body frame", beside "follow kite", asks for it, so a phone keeps its height for the scene. It needs the wing's orientation and origin in the log (`Qw`…`Qz` and the origin slots); the settings' `controls.body_view` turns it off.
 
-A readout in the corner gives kite speed [m/s], height [m], winch force [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the run's `height` column or else the kite's mean z, is also a quantity the panels can show.
+With the settings' `controls.readout` on, a readout in the corner gives kite speed [m/s], height [m], winch force [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the run's `height` column or else the kite's mean z, is also a quantity the panels can show.
 
 The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed` behind a toggle above the scrubber, or `hidden` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `hidden` leaves it out.
 

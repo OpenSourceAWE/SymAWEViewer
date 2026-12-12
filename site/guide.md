@@ -133,7 +133,7 @@ const optimum = { times: [0, 0.1, 0.2 /* … */], positions: [0, 0, 150, 1, 0, 1
 
 A reference is fetched or decoded once: handing the same `src`, `data` or `path` again draws it at once. Times are compared as given, so shift a reference that started at another time before handing it over. One that fails to load, has a path whose lengths do not match, or repeats a name goes to `onError`, and the others are drawn.
 
-A run logging `winch_force` and `v_reelout` also gets pumping power, the force times the reel-out speed summed over the winches, as a panel quantity and in the readout, with the average over each complete pumping cycle and a line on every panel where a cycle begins.
+A run logging `winch_force` and `v_reelout` also gets pumping power, the force times the reel-out speed summed over the winches, as a panel the run opens on and in the readout, with the average over each complete pumping cycle and a line on every panel where a cycle begins.
 
 ## Settings
 
@@ -179,6 +179,6 @@ The standalone build carries its own three.js, separate from yours. The two neve
 
 ## The boundary
 
-The viewer owns everything inside its box. It opens the camera on the whole flight, follows the kite, orbits, pans and zooms towards the pointer, returns to where it started, plays the run, inspects what is clicked and draws its own panels, overlay, legend and error. Of that state, what it shows is the view: `view` and `initialView` set it and `onViewChange` reports it. Nothing else reaches the host and no other prop sets it.
+The viewer owns everything inside its box. It opens the camera on the whole flight, follows the kite, orbits, pans and zooms towards the pointer, returns to where it started, plays the run, inspects what is clicked and draws its own panels, legend and error. Of that state, what it shows is the view: `view` and `initialView` set it and `onViewChange` reports it. Nothing else reaches the host and no other prop sets it.
 
 The host owns everything outside: where the box goes and how large it is, which run it shows and in which settings, and the page around it. A button of the host's goes into the viewer's toolbar through `actions`, drawn in the viewer's theme, rather than over the scene. Software that builds something other than a run viewer can put `Structure`, the kite alone as a `@react-three/fiber` object, into a `Canvas` of its own.

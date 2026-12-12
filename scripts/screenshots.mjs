@@ -142,7 +142,7 @@ try {
   for (const shot of SHOTS) {
     await page.goto(new URL(`?run=${shot.run}`, site).href);
     const viewer = page.locator(".viewer");
-    await viewer.getByText("click a point").waitFor();
+    await viewer.getByLabel("about this run").waitFor();
     // The orbit controls ignore drags until the canvas has settled.
     await page.waitForTimeout(500);
     await shot.prepare?.(viewer);

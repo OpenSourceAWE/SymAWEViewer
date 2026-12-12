@@ -13,14 +13,13 @@ export interface GroupedButton {
   onClick: () => void;
 }
 
-/** `style` as the button at `index` of `count` joined side by side. */
-function joined(style: CSSProperties, index: number, count: number): CSSProperties {
-  const radius = `${style.borderRadius}px`;
+/** The corners of the button at `index` of `count` side by side, and its overlap of the last. */
+function joint({ surface }: Theme, index: number, count: number): CSSProperties {
+  const radius = `${surface.radius}px`;
   const [left, right] = [index === 0 ? radius : "0", index === count - 1 ? radius : "0"];
   return {
-    ...style,
     borderRadius: `${left} ${right} ${right} ${left}`,
-    borderLeftWidth: index === 0 ? undefined : 0,
+    marginLeft: index === 0 ? 0 : -surface.border_width,
   };
 }
 
@@ -47,7 +46,8 @@ export function ButtonGroup({ label, buttons, theme, compact = false }: {
           disabled={disabled}
           onClick={onClick}
           style={{
-            ...joined(buttonStyle(theme, pressed, !disabled), index, buttons.length),
+            ...buttonStyle(theme, pressed, !disabled),
+            ...joint(theme, index, buttons.length),
             ...(compact ? compactStyle : {}),
           }}
         >

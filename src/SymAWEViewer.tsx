@@ -607,6 +607,18 @@ function LoadedRun({
         onToggleReference={toggleReference}
       />
     );
+  const forceControls = controls.forces && (
+    <ForceControls
+      grades={grades}
+      lines={lines}
+      arrows={arrows}
+      shown={view.forces}
+      theme={theme}
+      folded={narrow}
+      onLines={(grade) => change({ lines: grade })}
+      onChange={(shown) => change({ forces: shown })}
+    />
+  );
   const marks: StructureMarks = {
     highlight,
     onPick: (pick: PointPick) => setHighlight(nextGroup(pick, highlight)),
@@ -688,6 +700,7 @@ function LoadedRun({
                 theme={theme}
                 narrow={narrow}
               >
+                {narrow && forceControls}
                 {cameraButtons.length > 0 && (
                   <ButtonGroup
                     label="camera"
@@ -697,18 +710,7 @@ function LoadedRun({
                   />
                 )}
               </Toolbar>
-              {controls.forces && (
-                <ForceControls
-                  grades={grades}
-                  lines={lines}
-                  arrows={arrows}
-                  shown={view.forces}
-                  theme={theme}
-                  folded={narrow}
-                  onLines={(grade) => change({ lines: grade })}
-                  onChange={(shown) => change({ forces: shown })}
-                />
-              )}
+              {!narrow && forceControls}
             </div>
           </div>
           {controls.info && (
