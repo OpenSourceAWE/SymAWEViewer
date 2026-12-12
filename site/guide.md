@@ -45,7 +45,7 @@ There are four ways to hand it a run:
 
 <!-- example: examples/bytes.tsx -->
 
-Changing `src`, `data` or `run` loads the new run and opens it on `initialView`, or where none is given on what the run opens with: nothing inspected, the default panels and every force toggle off. A `view` the host sets carries over to the new run. A run that fails to load, decode or verify shows its reason in the window and goes to `onError`.
+Changing `src`, `data` or `run` loads the new run and opens it on `initialView`, or where none is given on what the run opens with: nothing inspected, the default panels and every force toggle off. A `view` the host sets carries over to the new run. Pass the same `data` or `run` while the run is the same: a new one loads it again, back at its opening view. A run that fails to load, decode or verify shows its reason in the window and goes to `onError`.
 
 ## A run that is still growing
 
@@ -105,7 +105,7 @@ The props work like those of a React input:
 
 - **`initialView`** opens each run on that view, then the viewer changes it as the user plays, seeks, orbits and toggles.
 - **`view`** sets it. The viewer shows that view and no other, and the user's changes reach the host through `onViewChange` only, so a host that does not pass them back holds the viewer still.
-- **`onViewChange(view)`** hears the whole view at every change.
+- **`onViewChange(view)`** hears the whole view at every change, but not when a run opens: a host keeping the view in its address keeps the one it opened on until the first change.
 
 Either takes part of a view: `{ time: 2.3 }` opens at 2.3 s and takes the rest from what the run opens with. A view taken from one run opens on another: its time goes to the nearest frame, and whatever that run cannot show, such as a panel of a column it lacks or a part it does not name, is dropped with a warning on the console rather than refused.
 
