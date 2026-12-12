@@ -97,10 +97,11 @@ describe("references beside a run", () => {
     const views: ViewerView[] = [];
     await show({ data: v3, references, onViewChange: (view) => views.push(view) });
     await scrubTo(40);
+    expect(pathLengths()).toEqual([61, 61, 61]);
     await click(find('[title="hide a second later"]'));
     expect(views.at(-1)!.hiddenReferences).toEqual(["a second later"]);
     expect(structures()).toBe(1);
-    expect(pathLengths()).toEqual([61]);
+    expect(pathLengths()).toEqual([61, 61]);
     expect(referenceSeries("a second later")).toEqual([]);
 
     await click(find('[title="show a second later"]'));

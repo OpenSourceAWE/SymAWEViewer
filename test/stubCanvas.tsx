@@ -34,7 +34,12 @@ export function stubFiber(fiber: typeof import("@react-three/fiber")) {
     return null;
   }
 
-  function Canvas({ children, camera }: { children: ReactNode; camera?: object }) {
+  /** A canvas holding its content for the test renderer to draw, and taking double-clicks. */
+  function Canvas({ children, camera, onDoubleClick }: {
+    children: ReactNode;
+    camera?: object;
+    onDoubleClick?: () => void;
+  }) {
     const canvas = useRef<StubCanvas>({ content: null, camera, mounted: true });
     canvas.current.content = (
       <>
@@ -48,7 +53,7 @@ export function stubFiber(fiber: typeof import("@react-three/fiber")) {
         canvas.current.mounted = false;
       };
     }, []);
-    return null;
+    return <div data-canvas onDoubleClick={onDoubleClick} />;
   }
   return { ...fiber, Canvas };
 }

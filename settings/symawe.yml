@@ -36,6 +36,7 @@ theme:
     trail:
       colour: "#e06d2a" # the trail
       width: 2.5 # [px]
+      seconds: null # [s] behind the time cursor; null: the whole flight so far
   structure:
     power: "#a3361b" # segments of a tether a winch reels
     tether: "#a3361b" # segments of a tether no winch reels
@@ -67,7 +68,8 @@ theme:
 controls:
   play: true # play/pause button, and Space toggling it; false: the run stands still
   speed: true # list of playback speeds, and shift+arrows stepping through it
-  follow: true # switch carrying the camera along with the kite
+  follow: true # switches following the kite and showing the whole flight
+  reset_view: true # button returning the camera to where it started, and double-click
   forces: true # box colouring the lines and toggling the force arrows
   line_colours: [force, stress, strain, peak, slack, drag] # what the lines can be coloured by
   add_panel: true # list adding a quantity as a panel, and the × removing one

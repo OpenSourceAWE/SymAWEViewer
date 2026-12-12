@@ -146,6 +146,7 @@ export function BodyView({ run, frames, frame, theme, orbit, marks }: BodyViewPr
       {orbit && (
         <button
           type="button"
+          aria-label="reset body view"
           style={{ ...buttonStyle(theme), ...resetStyle, font: themeFont(theme) }}
           onClick={() => setReset(reset + 1)}
         >

@@ -21,7 +21,7 @@ import { buttonStyle, plainButton, selectStyle, themeBorder, themeFont } from ".
 import { framesWithin, type LoadedReference } from "./references";
 import { DEFAULT_SETTINGS, DEFAULT_THEME, type Controls, type Theme } from "./settings";
 import type { Run } from "./run";
-import { Series } from "./series";
+import { framePieces, Series } from "./series";
 
 /** The colour of line `line` of a panel. */
 export function seriesColor(theme: Theme, line: number): string {
@@ -153,19 +153,6 @@ export function paddedRange(ranges: ([number, number] | undefined)[]): [number, 
 /** The finite range of `series`, widened where they are flat. */
 export function valueRange(series: ArrayLike<number>[]): [number, number] {
   return paddedRange(series.map((values) => Series.of(values).range));
-}
-
-/** Frames per piece of a line; a piece is drawn once it is whole, however the run grows. */
-const PIECE_FRAMES = 256;
-
-/** The first and last frame of each piece of a line of `frames` frames, each joining the next. */
-function pieces(frames: number): [number, number][] {
-  const last = frames - 1;
-  const count = Math.max(1, Math.ceil(last / PIECE_FRAMES));
-  return Array.from({ length: count }, (_, i) => [
-    i * PIECE_FRAMES,
-    Math.min((i + 1) * PIECE_FRAMES, last),
-  ]);
 }
 
 interface LinePieceProps {
@@ -483,7 +470,7 @@ export function TimePanel({
         <g transform={toPixels}>
           {quantities.map((quantity, line) => (
             <g key={quantity.id} data-series={quantity.id}>
-              {pieces(times.length).map(([from, to]) => (
+              {framePieces(0, times.length - 1).map(([from, to]) => (
                 <LinePiece
                   key={from}
                   quantity={quantity}
@@ -697,7 +684,7 @@ export function RunPanels({
               title="save the panels' quantities over time as CSV"
               disabled={lines.flat().length === 0}
               onClick={saveCsv}
-              style={buttonStyle(theme)}
+              style={buttonStyle(theme, false, lines.flat().length > 0)}
             >
               CSV
             </button>

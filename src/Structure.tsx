@@ -534,26 +534,26 @@ export function Structure({
   );
 }
 
+/** The box around a pose's `points` where given, else around every point, in three.js axes. */
+export function frameBox(frame: Frame, points?: number[]): THREE.Box3 {
+  const indices = points?.length ? points : Array.from(frame.x.keys());
+  const box = new THREE.Box3();
+  for (const i of indices) {
+    box.expandByPoint(new THREE.Vector3(frame.x[i], frame.z[i], -frame.y[i]));
+  }
+  return box;
+}
+
+/** Camera centre [three.js axes] and scale [m] of `box`: its centre and its longest side. */
+export function boxFraming(box: THREE.Box3): { centre: THREE.Vector3; span: number } {
+  const { x, y, z } = box.getSize(new THREE.Vector3());
+  return { centre: box.getCenter(new THREE.Vector3()), span: Math.max(x, y, z, 1) };
+}
+
 /**
  * Camera centre and scale of a pose, in three.js axes, so any run fills the view without
  * the caller knowing the geometry: of its `points` where given, else of every point.
  */
-export function framing(
-  frame: Frame,
-  points?: number[],
-): { centre: THREE.Vector3; span: number } {
-  const indices = points?.length ? points : Array.from(frame.x.keys());
-  const extent = (axis: Float32Array) =>
-    indices.reduce(
-      ({ low, high }, i) => ({ low: Math.min(low, axis[i]), high: Math.max(high, axis[i]) }),
-      { low: Infinity, high: -Infinity },
-    );
-  const [x, y, z] = [frame.x, frame.y, frame.z].map(extent);
-  const centre = new THREE.Vector3(
-    (x.low + x.high) / 2,
-    (z.low + z.high) / 2,
-    -(y.low + y.high) / 2,
-  );
-  const span = Math.max(x.high - x.low, y.high - y.low, z.high - z.low, 1);
-  return { centre, span };
+export function framing(frame: Frame, points?: number[]): { centre: THREE.Vector3; span: number } {
+  return boxFraming(frameBox(frame, points));
 }

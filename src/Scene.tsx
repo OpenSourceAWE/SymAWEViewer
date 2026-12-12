@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { framePieces } from "./series";
 import type { SceneTheme } from "./settings";
 import { Z_UP_TO_Y_UP } from "./Structure";
-import { threePoint, viewPoint, type CameraView } from "./view";
+import { fieldOfView, threePoint, viewPoint, type CameraView } from "./view";
 
 /** How far the scene reaches from the camera [m], for a system of size `span` [m]. */
 export function sceneDepth(scene: SceneTheme, span: number): number {
@@ -87,27 +88,61 @@ export function Lights({ scene }: { scene: SceneTheme }) {
   );
 }
 
-/**
- * The kite's path between frames `from` and `to`, in either order, of a flat path in the
- * simulation frame.
- */
-export function Trail({ path, from, to, color, width }: {
+/** Flat `[x, y, z, ...]` of a flat path's frames from `from` to `until`, in that order. */
+function framesBetween(path: Float64Array, from: number, until: number): number[] {
+  const step = until < from ? -1 : 1;
+  const points: number[] = [];
+  for (let frame = from; frame !== until + step; frame += step) {
+    points.push(...path.subarray(frame * 3, frame * 3 + 3));
+  }
+  return points;
+}
+
+interface TrailProps {
+  /** Flat path in the simulation frame. */
   path: Float64Array;
   from: number;
   to: number;
+  /** `to` where left out. */
+  until?: number;
   color: string;
   /** [px] */
   width: number;
-}) {
-  const [first, last] = from <= to ? [from, to] : [to, from];
+}
+
+/** One line of `path` built from frame `from` to frame `until`, and drawn only to `to`. */
+function TrailPiece({ path, from, to, until, color, width }: Required<TrailProps>) {
+  const line = useRef<ComponentRef<typeof Line>>(null);
+  // A path that grows is a longer view of the same buffer, whose frames so far stay the same.
   const points = useMemo(
-    () => Array.from(path.subarray(first * 3, (last + 1) * 3)),
-    [path, first, last],
+    () => framesBetween(path, from, until),
+    [path.buffer, path.byteOffset, from, until],
   );
-  if (last - first < 1) return null;
+  const segments = Math.abs(to - from);
+  useLayoutEffect(() => {
+    if (line.current) line.current.geometry.instanceCount = segments;
+  }, [points, segments]);
+  if (segments < 1) return null;
+  return <Line ref={line} points={points} color={color} lineWidth={width} />;
+}
+
+/**
+ * The kite's path from frame `from` to frame `to`, in either order. Its line is built in
+ * pieces from `from` as far as `until`: where those stay put as `to` moves each piece is
+ * built once, and where `until` grows only the last is built again.
+ */
+export function Trail({ from, to, until = to, ...line }: TrailProps) {
   return (
     <group rotation={Z_UP_TO_Y_UP}>
-      <Line points={points} color={color} lineWidth={width} />
+      {framePieces(from, until).map(([start, end], piece) => (
+        <TrailPiece
+          key={piece}
+          {...line}
+          from={start}
+          to={THREE.MathUtils.clamp(to, Math.min(start, end), Math.max(start, end))}
+          until={end}
+        />
+      ))}
     </group>
   );
 }
@@ -118,11 +153,15 @@ interface Orbit extends THREE.EventDispatcher<{ change: object }> {
   update: () => boolean;
 }
 
+/** How far the camera may orbit down from above its target [rad], short of straight under. */
+const LOWEST_ORBIT = Math.PI * 0.95;
+
 /**
- * The camera standing where `camera` says, with orbit controls where `orbit` allows them.
- * Following, it is carried along with the kite at `kite` [three.js axes], so it stays at
- * the offset the user orbited or panned to; every move of the user's goes to `onCamera`.
- * A `camera` equal to the one last reported or applied leaves the camera where it is.
+ * The camera standing where `camera` says, with orbit controls where `orbit` allows them,
+ * zooming towards the pointer. Following, it is carried along with the kite at `kite`
+ * [three.js axes], so it stays at the offset the user orbited or panned to; every move of
+ * the user's goes to `onCamera`. A `camera` equal to the one last reported or applied
+ * leaves the camera where it is.
  */
 export function CameraRig({ camera, kite, orbit, onCamera }: {
   camera: CameraView;
@@ -130,7 +169,8 @@ export function CameraRig({ camera, kite, orbit, onCamera }: {
   orbit: boolean;
   onCamera: (camera: CameraView) => void;
 }) {
-  const lens = useThree((state) => state.camera);
+  const lens = useThree((state) => state.camera) as THREE.PerspectiveCamera;
+  const aspect = useThree((state) => state.size.width / state.size.height);
   const controls = useThree((state) => state.controls) as unknown as Orbit | null;
   const ownTarget = useRef(new THREE.Vector3());
   const shown = useRef<{ key: string; controls: Orbit | null } | null>(null);
@@ -138,6 +178,11 @@ export function CameraRig({ camera, kite, orbit, onCamera }: {
   const latest = useRef({ camera, kite, onCamera });
   latest.current = { camera, kite, onCamera };
   const key = JSON.stringify(camera);
+
+  useEffect(() => {
+    lens.fov = fieldOfView(aspect);
+    lens.updateProjectionMatrix();
+  }, [aspect, lens]);
 
   useEffect(() => {
     if (shown.current?.key === key && shown.current.controls === controls) return;
@@ -179,5 +224,5 @@ export function CameraRig({ camera, kite, orbit, onCamera }: {
     return () => controls.removeEventListener("change", report);
   }, [controls, lens]);
 
-  return orbit ? <OrbitControls makeDefault /> : null;
+  return orbit ? <OrbitControls makeDefault zoomToCursor maxPolarAngle={LOWEST_ORBIT} /> : null;
 }

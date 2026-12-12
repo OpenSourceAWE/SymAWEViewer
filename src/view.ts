@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { NO_FORCES_SHOWN, type ForcesShown } from "./ForceControls";
-import { anchorPoints, kitePath, kitePoints, partRow, type Part, type PartKind } from "./parts";
+import { anchorPoints, kitePoints, partRow, type Part, type PartKind } from "./parts";
 import { prefersReducedMotion, SPEEDS } from "./playback";
 import {
   defaultPanels,
@@ -11,7 +11,7 @@ import {
 } from "./quantities";
 import type { LineGradeId } from "./lines";
 import type { Controls } from "./settings";
-import { framing } from "./Structure";
+import { boxFraming, frameBox, framing } from "./Structure";
 import type { Run } from "./run";
 import { isRecord } from "./topology";
 
@@ -95,15 +95,32 @@ export function kiteAt(path: Float64Array, frame: number): ViewPoint {
 /** How many kite spans [-] the opening camera stands from the kite it follows. */
 const FOLLOW_DISTANCE = 4;
 
+/** The camera's vertical field of view [deg] in a view at least as wide as it is tall. */
+export const FIELD_OF_VIEW = 45;
+
 /**
- * The camera `run` opens with in `mode`: following, beside the kite and towards the ground
- * station so the tether leads into view; free, framing the first frame.
+ * The vertical field of view [deg] in a view `aspect` [-] times as wide as it is tall:
+ * `FIELD_OF_VIEW`, widened in a view narrower than square to see as far across as a
+ * square one does.
  */
-export function openingCamera(run: Run, mode: CameraView["mode"]): CameraView {
+export function fieldOfView(aspect: number): number {
+  if (!(aspect < 1)) return FIELD_OF_VIEW;
+  const across = Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2)) / aspect;
+  return THREE.MathUtils.radToDeg(2 * Math.atan(across));
+}
+
+/**
+ * The camera `context`'s run opens with in `mode`: following, beside the kite and towards
+ * the ground station so the tether leads into view; free, framing the whole flight so far,
+ * the first frame and every place the kite flies through.
+ */
+export function openingCamera(
+  { run, path }: ViewContext,
+  mode: CameraView["mode"],
+): CameraView {
   const [first] = run.frames;
   if (mode === "follow") {
-    const path = kitePath(run)!;
-    const kite = threePoint([path.at(0, 0), path.at(0, 1), path.at(0, 2)]);
+    const kite = threePoint(kiteAt(path!, 0));
     const anchors = anchorPoints(run.topology);
     const station = anchors.length > 0 ? framing(first, anchors).centre : new THREE.Vector3();
     const downwind = kite.clone().sub(station).setY(0);
@@ -118,7 +135,11 @@ export function openingCamera(run: Run, mode: CameraView["mode"]): CameraView {
       target: [0, 0, 0],
     };
   }
-  const { centre, span } = framing(first);
+  const flight = frameBox(first);
+  for (let frame = 0; path && frame * 3 < path.length; frame++) {
+    flight.expandByPoint(threePoint(kiteAt(path, frame)));
+  }
+  const { centre, span } = boxFraming(flight);
   const position = centre.clone().add(new THREE.Vector3(span, span * 0.4, span));
   return { mode, position: viewPoint(position), target: viewPoint(centre) };
 }
@@ -144,17 +165,17 @@ export function toggleFollow(camera: CameraView, kite: ViewPoint): CameraView {
   };
 }
 
-/** The view `context`'s run opens on under `controls` when the host gives none. */
-export function openingView(
-  { run, times, quantities, path }: ViewContext,
-  controls: Controls,
-): ViewerView {
-  const moving = !run.single;
+/**
+ * The view `context`'s run opens on under `controls` when the host gives none: on the whole
+ * flight, or following the kite where the run is still growing.
+ */
+export function openingView(context: ViewContext, controls: Controls): ViewerView {
+  const { run, times, quantities, path } = context;
   return {
     time: times[0],
-    playing: controls.play && moving && !prefersReducedMotion(),
+    playing: controls.play && !run.single && !prefersReducedMotion(),
     speed: 1,
-    camera: openingCamera(run, path && moving ? "follow" : "free"),
+    camera: openingCamera(context, path && !run.complete ? "follow" : "free"),
     selection: null,
     panels: defaultPanels(quantities, controls.open_panels),
     panelsOpen: controls.panels === "open",
@@ -232,13 +253,13 @@ const CHECKS: { [Field in keyof ViewerView]: Check<ViewerView[Field]> } = {
   },
 };
 
-function checkCamera(given: unknown, { run, path }: ViewContext, opening: ViewerView) {
+function checkCamera(given: unknown, context: ViewContext, opening: ViewerView) {
   if (!isRecord(given)) return undefined;
   const mode =
-    given.mode === "free" || (given.mode === "follow" && path)
+    given.mode === "free" || (given.mode === "follow" && context.path)
       ? given.mode
       : opening.camera.mode;
-  const fallback = mode === opening.camera.mode ? opening.camera : openingCamera(run, mode);
+  const fallback = mode === opening.camera.mode ? opening.camera : openingCamera(context, mode);
   const point = (value: unknown, otherwise: ViewPoint) =>
     isPoint(value) ? (value.map(toMillimetre) as ViewPoint) : otherwise;
   return {

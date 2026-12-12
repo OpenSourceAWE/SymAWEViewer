@@ -6,7 +6,6 @@ import {
   nextSpeed,
   SPEEDS,
   stepFrame,
-  TRAIL_SECONDS,
   trailStart,
 } from "../src/playback";
 import {
@@ -79,25 +78,31 @@ describe("nextSpeed", () => {
 describe("trailStart", () => {
   const frameAt = (time: number) => times.findIndex((at) => at >= time - 1e-9);
 
-  it(`reaches ${TRAIL_SECONDS} s behind the cursor`, () => {
-    expect(trailStart(times, 0, 60)).toBe(frameAt(3 - TRAIL_SECONDS));
+  it("reaches the trail's seconds behind the cursor", () => {
+    expect(trailStart(times, 0, 60, 2)).toBe(frameAt(1));
     const longRun = Float64Array.from({ length: 201 }, (_, i) => i * 0.05);
-    expect(longRun[trailStart(longRun, 0, 200)]).toBeCloseTo(10 - TRAIL_SECONDS);
+    expect(longRun[trailStart(longRun, 0, 200, 3)]).toBeCloseTo(7);
   });
 
   it("starts again at the frame of the last seek", () => {
-    expect(trailStart(times, 40, 50)).toBe(40);
-    expect(trailStart(times, 40, 40)).toBe(40);
+    expect(trailStart(times, 40, 50, 3)).toBe(40);
+    expect(trailStart(times, 40, 40, 3)).toBe(40);
   });
 
   it("starts at the cursor once it is back before the last seek", () => {
-    expect(trailStart(times, 40, 10)).toBe(10);
+    expect(trailStart(times, 40, 10, 3)).toBe(10);
   });
 
-  it(`reaches ${TRAIL_SECONDS} s ahead of the cursor playing backwards, to the last seek`, () => {
-    expect(trailStart(times, 60, 0, true)).toBe(frameAt(TRAIL_SECONDS));
-    expect(trailStart(times, 40, 30, true)).toBe(40);
-    expect(trailStart(times, 10, 30, true)).toBe(30);
+  it("reaches the trail's seconds ahead of the cursor playing backwards, to the last seek", () => {
+    expect(trailStart(times, 60, 0, 2, true)).toBe(frameAt(2));
+    expect(trailStart(times, 40, 30, 3, true)).toBe(40);
+    expect(trailStart(times, 10, 30, 3, true)).toBe(30);
+  });
+
+  it("reaches over the whole flight played, through a seek, with no seconds set", () => {
+    expect(trailStart(times, 0, 60, null)).toBe(0);
+    expect(trailStart(times, 40, 50, null)).toBe(0);
+    expect(trailStart(times, 40, 30, null, true)).toBe(times.length - 1);
   });
 });
 
