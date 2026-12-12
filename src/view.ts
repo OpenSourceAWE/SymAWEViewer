@@ -12,7 +12,8 @@ import {
 import type { LineGradeId } from "./lines";
 import type { Controls } from "./settings";
 import { framing } from "./Structure";
-import { isRecord, type Run } from "./topology";
+import type { Run } from "./run";
+import { isRecord } from "./topology";
 
 /** A point in the simulation frame: east, north and up [m]. */
 export type ViewPoint = [number, number, number];
@@ -63,10 +64,10 @@ export interface ViewContext {
   times: Float64Array;
   quantities: Quantity[];
   arrows: ForceArrows[];
-  /** What the lines can be coloured by. */
+  /** What the lines can be coloured by so far. */
   grades: LineGradeId[];
-  /** The kite's position in every frame, as `kitePath` gives it. */
-  path: Float32Array;
+  /** The kite's position in every frame so far, as `kitePath` gives it; none without a kite. */
+  path?: Float64Array;
   /** The names of the references the host gives. */
   references: string[];
 }
@@ -87,7 +88,7 @@ export function viewPoint(point: THREE.Vector3): ViewPoint {
 }
 
 /** The kite's position at `frame` of a flat path, in the simulation frame. */
-export function kiteAt(path: Float32Array, frame: number): ViewPoint {
+export function kiteAt(path: Float64Array, frame: number): ViewPoint {
   return [path[frame * 3], path[frame * 3 + 1], path[frame * 3 + 2]];
 }
 
@@ -101,7 +102,8 @@ const FOLLOW_DISTANCE = 4;
 export function openingCamera(run: Run, mode: CameraView["mode"]): CameraView {
   const [first] = run.frames;
   if (mode === "follow") {
-    const kite = threePoint(kiteAt(kitePath(run), 0));
+    const path = kitePath(run)!;
+    const kite = threePoint([path.at(0, 0), path.at(0, 1), path.at(0, 2)]);
     const anchors = anchorPoints(run.topology);
     const station = anchors.length > 0 ? framing(first, anchors).centre : new THREE.Vector3();
     const downwind = kite.clone().sub(station).setY(0);
@@ -147,12 +149,12 @@ export function openingView(
   { run, times, quantities, path }: ViewContext,
   controls: Controls,
 ): ViewerView {
-  const flight = path.length > 0 && times.length > 1;
+  const moving = !run.single;
   return {
     time: times[0],
-    playing: controls.play && times.length > 1 && !prefersReducedMotion(),
+    playing: controls.play && moving && !prefersReducedMotion(),
     speed: 1,
-    camera: openingCamera(run, flight ? "follow" : "free"),
+    camera: openingCamera(run, path && moving ? "follow" : "free"),
     selection: null,
     panels: defaultPanels(quantities, controls.open_panels),
     panelsOpen: controls.panels === "open",
@@ -233,7 +235,7 @@ const CHECKS: { [Field in keyof ViewerView]: Check<ViewerView[Field]> } = {
 function checkCamera(given: unknown, { run, path }: ViewContext, opening: ViewerView) {
   if (!isRecord(given)) return undefined;
   const mode =
-    given.mode === "free" || (given.mode === "follow" && path.length > 0)
+    given.mode === "free" || (given.mode === "follow" && path)
       ? given.mode
       : opening.camera.mode;
   const fallback = mode === opening.camera.mode ? opening.camera : openingCamera(run, mode);

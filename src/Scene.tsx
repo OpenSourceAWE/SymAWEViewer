@@ -92,7 +92,7 @@ export function Lights({ scene }: { scene: SceneTheme }) {
  * simulation frame.
  */
 export function Trail({ path, from, to, color, width }: {
-  path: Float32Array;
+  path: Float64Array;
   from: number;
   to: number;
   color: string;

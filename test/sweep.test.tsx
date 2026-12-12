@@ -12,22 +12,14 @@ import {
 } from "../src/SweepView";
 import { DEFAULT_THEME } from "../src/settings";
 import { runQuantities } from "../src/quantities";
-import { decodeRun, type Run } from "../src/topology";
-import { fixture, V3_RUN } from "./fixtures";
+import { runOfTable, v3Table } from "./fixtures";
 
-const run = decodeRun(fixture(V3_RUN));
+const log = v3Table();
 
-/** The V3 run cut off after its first `frames` frames. */
-function flownFor(frames: number): Run {
-  return { ...run, frames: run.frames.slice(0, frames), table: run.table.slice(0, frames) };
-}
-
-/** `run` without column `name`. */
-function withoutColumn(flown: Run, name: string): Run {
-  const kept = flown.table.schema.fields
-    .map((field) => field.name)
-    .filter((other) => other !== name);
-  return { ...flown, table: flown.table.select(kept) };
+/** The V3 run cut off after its first `frames` frames, without the columns `left out`. */
+function flownFor(frames: number, ...leftOut: string[]) {
+  const kept = log.schema.fields.map(({ name }) => name).filter((name) => !leftOut.includes(name));
+  return runOfTable(log.select(kept).slice(0, frames));
 }
 
 /** A grid sweep, out of order: `frames` 21, 41 and 61, each at `gain` 1 and 2. */
@@ -47,7 +39,7 @@ function winchForce() {
 describe("sweepQuantities", () => {
   it("reads each quantity at the last frame of each point's run", () => {
     const atFrame = (frame: number) =>
-      runQuantities(run).find(({ id }) => id === "winch_force")!.values[frame];
+      runQuantities(flownFor(61)).find(({ id }) => id === "winch_force")!.values[frame];
     const values = winchForce().values;
     expect(values[0]).toBeCloseTo(609.8, 1);
     expect(Array.from(values)).toEqual([60, 20, 40, 60, 20, 40].map(atFrame));
@@ -55,7 +47,7 @@ describe("sweepQuantities", () => {
   });
 
   it("names each quantity once, with its label and unit, and NaN where a run lacks it", () => {
-    const unforced = withoutColumn(flownFor(30), "winch_force");
+    const unforced = flownFor(30, "winch_force");
     const lacking = [...points, { parameters: { frames: 30, gain: 1 }, run: unforced }];
     const quantities = sweepQuantities(lacking);
     const force = quantities.find(({ id }) => id === "winch_force")!;

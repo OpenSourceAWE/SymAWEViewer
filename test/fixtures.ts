@@ -5,16 +5,16 @@ import {
   Float64,
   List,
   Table,
+  tableFromIPC,
   tableToIPC,
   vectorFromArray,
   type Vector,
 } from "apache-arrow";
 import { parse } from "yaml";
+import { decodeRun, openRun, type Run } from "../src/run";
 import {
   column,
   columnValues,
-  decodeRun,
-  type Run,
   type StructureDocument,
   type TopologyTable,
 } from "../src/topology";
@@ -27,6 +27,32 @@ export const EXAMPLES = ["v3_psm_structure", "v3_beam_structure"];
 
 export function fixture(name: string): Uint8Array {
   return readFileSync(join(import.meta.dirname, "fixtures", name));
+}
+
+/** The log of the V3 flight as an Arrow table, one row per frame. */
+export function v3Table(): Table {
+  return tableFromIPC(fixture(V3_RUN));
+}
+
+/** The V3 log the growing runs are appended from, read once. */
+const v3Log = v3Table();
+
+/** The V3 run's first `frames` frames, appended one at a time; open unless `ended`. */
+export function growingV3Run(frames: number, ended = false): Run {
+  const run = openRun(v3Log.schema, "growing");
+  growTo(run, frames);
+  if (ended) run.end();
+  return run;
+}
+
+/** `run`, a growing V3 run, with its next frames appended one at a time up to `frames`. */
+export function growTo(run: Run, frames: number) {
+  for (let frame = run.length; frame < frames; frame++) run.append(v3Log.slice(frame, frame + 1));
+}
+
+/** The run an exported file of `table` decodes to. */
+export function runOfTable(table: Table): Run {
+  return decodeRun(tableToIPC(table, "file"));
 }
 
 export function example(name: string): StructureDocument {
@@ -71,42 +97,35 @@ export function withoutColumn(table: TopologyTable, name: string) {
  * them, running to `heading` and `course` [deg] by the last frame on a ±60° swing.
  */
 export function loopingV3Run(heading = -6222, course = 1906): Run {
-  const run = decodeRun(fixture(V3_RUN));
+  const table = v3Table();
   const looping = (end: number) =>
     vectorFromArray(
-      Float64Array.from({ length: run.table.numRows }, (_, i) => {
-        const share = i / (run.table.numRows - 1);
+      Float64Array.from({ length: table.numRows }, (_, i) => {
+        const share = i / (table.numRows - 1);
         return (end * share + 60 * Math.sin(2 * Math.PI * share)) / DEGREES;
       }),
     );
-  return withColumns(run, { heading: looping(heading), course: looping(course) });
+  return withColumns({ heading: looping(heading), course: looping(course) });
 }
 
-/** `run` with each of `columns` added, or put in place of the column of that name. */
-export function withColumns(run: Run, columns: Record<string, Vector>): Run {
-  return { ...run, table: run.table.assign(new Table(columns)) };
+/** The V3 run with each of `columns` added, or put in place of the column of that name. */
+export function withColumns(columns: Record<string, Vector>): Run {
+  return runOfTable(v3Table().assign(new Table(columns)));
 }
 
 /** The V3 run with its times made `retime` of them [s], as an Arrow file. */
 export function retimedV3(retime: (time: number) => number): Uint8Array {
-  const run = decodeRun(fixture(V3_RUN));
-  const times = Float64Array.from(run.table.getChild("time")!.toArray(), retime);
-  return tableToIPC(run.table.assign(new Table({ time: vectorFromArray(times) })), "file");
+  const table = v3Table();
+  const times = Float64Array.from(table.getChild("time")!.toArray(), retime);
+  return tableToIPC(table.assign(new Table({ time: vectorFromArray(times) })), "file");
 }
 
 const DEGREES = 180 / Math.PI;
 
-/** `run` with each of `lists` put in as a list column, one row per frame, decoded afresh. */
-export function withLists(run: Run, lists: Record<string, number[][]>): Run {
-  const columns = Object.fromEntries(
-    run.table.schema.fields.map(({ name }) => [name, run.table.getChild(name)!]),
-  );
-  for (const [name, rows] of Object.entries(lists)) {
-    columns[name] = vectorFromArray(rows, new List(new Field("item", new Float64())));
-  }
-  const table = new Table(columns);
-  run.table.schema.metadata.forEach((value, key) => table.schema.metadata.set(key, value));
-  return decodeRun(tableToIPC(table, "file"));
+/** The V3 run with each of `lists` put in as a list column, one row per frame. */
+export function withLists(lists: Record<string, number[][]>): Run {
+  const added = Object.entries(lists).map(([name, rows]) => [name, listColumn(rows)]);
+  return withColumns(Object.fromEntries(added));
 }
 
 /**
@@ -114,16 +133,15 @@ export function withLists(run: Run, lists: Record<string, number[][]>): Run {
  * factor growing from 1 to `stretch`, and `l_tether` growing with it from 150 m.
  */
 export function reelingV3Run(stretch = 2): Run {
-  const run = decodeRun(fixture(V3_RUN));
-  const winch = run.pointIndex.get("39")!;
-  const frames = run.table.numRows;
+  const winch = decodeRun(fixture(V3_RUN)).pointIndex.get("39")!;
+  const frames = v3Log.numRows;
   const factor = (frame: number) => 1 + ((stretch - 1) * frame) / (frames - 1);
   const stretched = (name: string) =>
     Array.from({ length: frames }, (_, frame) => {
-      const row: number[] = Array.from(run.table.getChild(name)!.get(frame).toArray());
+      const row: number[] = Array.from(v3Log.getChild(name)!.get(frame).toArray());
       return row.map((value) => row[winch] + (value - row[winch]) * factor(frame));
     });
-  return withLists(run, {
+  return withLists({
     X: stretched("X"),
     Y: stretched("Y"),
     Z: stretched("Z"),

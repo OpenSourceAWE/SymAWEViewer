@@ -4,13 +4,13 @@ import {
   column,
   columnValues,
   connectivitySha,
-  decodeRun,
   optionalColumnValues,
   segmentPositions,
   type StructureDocument,
   type Topology,
 } from "../src/topology";
 import type { NamePair, Vec3 } from "../src/generated/structure";
+import { decodeRun } from "../src/run";
 import { EXAMPLES, V3_RUN, example, fixture, runOf, withoutColumn } from "./fixtures";
 
 afterEach(() => {
