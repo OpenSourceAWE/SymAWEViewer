@@ -98,7 +98,7 @@ so neither covers the kite or the readout.
 <SymAWEViewer
   src={run}
   actions={[
-    { label: "share", icon: SHARE_PATH, onClick: (view) => share(`${url}#${JSON.stringify(view)}`) },
+    { label: "share", icon: SHARE_PATH, onClick: (view) => share(`${url}#${encodeURIComponent(JSON.stringify(view))}`) },
     { label: "open in notebook", onClick: ({ time, selection }, run) => open(run, time, selection) },
   ]}
 />
@@ -122,11 +122,12 @@ What the viewer shows is one plain object, `ViewerView`, which survives JSON:
 It works like a React input. `initialView` opens each run on it and leaves the viewer
 to change it; `view` sets it, so the viewer shows that view and nothing else until the
 host passes another; `onViewChange` hears the whole view at every change, from
-playback, a seek, the camera, a toggle or a panel. Either takes part of a view, a
-`PartialView`: the fields left out are those the run opens with.
+playback, a seek, the camera, a toggle or a panel, but not when a run opens. Either
+takes part of a view, a `PartialView`: the fields left out are those the run opens with.
+A view in a URL is written with `encodeURIComponent`, since a browser escapes its quotes.
 
 ```tsx
-const [view, setView] = useState<PartialView>(() => JSON.parse(location.hash.slice(1) || "{}"));
+const [view, setView] = useState<PartialView>(() => JSON.parse(decodeURIComponent(location.hash.slice(1)) || "{}"));
 <SymAWEViewer src={run} view={view} onViewChange={setView} />;
 ```
 
