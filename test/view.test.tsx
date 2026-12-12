@@ -157,7 +157,7 @@ describe("the viewer's view", () => {
       },
     });
     expect(scrubberFrame()).toBe(40);
-    expect(container().textContent).toContain("2.00 s");
+    expect(container().textContent).toContain("0:02.0 / 0:03.0");
     expect(find("[data-inspector]")!.getAttribute("data-inspector")).toBe(`segment ${segment}`);
     expect(panelSeries()).toEqual([
       `segment:${segment}/force`,
@@ -401,10 +401,10 @@ describe("the viewer's playback keys and reverse play", () => {
     const down = new PointerEvent("pointerdown", { bubbles: true });
     await act(async () => target.dispatchEvent(down));
   }
-  const speedShown = () => {
-    const list = find<HTMLSelectElement>('[aria-label="speed"]')!;
-    return list.selectedOptions[0].textContent;
-  };
+  const speedShown = () =>
+    [...container().querySelectorAll('[aria-label="speed"] [aria-pressed="true"]')]
+      .map((button) => button.textContent)
+      .join(" ");
 
   it("steps a second either way with the arrows, stopping at the run's ends", async () => {
     await show({ data: v3 });
@@ -421,10 +421,21 @@ describe("the viewer's playback keys and reverse play", () => {
     for (let i = 0; i < 3; i++) await press("ArrowLeft", { shift: true });
     expect(views.at(-1)!.speed).toBe(-0.25);
     expect(speedShown()).toBe("◀ 0.25×");
-    expect(container().textContent).toContain("◀ 0.00 s");
+    expect(container().textContent).toContain("◀ 0:00.0");
     for (let i = 0; i < 9; i++) await press("ArrowRight", { shift: true });
     expect(views.at(-1)!.speed).toBe(4);
     expect(scrubberFrame()).toBe(0);
+  });
+
+  it("offers each speed as a button, and a switch playing backwards at it", async () => {
+    const views: ViewerView[] = [];
+    await show({ data: v3, onViewChange: (view) => views.push(view) });
+    await click(button("2×"));
+    await click(find('[aria-label="play backwards"]'));
+    expect(views.map(({ speed }) => speed)).toEqual([2, -2]);
+    await click(button("0.5×"));
+    await click(find('[aria-label="play backwards"]'));
+    expect(views.map(({ speed }) => speed)).toEqual([2, -2, -0.5, 0.5]);
   });
 
   it("leaves the keys to a form field outside the viewer", async () => {
@@ -577,6 +588,36 @@ describe("the body view", () => {
     await show({ data: v3, settings: { controls: { body_view: false } } });
     expect(drawn.canvases).toHaveLength(1);
     expect(bodyFrameButton()).toBeNull();
+  });
+});
+
+describe("the selected part", () => {
+  const row = 3;
+  const selection = { kind: "segment", name: segmentNames[row] } as const;
+  /** Width and colour of the line drawn over the selected segment in each view. */
+  const marked = () =>
+    drawn.canvases.map(({ scene }) => {
+      const lines: LineSegments2[] = [];
+      scene!.traverse((object) => {
+        if (object.type === "LineSegments2") lines.push(object as LineSegments2);
+      });
+      const line = lines.find(({ geometry }) => geometry.instanceCount === 1)!;
+      const { data } = line.geometry.getAttribute("instanceColorStart") as
+        THREE.InterleavedBufferAttribute;
+      return { width: line.material.linewidth, colour: Array.from(data.array) };
+    });
+
+  it("is drawn wider in its own colour, the same in both views", async () => {
+    await show({ data: v3, initialView: { selection } });
+    await click(bodyFrameButton());
+    const colour = segmentColours().slice(row * 6, row * 6 + 6);
+    expect(marked()).toEqual([{ width: 5, colour }, { width: 5, colour }]);
+  });
+
+  it("takes the colour the settings give it", async () => {
+    const settings = { theme: { structure: { selected: "#ffffff" } } };
+    await show({ data: v3, settings, initialView: { selection } });
+    expect(marked()[0].colour).toEqual([1, 1, 1, 1, 1, 1]);
   });
 });
 

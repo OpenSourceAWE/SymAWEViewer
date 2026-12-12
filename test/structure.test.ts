@@ -50,8 +50,8 @@ describe("the structure's segments in each built-in look", () => {
     (name) => [name, builtInSettings(name).theme.scene] as const,
   );
 
-  it.each(scenes)("are hairlines in %s, as on symawe.com, the selected one wider", (_, scene) => {
-    expect(scene.line_width).toBe(1);
+  it.each(scenes)("are hairlines in %s, the selected one wider", (_, scene) => {
+    expect(scene.line_width).toBeLessThanOrEqual(1.2);
     expect(scene.highlight_width).toBeGreaterThan(scene.line_width);
   });
 

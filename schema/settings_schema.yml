@@ -65,6 +65,14 @@ definitions:
             type: number
             minimum: 6
             maximum: 32
+          label_case:
+            description: "upper: labels and buttons in capitals; normal: as written."
+            enum: [upper, normal]
+          label_spacing:
+            description: Space between the letters of a label [em]; buttons take 0.6 of it.
+            type: number
+            minimum: 0
+            maximum: 1
 
       text:
         title: TextColours
@@ -98,16 +106,22 @@ definitions:
             description: Opacity of a box's fill; buttons are opaque.
             $ref: "#/definitions/opacity"
           strip:
-            description: Fill of the strip under the scene that holds the scrubber and the 2D panels.
+            description: Behind the views, the scrubber and the 2D panels.
             $ref: "#/definitions/colour"
           border:
-            description: Outline of boxes, buttons and the cards of 2D panels.
+            description: Outline of boxes, buttons, the views and the cards of 2D panels.
             $ref: "#/definitions/colour"
           border_width:
             description: Width of that outline [px]; 0 for none.
             $ref: "#/definitions/pixels"
           radius:
-            description: Corner radius of boxes, buttons and the cards of 2D panels [px].
+            description: Corner radius of boxes, buttons and the values of 2D panels [px].
+            $ref: "#/definitions/pixels"
+          card_radius:
+            description: Corner radius of the views and the cards of 2D panels [px].
+            $ref: "#/definitions/pixels"
+          gap:
+            description: Space around and between the views and the cards of 2D panels [px], half of it on a narrow viewer.
             $ref: "#/definitions/pixels"
 
       scene:
@@ -158,6 +172,10 @@ definitions:
               section_opacity:
                 description: Opacity of the bold lines.
                 $ref: "#/definitions/opacity"
+              fade:
+                description: Distance from the camera where the lines have faded out [m]; null for no fade.
+                type: [number, "null"]
+                exclusiveMinimum: 0
           lighting:
             description: "flat: every solid in its own colour; lit: shaded by a light from above."
             enum: [flat, lit]
@@ -165,10 +183,10 @@ definitions:
             description: Width of the structure's segments [px].
             $ref: "#/definitions/pixels"
           highlight_width:
-            description: Width of the selected part's segments, drawn over them in the highlight colour [px].
+            description: Width of the segments of the part selected or under the pointer, drawn over them [px].
             $ref: "#/definitions/pixels"
           point_size:
-            description: Diameter of the structure's points [px]; 0 hides them.
+            description: Diameter of the structure's points [px], smaller on a distant kite; 0 hides them.
             $ref: "#/definitions/pixels"
           trail:
             title: TrailTheme
@@ -220,8 +238,11 @@ definitions:
           anchor:
             description: The cone on each fixed point.
             $ref: "#/definitions/colour"
+          selected:
+            description: The part selected or under the pointer; null for its own colour.
+            $ref: "#/definitions/optionalColour"
           highlight:
-            description: The part selected and the group of points picked.
+            description: The group of points picked, such as a body's.
             $ref: "#/definitions/colour"
 
       forces:
@@ -306,11 +327,11 @@ definitions:
         description: The button returning the camera to where it started, greyed while it is there, and double-click doing the same.
         type: boolean
       forces:
-        description: The box colouring the lines and toggling the force arrows.
+        description: The list colouring the lines and the toggles of the force arrows.
         type: boolean
       line_colours:
         description: >
-          What that box offers to colour the lines by, of force, stress, strain,
+          What that list offers to colour the lines by, of force, stress, strain,
           peak (share of the line's own peak force), slack and drag; a grade the
           run lacks is not offered.
         type: array
@@ -329,10 +350,10 @@ definitions:
         description: Clicking a part to open the inspector on it.
         type: boolean
       info:
-        description: The button showing the run's note and how the run was made, where the run says.
+        description: The button showing the run's size, its note and how it was made, where the run says, and how to move the view.
         type: boolean
       legend:
-        description: The run's name, counts and a legend of its colours, over the scene.
+        description: A legend of the structure's line colours, in the kite's own view where there is one.
         type: boolean
       readout:
         description: Kite speed, height, winch force, pumping power and its cycle average, and time at the cursor, over the scene.

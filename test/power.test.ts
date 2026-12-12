@@ -107,7 +107,7 @@ describe("pumping power", () => {
   });
 
   it("leaves a run whose winch never reels without power", () => {
-    const quantities = runQuantities(decodeRun(fixture(V3_RUN)));
+    const quantities = runQuantities(decodeRun(fixture(V3_RUN)), []);
     expect(quantities.map(({ id }) => id)).not.toContain("power");
     expect(quantities.map(({ id }) => id)).not.toContain("cycle_power");
   });

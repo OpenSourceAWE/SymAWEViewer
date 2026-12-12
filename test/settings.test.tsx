@@ -14,9 +14,9 @@ import {
   settingsProblems,
 } from "../src/settings";
 import { defaultPanels, runQuantities } from "../src/quantities";
+import { Legend } from "../src/Legend";
 import { gridLines } from "../src/Scene";
 import {
-  RunOverlay,
   SymAWEViewer,
   Toolbar,
   type ViewerAction,
@@ -146,7 +146,6 @@ describe("the toolbar", () => {
       press={press}
       theme={theme}
       narrow={narrow}
-      besideInspector={false}
     />
   );
   const share: ViewerAction = { label: "share", icon: "M0 0h24v24H0z", onClick: () => {} };
@@ -178,37 +177,39 @@ describe("the toolbar", () => {
     await act(async () => root.unmount());
   });
 
-  it("is left out with no action and no info to show", () => {
+  it("is left out with no action and no button of the viewer's own", () => {
     expect(renderToStaticMarkup(toolbar([]))).toBe("");
   });
 });
 
-describe("the legend over the scene", () => {
+describe("the legend", () => {
   const run = decodeRun(fixture(V3_RUN));
-  const legend = (narrow: boolean) =>
+  const legend = (band: boolean, graded = false) =>
     renderToStaticMarkup(
-      <RunOverlay
+      <Legend
         run={run}
         theme={DEFAULT_SETTINGS.theme}
         highlight={null}
-        forceColoured={false}
-        inspecting={false}
-        narrow={narrow}
+        graded={graded}
+        band={band}
+        references={[]}
+        hiddenReferences={[]}
+        onToggleReference={() => {}}
       />,
     );
 
-  it("leaves the scene free on a phone, keeping the run's name and colours", () => {
-    expect(legend(false)).toContain("segments");
-    expect(legend(false)).toContain("click a point");
-    expect(legend(true)).toContain(run.topology.metadata.name);
-    expect(legend(true)).toContain("tether, reeled by a winch");
-    expect(legend(true)).not.toContain("segments");
-    expect(legend(true)).not.toContain("click a point");
+  it("names the line colours alone, in a view's corner or as a band beside it", () => {
+    for (const band of [false, true]) {
+      expect(legend(band)).toContain("tether, reeled by a winch");
+      expect(legend(band)).not.toContain("segments");
+      expect(legend(band)).not.toContain("A short flight");
+    }
+    expect(legend(false)).toContain("position:absolute");
+    expect(legend(true)).not.toContain("position:absolute");
   });
 
-  it("leaves the run's note to the info box, at any width", () => {
-    expect(legend(false)).not.toContain("A short flight");
-    expect(legend(true)).not.toContain("A short flight");
+  it("leaves the roles out where the lines are coloured by a grade", () => {
+    expect(legend(false, true)).not.toContain("tether");
   });
 });
 

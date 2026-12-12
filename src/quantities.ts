@@ -105,6 +105,10 @@ function plain(label: string, name: string, unit: string, elements?: string[]): 
   return { names: [name], label, unit, elements };
 }
 
+function share(label: string, name: string): ColumnSpec {
+  return { names: [name], label, unit: "%", logged: "-", scale: 100 };
+}
+
 /** Each named plottable column: those of `sysstate.yaml`, and those SymbolicAWEModels adds. */
 const COLUMNS: ColumnSpec[] = [
   plain("winch force", "winch_force", "N"),
@@ -113,8 +117,8 @@ const COLUMNS: ColumnSpec[] = [
   angle("heading", ["heading", "headings"], true),
   angle("course", ["course", "courses"], true),
   plain("tether length", "l_tether", "m"),
-  plain("depower", "depower", "-"),
-  plain("steering", "steering", "-"),
+  share("depower", "depower"),
+  share("steering", "steering"),
   plain("reel-out speed", "v_reelout", "m/s"),
   angle("elevation", ["elevation", "elevations"]),
   angle("azimuth", ["azimuth", "azimuths"]),
@@ -141,8 +145,8 @@ const COLUMNS: ColumnSpec[] = [
   plain("winch torque setting", "set_torque", "N·m"),
   plain("winch speed setting", "set_speed", "m/s"),
   plain("winch force setting", "set_force", "N"),
-  plain("steering setting", "set_steering", "-"),
-  plain("steering at the KCU", "kcu_steering", "-"),
+  share("steering setting", "set_steering"),
+  share("steering at the KCU", "kcu_steering"),
   plain("CL logged", "CL2", "-"),
   plain("CD logged", "CD2", "-"),
   angle("alpha3", "alpha3"),
@@ -770,8 +774,8 @@ function stretch(
     make(
       "strain",
       "strain",
-      "-",
-      new Series(run, (frame) => stretched.at(frame) / restLength.at(frame)),
+      "%",
+      new Series(run, (frame) => (100 * stretched.at(frame)) / restLength.at(frame)),
     ),
   ];
 }

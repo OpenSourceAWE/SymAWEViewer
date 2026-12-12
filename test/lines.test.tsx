@@ -283,7 +283,7 @@ describe("ForceControls' line colours", () => {
   it("offers the role colours and every grade of the run, on role colours by default", () => {
     const html = render(null);
     expect(html.match(/<option/g)).toHaveLength(6);
-    expect(html).toContain('<option value="" selected="">by role</option>');
+    expect(html).toContain('<option value="" selected="">role</option>');
     for (const label of ["line force", "line stress", "line strain", "slack lines"]) {
       expect(html).toContain(label);
     }

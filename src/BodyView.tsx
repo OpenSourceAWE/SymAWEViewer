@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { buttonStyle, themeFont } from "./chrome";
+import { buttonStyle, labelStyle } from "./chrome";
 import { kitePoints } from "./parts";
 import { quaternionAt, type Quaternion } from "./quantities";
 import { Lights } from "./Scene";
@@ -63,21 +63,22 @@ function kiteAndBridle(run: Run, frame: Frame): number[] {
   );
 }
 
-const boxStyle: CSSProperties = {
+const placeStyle: CSSProperties = {
   position: "relative",
   flex: "2 1 0",
   minWidth: 0,
   minHeight: 0,
+  overflow: "hidden",
 };
 
-const labelStyle: CSSProperties = {
+const titleStyle: CSSProperties = {
   position: "absolute",
-  top: "1rem",
+  top: "0.8rem",
   left: "1rem",
   pointerEvents: "none",
 };
 
-const resetStyle: CSSProperties = { position: "absolute", top: "0.75rem", right: "0.75rem" };
+const resetStyle: CSSProperties = { position: "absolute", top: "0.8rem", right: "1rem" };
 
 /** The camera ahead of the kite looking back at it, z up, placed again on each `reset`. */
 function FrontCamera({ centre, span, reset }: {
@@ -111,22 +112,41 @@ export interface BodyViewProps {
   /** Whether the camera may be orbited, which also offers its reset. */
   orbit: boolean;
   marks: StructureMarks;
+  /** How the view's card is drawn. */
+  card: CSSProperties;
+  /** Drawn over the view, such as a legend. */
+  children?: ReactNode;
 }
 
 /** The kite at `frame` in its own frame, seen from ahead, where only its deformation moves. */
-export function BodyView({ run, frames, frame, theme, orbit, marks }: BodyViewProps) {
+export function BodyView({
+  run,
+  frames,
+  frame,
+  theme,
+  orbit,
+  marks,
+  card,
+  children,
+}: BodyViewProps) {
   const [reset, setReset] = useState(0);
+  const [moved, setMoved] = useState(false);
+  const resetView = () => {
+    setReset(reset + 1);
+    setMoved(false);
+  };
   const { centre, span } = useMemo(() => {
     const first = frames(0);
     return framing(first, kiteAndBridle(run, first));
   }, [run, frames]);
   const shown = useMemo(() => frames(frame), [frames, frame]);
   return (
-    <div style={boxStyle}>
+    <div style={{ ...placeStyle, ...card }}>
       <Canvas
         flat
         camera={{ fov: 45, near: span / 100, far: span * 1000 }}
         style={orbit ? undefined : { touchAction: "pan-y" }}
+        onDoubleClick={resetView}
       >
         <color attach="background" args={[theme.scene.sky]} />
         <Lights scene={theme.scene} />
@@ -138,17 +158,17 @@ export function BodyView({ run, frames, frame, theme, orbit, marks }: BodyViewPr
           {...marks}
         />
         <FrontCamera centre={centre} span={span} reset={reset} />
-        {orbit && <OrbitControls makeDefault />}
+        {orbit && <OrbitControls makeDefault zoomToCursor onStart={() => setMoved(true)} />}
       </Canvas>
-      <div style={{ ...labelStyle, color: theme.text.muted, font: themeFont(theme) }}>
-        body frame
-      </div>
+      <div style={{ ...labelStyle(theme), ...titleStyle }}>body frame</div>
+      {children}
       {orbit && (
         <button
           type="button"
           aria-label="reset body view"
-          style={{ ...buttonStyle(theme), ...resetStyle, font: themeFont(theme) }}
-          onClick={() => setReset(reset + 1)}
+          disabled={!moved}
+          style={{ ...buttonStyle(theme, false, moved), ...resetStyle }}
+          onClick={resetView}
         >
           reset view
         </button>

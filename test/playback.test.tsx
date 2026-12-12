@@ -128,7 +128,7 @@ describe("the kite's path", () => {
 describe("FlightReadout", () => {
   it("reads speed, height, the winch force in kN and the time at the cursor", () => {
     const lines = readoutValues(quantities, 60);
-    expect(lines.map(({ label }) => label)).toEqual(["speed", "height", "force"]);
+    expect(lines.map(({ label }) => label)).toEqual(["speed", "height", "force", "power"]);
     expect(lines[2]).toEqual({ label: "force", unit: "kN", value: "0.61" });
     const html = renderToStaticMarkup(
       <FlightReadout
@@ -139,7 +139,7 @@ describe("FlightReadout", () => {
         theme={resolveSettings({ theme: { text: { ink: "#505880" } } }).theme}
       />,
     );
-    expect(html).toContain("3.00 s");
+    expect(html).toContain("0:03");
     expect(html).toContain(`${valueOf("kite_speed", 60).toFixed(1)} m/s`);
     expect(html).toContain("color:#505880");
   });
@@ -223,7 +223,7 @@ describe("the boxes over the scene", () => {
 
   it.each(Object.entries(boxes))("draw the %s in the theme's colours", (_, box) => {
     const html = renderToStaticMarkup(box);
-    expect(html).toContain("color-mix(in srgb, #d6d6e4");
+    expect(html).toMatch(/(color-mix\(in srgb, |background:)#d6d6e4/);
     expect(html).toContain("color:#8f95b8");
     expect(html).toContain("color:#505880");
   });

@@ -47,9 +47,9 @@ describe("RunPanels", () => {
   it("draws the six default panels of the V3 run, with a line per quantity", () => {
     const html = render(0);
     expect(html.match(/<svg/g)).toHaveLength(6);
-    expect(html.match(/data-series/g)).toHaveLength(8);
+    expect(html.match(/data-series/g)).toHaveLength(6);
     expect(html).toContain("winch force");
-    expect(html).toContain("AoA");
+    expect(html).toContain("steering");
   });
 
   it("offers what no panel shows, including attitude and the aero coefficients", () => {
@@ -68,17 +68,37 @@ describe("RunPanels", () => {
       );
     const cursorAt = (html: string) => Number(html.match(/data-cursor="[^"]*" x1="([\d.]+)"/)![1]);
     expect(cursorAt(panel(60))).toBeGreaterThan(cursorAt(panel(0)));
-    expect(panel(60)).toContain("609.8");
+    expect(panel(60)).toContain(">610</output>");
   });
 
-  it("reads the cursor in seconds, or as a frame number for a run with no time column", () => {
-    expect(render(60)).toContain("3.00 s");
+  it("heads a panel with its label, unit and value, and marks the value on the curve", () => {
+    const html = renderToStaticMarkup(
+      <TimePanel quantities={[quantities[0]]} times={times} frame={60} onSeek={() => {}} />,
+    );
+    expect(html).toMatch(/winch force <span[^>]*>\[N\]<\/span>/);
+    const dot = html.match(/<circle data-cursor="winch_force" cx="([\d.]+)" cy="([\d.]+)"/)!;
+    expect(dot[1]).toBe(html.match(/data-cursor="time" x1="([\d.]+)"/)![1]);
+    expect(Number(dot[2])).toBeGreaterThan(0);
+  });
+
+  it("keeps a value as wide whatever it reads", () => {
+    const widths = [0, 30, 60].map((frame) => {
+      const html = renderToStaticMarkup(
+        <TimePanel quantities={[quantities[0]]} times={times} frame={frame} onSeek={() => {}} />,
+      );
+      return html.match(/<output style="[^"]*min-width:(\d+)ch/)![1];
+    });
+    expect(new Set(widths).size).toBe(1);
+  });
+
+  it("reads the cursor as a clock, or as a frame number for a run with no time column", () => {
+    expect(render(60)).toContain("0:03.0 / 0:03.0");
     const table = v3Table();
     const columns = table.schema.fields.map(({ name }) => name);
     const untimed = runOfTable(table.select(columns.filter((name) => name !== "time")));
     const html = renderPanels(untimed, 60);
-    expect(html).toContain("frame 60");
-    expect(html).not.toContain("60.00 s");
+    expect(html).toContain("frame 60 / 60");
+    expect(html).not.toContain("0:03.0");
   });
 
   it("holds the cursor at the last frame of a run shorter than the frame it is given", () => {
@@ -174,8 +194,8 @@ describe("a heading/course panel of a looping flight", () => {
   );
 
   it("reads each angle within one turn", () => {
-    expect(panel).toContain("heading</span> -102<");
-    expect(panel).toContain("course</span> 106<");
+    const read = [...panel.matchAll(/>(-?[\d.]+)<\/output>/g)].map(([, value]) => value);
+    expect(read).toEqual(["-102", "106"]);
   });
 
   it("draws no line across the panel where an angle wraps", () => {

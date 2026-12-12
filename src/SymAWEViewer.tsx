@@ -6,10 +6,12 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { Canvas } from "@react-three/fiber";
 import { BodyView, bodyFrames } from "./BodyView";
+import { ButtonGroup, type GroupedButton } from "./ButtonGroup";
 import { ForceControls, type ForcesShown } from "./ForceControls";
 import {
   ForceArrowsView,
@@ -19,16 +21,18 @@ import {
   type StructureMarks,
 } from "./Structure";
 import { LineGrades, type LineGradeId } from "./lines";
-import { boxStyle, buttonStyle, selectStyle, themeFont } from "./chrome";
-import { Inspector, INSPECTOR_WIDTH } from "./Inspector";
-import { RunPanels, stripStyle, useWidth, type ColouredReference } from "./TimePanel";
-import { ReferenceGhost, ReferenceLegend, referenceColour } from "./ReferenceView";
+import { buttonStyle, cardStyle, labelStyle, themeFont } from "./chrome";
+import { Inspector } from "./Inspector";
+import { Legend } from "./Legend";
+import { RunInfo } from "./RunInfo";
+import { PlayButton, SpeedButtons } from "./Transport";
+import { RunPanels, useWidth, type ColouredReference } from "./TimePanel";
+import { ReferenceGhost, referenceColour } from "./ReferenceView";
 import { useReferences, type LoadedReference, type Reference } from "./references";
 import { FlightReadout } from "./Readout";
 import { CameraRig, Ground, Lights, sceneDepth, Trail } from "./Scene";
 import {
   nextSpeed,
-  SPEEDS,
   stepFrame,
   trailStart,
   usePlayback,
@@ -49,30 +53,25 @@ import {
   type Quantity,
 } from "./quantities";
 import {
-  anchorPoints,
   kitePath,
   kitePoints,
   nextGroup,
-  ROLE_LABELS,
-  segmentRoles,
   type Part,
   type PointGroup,
   type PointPick,
-  type SegmentRole,
 } from "./parts";
 import {
   builtInSettings,
   DEFAULT_SETTINGS,
-  DEFAULT_THEME,
   isSettingsUrl,
   loadSettings,
   resolveSettings,
   type SettingsSource,
+  type Controls,
   type Theme,
   type ViewerSettings,
 } from "./settings";
-import { decodeRun, streamRun, type Run, type RunProvenance } from "./run";
-import { isRecord } from "./topology";
+import { decodeRun, streamRun, type Run } from "./run";
 import {
   FIELD_OF_VIEW,
   kiteAt,
@@ -139,9 +138,12 @@ const NO_REFERENCES: Reference[] = [];
  */
 const NARROW = 720;
 
-const fill: CSSProperties = { position: "relative", width: "100%", height: "100%" };
-
-const column: CSSProperties = { ...fill, display: "flex", flexDirection: "column" };
+const fill: CSSProperties = {
+  position: "relative",
+  boxSizing: "border-box",
+  width: "100%",
+  height: "100%",
+};
 
 const viewsStyle: CSSProperties = { display: "flex", flex: "1 1 0", minHeight: 0 };
 
@@ -150,6 +152,7 @@ const sceneStyle: CSSProperties = {
   flex: "3 1 0",
   minWidth: 0,
   minHeight: 0,
+  overflow: "hidden",
 };
 
 const centred: CSSProperties = {
@@ -159,306 +162,49 @@ const centred: CSSProperties = {
   justifyContent: "center",
 };
 
-const overlayStyle: CSSProperties = {
+const headStyle: CSSProperties = {
   position: "absolute",
-  top: "1rem",
+  top: "0.8rem",
   left: "1rem",
-  pointerEvents: "none",
-};
-
-const toolbarStyle: CSSProperties = {
-  position: "absolute",
-  top: "0.75rem",
-  right: "0.75rem",
+  right: "1rem",
   display: "flex",
   flexWrap: "wrap",
   justifyContent: "flex-end",
-  alignItems: "center",
-  gap: "0.4rem",
-  maxWidth: "calc(100% - 1.5rem)",
+  alignItems: "flex-start",
+  gap: "0.5rem",
+  pointerEvents: "none",
 };
 
-const besideInspectorStyle: CSSProperties = {
-  right: `calc(${INSPECTOR_WIDTH} + 1.5rem)`,
-  maxWidth: `calc(100% - ${INSPECTOR_WIDTH} - 2.25rem)`,
+const headControlsStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-end",
+  gap: "0.5rem",
 };
 
-const infoBoxStyle: CSSProperties = {
-  position: "absolute",
-  top: "calc(100% + 0.4rem)",
-  right: 0,
-  width: "max-content",
-  maxWidth: "min(24rem, 80vw)",
-  maxHeight: "60vh",
-  overflowY: "auto",
-  textAlign: "right",
-};
+/** Leaves what it holds to wrap among its neighbours, where the viewer is narrow. */
+const spreadStyle: CSSProperties = { display: "contents" };
 
-const noteStyle: CSSProperties = { margin: "0 0 0.6rem", textAlign: "left" };
-
-const nameCellStyle: CSSProperties = {
-  fontWeight: 400,
-  padding: "0 0.75rem 0 1ch",
-  overflowWrap: "anywhere",
-  verticalAlign: "top",
-};
-
-const infoTableStyle: CSSProperties = {
-  marginLeft: "auto",
-  textAlign: "left",
-  borderCollapse: "collapse",
-};
-
-interface SwatchProps {
-  color: string;
-  glyph?: string;
-  label: string;
-}
-
-function Swatch({ color, glyph = "━━", label }: SwatchProps) {
-  return (
-    <p style={{ margin: 0 }}>
-      <span style={{ color }}>{glyph}</span> {label}
-    </p>
-  );
-}
-
-/** How many points, segments, line runs and frames a run holds, and its connectivity hash. */
-function RunCounts({ run }: { run: Run }) {
-  const meta = run.topology.metadata;
-  return (
-    <>
-      <p style={{ margin: 0 }}>
-        {run.topology.points.data.length} points
-        · {run.topology.segments.data.length} segments
-        · {run.topology.tethers.data.length} line runs
-      </p>
-      <p style={{ margin: 0 }}>
-        {run.length} frame{run.length === 1 ? "" : "s"}
-        {run.error ? " before it broke off" : run.complete ? "" : " so far"} · sha{" "}
-        {meta.connectivity_sha.slice(0, 12)}
-      </p>
-    </>
-  );
-}
-
-const bandRowStyle: CSSProperties = {
+const toolbarStyle: CSSProperties = {
   display: "flex",
   flexWrap: "wrap",
-  gap: "0 1rem",
+  justifyContent: "flex-end",
+  gap: "0.5rem",
+  pointerEvents: "auto",
 };
 
-const nameLineStyle: CSSProperties = {
-  display: "flex",
-  justifyContent: "space-between",
-  gap: "1rem",
-  margin: 0,
-  whiteSpace: "nowrap",
-};
+const infoPlace: CSSProperties = { position: "absolute", left: "1rem", bottom: "0.8rem" };
 
-/**
- * Name, counts, connectivity hash and a legend of `run`, and what is highlighted, over the
- * scene; on a narrow viewer only the name, the legend and a highlight, in a band to place
- * under the scene.
- */
-export function RunOverlay({
-  run,
-  theme,
-  highlight,
-  forceColoured,
-  inspecting,
-  narrow,
-  references = [],
-  hiddenReferences = [],
-  onToggleReference,
-}: {
-  run: Run;
-  theme: Theme;
-  highlight: PointGroup | null;
-  /** Whether segments are coloured by a line grade, which leaves their roles out of the legend. */
-  forceColoured: boolean;
-  /** Whether the inspector is open, whose width the overlay leaves free. */
-  inspecting: boolean;
-  /** Whether the viewer is narrow, as on a phone, where the overlay is a band. */
-  narrow: boolean;
-  /** References listed under the colours, each a switch. */
-  references?: LoadedReference[];
-  /** The names of the references hidden. */
-  hiddenReferences?: string[];
-  onToggleReference?: (name: string) => void;
-}) {
-  const meta = run.topology.metadata;
-  const { ink, muted } = theme.text;
-  const colors = theme.structure;
-  const roles = new Set(segmentRoles(run.topology));
-  const tubeCount = run.topology.tubes.data.length;
-  const faceCount = run.topology.canopy_faces.data.length;
-  const anchorCount = anchorPoints(run.topology).length;
-  const anchorLabel =
-    anchorCount === 1
-      ? "1 fixed point, the ground anchor"
-      : `${anchorCount} fixed points, the ground anchors`;
-  const highlighted =
-    highlight && `${highlight.block === "bodies" ? "body" : "station"} ${highlight.name}`;
-  const legend = (
-    <div style={narrow ? bandRowStyle : { margin: "0.6rem 0 0" }}>
-      {(Object.keys(ROLE_LABELS) as SegmentRole[])
-        .filter((role) => roles.has(role) && !forceColoured)
-        .map((role) => (
-          <Swatch key={role} color={colors[role]} label={ROLE_LABELS[role]} />
-        ))}
-      {tubeCount > 0 && <Swatch color={colors.tube} label={`${tubeCount} tubes between bodies`} />}
-      {faceCount > 0 && (
-        <Swatch color={colors.canopy} glyph="▬" label={`${faceCount} canopy faces`} />
-      )}
-      {anchorCount > 0 && <Swatch color={colors.anchor} glyph="▲" label={anchorLabel} />}
-    </div>
-  );
-  const referenceLegend = references.length > 0 && onToggleReference && (
-    <ReferenceLegend
-      references={references}
-      hidden={hiddenReferences}
-      theme={theme}
-      onToggle={onToggleReference}
-    />
-  );
-  if (narrow) {
-    return (
-      <div style={{ ...stripStyle(theme), paddingBottom: 0 }}>
-        <p style={nameLineStyle}>
-          <span style={{ color: ink }}>{meta.name}</span>
-          <span style={{ color: colors.highlight }}>{highlighted}</span>
-        </p>
-        {legend}
-        {referenceLegend}
-      </div>
-    );
-  }
-  return (
-    <div
-      style={{
-        ...overlayStyle,
-        color: muted,
-        maxWidth: inspecting ? `max(50%, calc(100% - ${INSPECTOR_WIDTH} - 3.5rem))` : undefined,
-      }}
-    >
-      <p style={{ color: ink, margin: 0 }}>{meta.name}</p>
-      <RunCounts run={run} />
-      {legend}
-      {referenceLegend}
-      <p style={{ margin: "0.6rem 0 0", color: colors.highlight }}>
-        {highlighted ?? "click a point, segment, anchor or wing to inspect it"}
-      </p>
-    </div>
-  );
-}
-
-/** `speed` as the speed list shows it, marked ◀ where it plays backwards. */
-const speedLabel = (speed: number) => `${speed < 0 ? "◀ " : ""}${Math.abs(speed)}×`;
-
-/**
- * Play or pause, the playback speed, following the kite or showing the whole flight,
- * resetting the camera, and showing the body view, those `settings` show.
- */
-function Transport({
-  playing,
-  onPlaying,
-  speed,
-  onSpeed,
-  follow,
-  onFollow,
-  onWholeFlight,
-  moved,
-  onReset,
-  bodyShown,
-  onBodyShown,
-  settings,
-}: {
-  playing: boolean;
-  onPlaying: (playing: boolean) => void;
-  speed: number;
-  onSpeed: (speed: number) => void;
-  /** Whether the camera follows the kite, or undefined for a run with no kite. */
-  follow?: boolean;
-  onFollow: () => void;
-  onWholeFlight: () => void;
-  /** Whether the camera stands anywhere but where it started. */
-  moved: boolean;
-  onReset: () => void;
-  /** Whether the body view is shown, or undefined where it is not for the user to choose. */
-  bodyShown?: boolean;
-  onBodyShown: (shown: boolean) => void;
-  settings: ViewerSettings;
-}) {
-  const { theme, controls } = settings;
-  return (
-    <>
-      {controls.play && (
-        <button
-          type="button"
-          aria-label={playing ? "pause" : "play"}
-          onClick={() => onPlaying(!playing)}
-          style={{ ...buttonStyle(theme, true), minWidth: "2.5em" }}
-        >
-          {playing ? "❚❚" : "▶"}
-        </button>
-      )}
-      {controls.speed && (
-        <select
-          aria-label="speed"
-          value={speed}
-          onChange={(event) => onSpeed(Number(event.target.value))}
-          style={selectStyle(theme)}
-        >
-          {SPEEDS.map((choice) => (
-            <option key={choice} value={choice}>
-              {speedLabel(choice)}
-            </option>
-          ))}
-        </select>
-      )}
-      {controls.follow && follow !== undefined && (
-        <button
-          type="button"
-          aria-pressed={follow}
-          onClick={onFollow}
-          style={buttonStyle(theme, follow)}
-        >
-          follow kite
-        </button>
-      )}
-      {controls.follow && follow !== undefined && (
-        <button
-          type="button"
-          aria-pressed={!follow}
-          onClick={onWholeFlight}
-          style={buttonStyle(theme, !follow)}
-        >
-          whole flight
-        </button>
-      )}
-      {controls.reset_view && (
-        <button
-          type="button"
-          disabled={!moved}
-          onClick={onReset}
-          style={buttonStyle(theme, false, moved)}
-        >
-          reset view
-        </button>
-      )}
-      {bodyShown !== undefined && (
-        <button
-          type="button"
-          aria-pressed={bodyShown}
-          onClick={() => onBodyShown(!bodyShown)}
-          style={buttonStyle(theme, bodyShown)}
-        >
-          body frame
-        </button>
-      )}
-    </>
-  );
+/** The viewer's box in `theme`: its views and panels under each other, on its strip colour. */
+function columnStyle({ surface }: Theme): CSSProperties {
+  return {
+    ...fill,
+    display: "flex",
+    flexDirection: "column",
+    gap: surface.gap,
+    padding: surface.gap,
+    background: surface.strip,
+  };
 }
 
 /** One of the host's `action`s as a button: its icon alone where `narrow`, else with its label. */
@@ -492,113 +238,19 @@ function finePointer(): boolean {
   return typeof matchMedia !== "function" || matchMedia("(pointer: fine)").matches;
 }
 
-/** A value as written: a string as it is, anything else as JSON. */
-function formatSetting(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-/** The entries of `settings` with a nested object's entries named by their path in it. */
-function flatEntries(settings: Record<string, unknown>, prefix = ""): [string, unknown][] {
-  return Object.entries(settings).flatMap(([name, value]): [string, unknown][] =>
-    isRecord(value) ? flatEntries(value, `${prefix}${name}/`) : [[`${prefix}${name}`, value]],
-  );
-}
-
-/** A group of name–value rows under `title`, if given; nothing where `settings` is empty. */
-function SettingsRows({ title, settings, ink }: {
-  title?: string;
-  settings: Record<string, unknown>;
-  ink: string;
-}) {
-  const rows = flatEntries(settings);
-  if (rows.length === 0) return null;
-  return (
-    <tbody>
-      {title && (
-        <tr>
-          <th colSpan={2} scope="colgroup" style={{ fontWeight: 400, paddingTop: "0.6rem" }}>
-            {title}
-          </th>
-        </tr>
-      )}
-      {rows.map(([name, value]) => (
-        <tr key={name}>
-          <th scope="row" style={nameCellStyle}>{name}</th>
-          <td style={{ color: ink, verticalAlign: "top" }}>{formatSetting(value)}</td>
-        </tr>
-      ))}
-    </tbody>
-  );
-}
-
-/**
- * An info button opening a box under it: the run's `note`, then what produced it, its kind,
- * its other plain entries and a titled group for each object, such as its parameters.
- */
-export function RunInfo({ note, provenance = {}, theme = DEFAULT_THEME }: {
-  /** The run's description, from its structure document. */
-  note?: string;
-  /** What produced the run, from its `run` metadata key. */
-  provenance?: RunProvenance;
-  /** The default theme where not given. */
-  theme?: Theme;
-}) {
-  const { ink } = theme.text;
-  const { kind, ...entries } = provenance;
-  const plain = Object.entries(entries).filter(([, value]) => !isRecord(value));
-  const groups = Object.entries(entries).flatMap(([title, value]) =>
-    isRecord(value) ? [{ title, settings: value }] : [],
-  );
-  return (
-    <details>
-      <summary
-        aria-label="about this run"
-        style={{ ...buttonStyle(theme), listStyle: "none", fontStyle: "italic" }}
-      >
-        i
-      </summary>
-      <div style={{ ...boxStyle(theme), ...infoBoxStyle }}>
-        {note && <p style={noteStyle}>{note}</p>}
-        {kind && <p style={{ color: ink, margin: 0 }}>{kind}</p>}
-        <table style={infoTableStyle}>
-          <SettingsRows settings={Object.fromEntries(plain)} ink={ink} />
-          {groups.map(({ title, settings }) => (
-            <SettingsRows key={title} title={title} settings={settings} ink={ink} />
-          ))}
-        </table>
-      </div>
-    </details>
-  );
-}
-
-/**
- * The host's `actions` and the run's info button, over the scene's top-right corner or
- * left of the inspector open there.
- */
-export function Toolbar({ actions, press, note, provenance, theme, narrow, besideInspector }: {
+/** The host's `actions` before `children`, the viewer's own buttons; nothing without either. */
+export function Toolbar({ actions, press, theme, narrow, children }: {
   actions: ViewerAction[];
   /** Called with the action pressed. */
   press: (action: ViewerAction) => void;
-  /** The run's description; with no `note` and no `provenance`, no info button. */
-  note?: string;
-  /** What produced the run. */
-  provenance?: RunProvenance;
   theme: Theme;
   /** Whether the viewer is narrow, as on a phone, where an action shows its icon alone. */
   narrow: boolean;
-  besideInspector: boolean;
+  children?: ReactNode;
 }) {
-  const info = Boolean(note) || provenance !== undefined;
-  if (actions.length === 0 && !info) return null;
+  if (actions.length === 0 && !children) return null;
   return (
-    <div
-      role="toolbar"
-      style={{
-        ...toolbarStyle,
-        ...(besideInspector ? besideInspectorStyle : {}),
-        font: themeFont(theme),
-      }}
-    >
+    <div role="toolbar" style={{ ...toolbarStyle, ...(narrow ? spreadStyle : {}) }}>
       {actions.map((action) => (
         <ActionButton
           key={action.label}
@@ -608,9 +260,23 @@ export function Toolbar({ actions, press, note, provenance, theme, narrow, besid
           onPress={() => press(action)}
         />
       ))}
-      {info && <RunInfo note={note} provenance={provenance} theme={theme} />}
+      {children}
     </div>
   );
+}
+
+/** What the pointer and the keys do in a viewer with `controls`, a line each. */
+function helpLines(controls: Controls, orbit: boolean, moving: boolean): string[] {
+  const offered: [boolean, string][] = [
+    [orbit, "drag to orbit, right-drag to pan"],
+    [orbit, "scroll to zoom at the pointer"],
+    [orbit && controls.reset_view, "double-click to reset the view"],
+    [controls.inspector, "click a line, point, anchor or wing to inspect it"],
+    [moving && orbit && controls.play, "space to play or pause"],
+    [moving && orbit, "left and right arrows step 1 s"],
+    [moving && orbit && controls.speed, "shift with an arrow plays slower or faster"],
+  ];
+  return offered.flatMap(([shown, line]) => (shown ? [line] : []));
 }
 
 /**
@@ -843,6 +509,7 @@ function LoadedRun({
   };
 
   const [highlight, setHighlight] = useState<PointGroup | null>(null);
+  const [hovered, setHovered] = useState<Part | null>(null);
   const current = nearestFrame(times, view.time);
   const [cleared, setCleared] = useState(current);
   const moveTo = (next: number, clear: boolean) => {
@@ -927,35 +594,64 @@ function LoadedRun({
         : [...hidden, name],
     });
   };
-  const legend = controls.legend && (
-    <RunOverlay
-      run={run}
-      theme={theme}
-      highlight={highlight}
-      forceColoured={lines !== null}
-      inspecting={selected !== null}
-      narrow={narrow}
-      references={references}
-      hiddenReferences={view.hiddenReferences}
-      onToggleReference={toggleReference}
-    />
-  );
+  const legend = (band: boolean) =>
+    controls.legend && (
+      <Legend
+        run={run}
+        theme={theme}
+        highlight={highlight}
+        graded={lines !== null}
+        band={band}
+        references={references}
+        hiddenReferences={view.hiddenReferences}
+        onToggleReference={toggleReference}
+      />
+    );
   const marks: StructureMarks = {
     highlight,
     onPick: (pick: PointPick) => setHighlight(nextGroup(pick, highlight)),
     segmentColors,
     selected,
+    hovered,
     onSelect: controls.inspector ? setSelected : undefined,
+    onHover: controls.inspector && orbit ? setHovered : undefined,
     onMiss: () => {
       setHighlight(null);
       if (controls.inspector) setSelected(null);
     },
   };
+  const following = view.camera.mode === "follow";
+  const cameraButtons: GroupedButton[] = [
+    ...(controls.follow && path && moving
+      ? [
+          {
+            label: "follow kite",
+            pressed: following,
+            onClick: () =>
+              change({
+                camera: following
+                  ? letGo(view.camera, kiteAt(path, current))
+                  : openingCamera(now, "follow"),
+              }),
+          },
+          {
+            label: "whole flight",
+            pressed: !following,
+            onClick: () => change({ camera: openingCamera(now, "free") }),
+          },
+        ]
+      : []),
+    ...(controls.reset_view
+      ? [{ label: "reset view", disabled: !moved, onClick: resetCamera }]
+      : []),
+  ];
+  const card = { ...cardStyle(theme), cursor: hovered ? "pointer" : undefined };
+  const gap = narrow ? theme.surface.gap / 2 : theme.surface.gap;
 
   return (
-    <>
-      <div ref={viewsBox} style={{ ...viewsStyle, flexDirection: narrow ? "column" : "row" }}>
-        <div style={sceneStyle}>
+    <div style={{ ...columnStyle(theme), gap, padding: gap }}>
+      <div ref={viewsBox} style={{ ...viewsStyle, gap, flexDirection: narrow ? "column" : "row" }}>
+        <div style={{ ...sceneStyle, ...card }}>
           <RunScene
             now={now}
             theme={theme}
@@ -970,18 +666,55 @@ function LoadedRun({
             references={shownReferences}
             orbit={orbit}
           />
-          {!narrow && legend}
-          {controls.forces && (
-            <ForceControls
-              grades={grades}
-              lines={lines}
-              arrows={arrows}
-              shown={view.forces}
-              theme={theme}
-              folded={narrow}
-              onLines={(grade) => change({ lines: grade })}
-              onChange={(shown) => change({ forces: shown })}
-            />
+          {!narrow && !body && legend(false)}
+          <div style={headStyle}>
+            <div style={{ marginRight: "auto" }}>
+              <div style={labelStyle(theme)}>world frame</div>
+              {controls.readout && !single && (
+                <FlightReadout
+                  quantities={quantities}
+                  times={times}
+                  timed={timed}
+                  backwards={backwards}
+                  frame={current}
+                  theme={theme}
+                />
+              )}
+            </div>
+            <div style={narrow ? spreadStyle : headControlsStyle}>
+              <Toolbar
+                actions={actions}
+                press={(action) => action.onClick(view, run)}
+                theme={theme}
+                narrow={narrow}
+              >
+                {cameraButtons.length > 0 && (
+                  <ButtonGroup
+                    label="camera"
+                    buttons={cameraButtons}
+                    theme={theme}
+                    compact={narrow}
+                  />
+                )}
+              </Toolbar>
+              {controls.forces && (
+                <ForceControls
+                  grades={grades}
+                  lines={lines}
+                  arrows={arrows}
+                  shown={view.forces}
+                  theme={theme}
+                  folded={narrow}
+                  onLines={(grade) => change({ lines: grade })}
+                  onChange={(shown) => change({ forces: shown })}
+                />
+              )}
+            </div>
+          </div>
+          {controls.info && (
+            <div style={infoPlace}>
+              <RunInfo run={run} help={helpLines(controls, orbit, moving)} theme={theme} />
+            </div>
           )}
           {selected && (
             <Inspector
@@ -998,25 +731,6 @@ function LoadedRun({
               theme={theme}
             />
           )}
-          <Toolbar
-            actions={actions}
-            press={(action) => action.onClick(view, run)}
-            note={controls.info ? run.topology.metadata.note : undefined}
-            provenance={controls.info ? run.provenance : undefined}
-            theme={theme}
-            narrow={narrow}
-            besideInspector={selected !== null}
-          />
-          {controls.readout && !single && (
-            <FlightReadout
-              quantities={quantities}
-              times={times}
-              timed={timed}
-              backwards={backwards}
-              frame={current}
-              theme={theme}
-            />
-          )}
         </div>
         {body && bodyDrawn && (
           <BodyView
@@ -1026,16 +740,20 @@ function LoadedRun({
             theme={theme}
             orbit={orbit}
             marks={marks}
-          />
+            card={card}
+          >
+            {!narrow && legend(false)}
+          </BodyView>
         )}
       </div>
-      {narrow && legend}
+      {narrow && legend(true)}
       <RunPanels
         run={run}
         quantities={quantities}
         references={shownReferences}
         marks={now.cycleMarks}
         frame={current}
+        backwards={backwards}
         onSeek={(next) => moveTo(next, true)}
         panels={panels}
         partPanels={selectedPanels}
@@ -1045,30 +763,38 @@ function LoadedRun({
         controls={controls}
         theme={theme}
         transport={
-          <Transport
-            playing={view.playing}
-            onPlaying={(playing) => change({ playing })}
-            speed={view.speed}
-            onSpeed={(speed) => change({ speed })}
-            follow={path ? view.camera.mode === "follow" : undefined}
-            onFollow={() =>
-              change({
-                camera:
-                  view.camera.mode === "follow"
-                    ? letGo(view.camera, kiteAt(path!, current))
-                    : openingCamera(now, "follow"),
-              })
-            }
-            onWholeFlight={() => change({ camera: openingCamera(now, "free") })}
-            moved={moved}
-            onReset={resetCamera}
-            bodyShown={body && narrow ? bodyAsked : undefined}
-            onBodyShown={setBodyAsked}
-            settings={settings}
-          />
+          controls.play && (
+            <PlayButton
+              playing={view.playing}
+              onPlaying={(playing) => change({ playing })}
+              theme={theme}
+            />
+          )
+        }
+        afterScrubber={
+          <>
+            {controls.speed && (
+              <SpeedButtons
+                speed={view.speed}
+                onSpeed={(speed) => change({ speed })}
+                theme={theme}
+                compact={narrow}
+              />
+            )}
+            {body && narrow && (
+              <button
+                type="button"
+                aria-pressed={bodyAsked}
+                onClick={() => setBodyAsked(!bodyAsked)}
+                style={buttonStyle(theme, bodyAsked)}
+              >
+                body frame
+              </button>
+            )}
+          </>
         }
       />
-    </>
+    </div>
   );
 }
 
@@ -1225,7 +951,7 @@ export function SymAWEViewer({
   }, [broken]);
 
   const outer: CSSProperties = {
-    background: theme.scene.sky,
+    background: theme.surface.strip,
     color: theme.text.muted,
     font: themeFont(theme, 1, 1.6),
   };
@@ -1254,7 +980,7 @@ export function SymAWEViewer({
   }
 
   return (
-    <div ref={box} className={className} style={{ ...column, ...outer, ...style }}>
+    <div ref={box} className={className} style={{ ...fill, ...outer, ...style }}>
       <LoadedRun
         key={loaded.id}
         run={loaded.run}

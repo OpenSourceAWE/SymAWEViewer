@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from "
 import { useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { fadingLines } from "./materials";
 import { framePieces } from "./series";
 import type { SceneTheme } from "./settings";
 import { Z_UP_TO_Y_UP } from "./Structure";
@@ -42,18 +43,20 @@ export function gridLines(
   return { cells: Float32Array.from(cells), sections: Float32Array.from(sections) };
 }
 
-/** Lines between each pair of points in flat `ends`, in `color` at `opacity`. */
-function GridLines({ ends, color, opacity }: {
+/** Lines between each pair of points in flat `ends`, faded out `fade` m from the camera. */
+function GridLines({ ends, color, opacity, fade }: {
   ends: Float32Array;
   color: string;
   opacity: number;
+  fade: number | null;
 }) {
+  const material = useMemo(() => fadingLines(color, opacity, fade), [color, opacity, fade]);
+  useEffect(() => () => material.dispose(), [material]);
   return (
-    <lineSegments>
+    <lineSegments material={material}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[ends, 3]} />
       </bufferGeometry>
-      <lineBasicMaterial color={color} transparent={opacity < 1} opacity={opacity} />
     </lineSegments>
   );
 }
@@ -71,8 +74,13 @@ export function Ground({ scene, span }: { scene: SceneTheme; span: number }) {
           <meshBasicMaterial color={scene.ground} />
         </mesh>
       )}
-      <GridLines ends={cells} color={grid.cell_colour} opacity={1} />
-      <GridLines ends={sections} color={grid.section_colour} opacity={grid.section_opacity} />
+      <GridLines ends={cells} color={grid.cell_colour} opacity={1} fade={grid.fade} />
+      <GridLines
+        ends={sections}
+        color={grid.section_colour}
+        opacity={grid.section_opacity}
+        fade={grid.fade}
+      />
     </>
   );
 }
