@@ -1,0 +1,128 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as THREE from "three";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { events, useStore, type RootState } from "@react-three/fiber";
+import TestRenderer from "@react-three/test-renderer";
+import { kitePath, kitePoints, type Part } from "../src/parts";
+import { decodeRun } from "../src/run";
+import { Structure } from "../src/Structure";
+import { columnValues } from "../src/topology";
+import { kiteAt, threePoint } from "../src/view";
+import { fixture, V3_RUN } from "./fixtures";
+
+const run = decodeRun(fixture(V3_RUN));
+const path = kitePath(run)!.values;
+const names = columnValues<string>(run.topology.points, "name");
+const kite = new Set(kitePoints(run));
+
+/** How far the kite flies between the frames tested here [m], and how far its camera is. */
+const FLOWN = 300;
+const DISTANCE = 35;
+
+/** Frame `frame` of the run, carried `metres` along x. */
+function carried(frame: number, metres: number) {
+  const pose = run.frames[frame];
+  return { ...pose, x: pose.x.map((x) => x + metres) };
+}
+
+describe("a press on a flying kite", () => {
+  let renderer: Awaited<ReturnType<typeof TestRenderer.create>>;
+  let store: ReturnType<typeof useStore>;
+  let selected: Part | null;
+
+  function Store() {
+    store = useStore();
+    return null;
+  }
+
+  const scene = (frame: number, metres: number) => (
+    <>
+      <Store />
+      <Structure
+        run={run}
+        frame={carried(frame, metres)}
+        onSelect={(part) => (selected = part)}
+        onMiss={() => (selected = null)}
+      />
+    </>
+  );
+
+  beforeEach(async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    renderer = await TestRenderer.create(scene(0, 0));
+    store.getState().setEvents(events(store));
+    press(new THREE.Vector3());
+    await renderer.update(scene(40, FLOWN));
+    const { camera, scene: drawn, size }: RootState = store.getState();
+    // Both set by the WebGL renderer, which the tests draw without.
+    drawn.updateMatrixWorld();
+    drawn.traverse((object) => {
+      if (object instanceof LineSegments2) object.material.resolution.set(size.width, size.height);
+    });
+    const centre = threePoint(kiteAt(path, 40)).add(new THREE.Vector3(FLOWN, 0, 0));
+    camera.position.copy(centre).add(new THREE.Vector3(-0.6, 0.3, 0.8).setLength(DISTANCE));
+    camera.lookAt(centre);
+    camera.updateMatrixWorld();
+    await act(async () => renderer.advanceFrames(1, 16));
+  });
+
+  afterEach(async () => {
+    await renderer.unmount();
+    vi.unstubAllGlobals();
+  });
+
+  /** Where point `index` is drawn [three.js axes]. */
+  const drawnAt = (index: number) => {
+    const { x, y, z } = carried(40, FLOWN);
+    return threePoint([x[index], y[index], z[index]]);
+  };
+
+  /** Clicks where `place` is seen, and gives the part selected. */
+  function press(place: THREE.Vector3): Part | null {
+    const { camera, size, gl } = store.getState();
+    const { x, y } = place.clone().project(camera);
+    const native = new PointerEvent("pointerdown", { pointerId: 1 });
+    Object.defineProperties(native, {
+      offsetX: { value: ((x + 1) / 2) * size.width },
+      offsetY: { value: ((1 - y) / 2) * size.height },
+    });
+    selected = null;
+    gl.domElement.dispatchEvent(native);
+    store.getState().events.handlers!.onPointerDown(native);
+    gl.domElement.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1 }));
+    return selected;
+  }
+
+  it("selects the point under the pointer, though lines end there", () => {
+    for (const index of kite) {
+      const place = drawnAt(index);
+      const picked = press(place);
+      expect(picked?.kind).toBe("point");
+      const { camera, size } = store.getState();
+      const apart = drawnAt(names.indexOf(picked!.name)).project(camera).sub(place.project(camera));
+      expect(Math.hypot(apart.x * size.width, apart.y * size.height) / 2).toBeLessThan(1);
+    }
+  });
+
+  it("selects the line under the pointer, not one nearer the camera beside it", () => {
+    const segments = columnValues<string>(run.topology.segments, "name");
+    const ends = columnValues<[string, string]>(run.topology.segments, "points");
+    const middles = ends.map(([a, b]) =>
+      drawnAt(names.indexOf(a)).lerp(drawnAt(names.indexOf(b)), 0.5),
+    );
+    const { camera, size } = store.getState();
+    const onScreen = (place: THREE.Vector3) => {
+      const { x, y } = place.clone().project(camera);
+      return new THREE.Vector2((x * size.width) / 2, (y * size.height) / 2);
+    };
+    const clear = middles.flatMap((middle, row) => {
+      const alone = names.every((_, i) => onScreen(drawnAt(i)).distanceTo(onScreen(middle)) > 6);
+      return alone && Math.abs(onScreen(middle).x) < size.width / 2 ? [row] : [];
+    });
+    expect(clear.length).toBeGreaterThan(10);
+    const picked = clear.map((row) => press(middles[row])?.name);
+    expect(picked).toEqual(clear.map((row) => segments[row]));
+  });
+});

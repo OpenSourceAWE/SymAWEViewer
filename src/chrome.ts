@@ -24,8 +24,11 @@ export function boxStyle(theme: Theme): CSSProperties {
   };
 }
 
-/** A button in the theme's outline: filled in ink while `on`, else in the box fill. */
-export function buttonStyle(theme: Theme, on = false): CSSProperties {
+/**
+ * A button in the theme's outline: filled in ink while `on`, else in the box fill; greyed
+ * out unless `enabled`.
+ */
+export function buttonStyle(theme: Theme, on = false, enabled = true): CSSProperties {
   const { ink } = theme.text;
   const { fill, radius } = theme.surface;
   return {
@@ -34,7 +37,8 @@ export function buttonStyle(theme: Theme, on = false): CSSProperties {
     border: themeBorder(theme),
     borderRadius: radius,
     padding: "0.1rem 0.6rem",
-    cursor: "pointer",
+    cursor: enabled ? "pointer" : "default",
+    opacity: enabled ? 1 : 0.5,
     font: "inherit",
     whiteSpace: "nowrap",
   };

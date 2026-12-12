@@ -12,7 +12,7 @@ const WHEEL_STEP = 100;
 const SETTLE_MS = 1500;
 
 /**
- * Mouse gestures on the viewer, positions as fractions of its width and height:
+ * Mouse gestures on the 3D scene, positions as fractions of its width and height:
  * `orbit` drags from the centre by [dx, dy], `pan` right-drags [from, to], `zoom`
  * turns the wheel in that many steps, and `click` clicks at [x, y].
  */
@@ -27,14 +27,15 @@ const BEAM_KITE = [
   { zoom: 3 },
 ];
 
-/** The V3 flight paused at 2 s, as it opens following the kite, with line forces and aero arrows. */
+/** The V3 flight paused at 2 s, following the kite, with line forces and aero arrows. */
 async function flightWithForces(viewer) {
+  await viewer.getByRole("button", { name: "follow kite" }).click();
   await viewer.getByLabel("time").fill("40");
   await viewer.getByLabel("colour").selectOption("force");
   await viewer.getByLabel("aero force arrows").check();
 }
 
-const FLIGHT_CLOSE = [{ zoom: 12 }];
+const FLIGHT_CLOSE = [{ zoom: 3 }];
 
 /**
  * Each image: the run it shows, what is set through the viewer's controls first,
@@ -68,7 +69,7 @@ const SHOTS = [
     file: "v3_inspect.png",
     run: "v3_psm_sim",
     prepare: flightWithForces,
-    gestures: [...FLIGHT_CLOSE, { click: [0.345, 0.408] }],
+    gestures: [...FLIGHT_CLOSE, { click: [0.586, 0.947] }],
   },
 ];
 
@@ -145,7 +146,7 @@ try {
     // The orbit controls ignore drags until the canvas has settled.
     await page.waitForTimeout(500);
     await shot.prepare?.(viewer);
-    const box = await viewer.boundingBox();
+    const box = await viewer.locator("canvas").first().boundingBox();
     for (const gesture of shot.gestures) await perform(page, box, gesture);
     await viewer.screenshot({ path: new URL(shot.file, OUTPUT).pathname });
   }

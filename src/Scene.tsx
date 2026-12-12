@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { framePieces } from "./series";
 import type { SceneTheme } from "./settings";
 import { Z_UP_TO_Y_UP } from "./Structure";
-import { threePoint, viewPoint, type CameraView } from "./view";
+import { fieldOfView, threePoint, viewPoint, type CameraView } from "./view";
 
 /** How far the scene reaches from the camera [m], for a system of size `span` [m]. */
 export function sceneDepth(scene: SceneTheme, span: number): number {
@@ -87,42 +88,90 @@ export function Lights({ scene }: { scene: SceneTheme }) {
   );
 }
 
-/**
- * The kite's path between frames `from` and `to`, in either order, of a flat path in the
- * simulation frame.
- */
-export function Trail({ path, from, to, color, width }: {
+/** Flat `[x, y, z, ...]` of a flat path's frames from `from` to `until`, in that order. */
+function framesBetween(path: Float64Array, from: number, until: number): number[] {
+  const step = until < from ? -1 : 1;
+  const points: number[] = [];
+  for (let frame = from; frame !== until + step; frame += step) {
+    points.push(...path.subarray(frame * 3, frame * 3 + 3));
+  }
+  return points;
+}
+
+interface TrailProps {
+  /** Flat path in the simulation frame. */
   path: Float64Array;
   from: number;
   to: number;
+  /** `to` where left out. */
+  until?: number;
   color: string;
   /** [px] */
   width: number;
-}) {
-  const [first, last] = from <= to ? [from, to] : [to, from];
+}
+
+/** One line of `path` built from frame `from` to frame `until`, and drawn only to `to`. */
+function TrailPiece({ path, from, to, until, color, width }: Required<TrailProps>) {
+  const line = useRef<ComponentRef<typeof Line>>(null);
+  // A path that grows is a longer view of the same buffer, whose frames so far stay the same.
   const points = useMemo(
-    () => Array.from(path.subarray(first * 3, (last + 1) * 3)),
-    [path, first, last],
+    () => framesBetween(path, from, until),
+    [path.buffer, path.byteOffset, from, until],
   );
-  if (last - first < 1) return null;
+  const segments = Math.abs(to - from);
+  useLayoutEffect(() => {
+    if (line.current) line.current.geometry.instanceCount = segments;
+  }, [points, segments]);
+  if (segments < 1) return null;
+  return <Line ref={line} points={points} color={color} lineWidth={width} />;
+}
+
+/**
+ * The kite's path from frame `from` to frame `to`, in either order. Its line is built in
+ * pieces from `from` as far as `until`: where those stay put as `to` moves each piece is
+ * built once, and where `until` grows only the last is built again.
+ */
+export function Trail({ from, to, until = to, ...line }: TrailProps) {
   return (
     <group rotation={Z_UP_TO_Y_UP}>
-      <Line points={points} color={color} lineWidth={width} />
+      {framePieces(from, until).map(([start, end], piece) => (
+        <TrailPiece
+          key={piece}
+          {...line}
+          from={start}
+          to={THREE.MathUtils.clamp(to, Math.min(start, end), Math.max(start, end))}
+          until={end}
+        />
+      ))}
     </group>
   );
 }
 
-/** Three.js's orbit controls, as far as the camera rig uses them. */
-interface Orbit extends THREE.EventDispatcher<{ change: object }> {
-  target: THREE.Vector3;
-  update: () => boolean;
+/** How far the camera may orbit down from above its target [rad], short of straight under. */
+const LOWEST_ORBIT = Math.PI * 0.95;
+
+/** Where the rig has put the lens, and by what. */
+interface Placement {
+  /** The camera last asked for, as JSON. */
+  asked: string;
+  mode: CameraView["mode"];
+  /** What the camera is measured from: the kite it has been carried to, or the origin. */
+  origin: THREE.Vector3;
+}
+
+/** Ends the glide a drag or zoom leaves in `controls`, where it has got to. */
+function endGlide(controls: ComponentRef<typeof OrbitControls>) {
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = true;
 }
 
 /**
- * The camera standing where `camera` says, with orbit controls where `orbit` allows them.
- * Following, it is carried along with the kite at `kite` [three.js axes], so it stays at
- * the offset the user orbited or panned to; every move of the user's goes to `onCamera`.
- * A `camera` equal to the one last reported or applied leaves the camera where it is.
+ * The camera standing where `camera` says, with orbit controls where `orbit` allows them,
+ * zooming towards the pointer. Following, it is carried to the kite at `kite` [three.js
+ * axes] in the commit that draws the kite there, so it stays at the offset the user orbited
+ * or panned to. Every move of the user's goes to `onCamera`, and a `camera` that is one of
+ * those coming back leaves the lens where it has since got to.
  */
 export function CameraRig({ camera, kite, orbit, onCamera }: {
   camera: CameraView;
@@ -130,54 +179,70 @@ export function CameraRig({ camera, kite, orbit, onCamera }: {
   orbit: boolean;
   onCamera: (camera: CameraView) => void;
 }) {
-  const lens = useThree((state) => state.camera);
-  const controls = useThree((state) => state.controls) as unknown as Orbit | null;
+  const lens = useThree((state) => state.camera) as THREE.PerspectiveCamera;
+  const aspect = useThree((state) => state.size.width / state.size.height);
+  const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const ownTarget = useRef(new THREE.Vector3());
-  const shown = useRef<{ key: string; controls: Orbit | null } | null>(null);
-  const followed = useRef<THREE.Vector3 | null>(null);
-  const latest = useRef({ camera, kite, onCamera });
-  latest.current = { camera, kite, onCamera };
-  const key = JSON.stringify(camera);
+  /** None while the lens is on its way to a new place, whose steps are not reported. */
+  const placed = useRef<Placement | null>(null);
+  /** The cameras reported that have not come back, as JSON, oldest first. */
+  const reported = useRef<string[]>([]);
+  const tell = useRef(onCamera);
+  tell.current = onCamera;
+  const asked = JSON.stringify(camera);
+
+  useLayoutEffect(() => {
+    lens.fov = fieldOfView(aspect);
+    lens.updateProjectionMatrix();
+  }, [aspect, lens]);
+
+  useLayoutEffect(() => {
+    const { mode } = camera;
+    const origin = mode === "follow" && kite ? kite : new THREE.Vector3();
+    const target = controls.current?.target ?? ownTarget.current;
+    const last = placed.current;
+    const returned = reported.current.indexOf(asked) + 1;
+    if (last && (asked === last.asked || returned > 0)) {
+      reported.current.splice(0, returned);
+      const shift = origin.clone().sub(last.origin);
+      lens.position.add(shift);
+      target.add(shift);
+      placed.current = { asked, mode, origin };
+    } else {
+      placed.current = null;
+      if (controls.current) endGlide(controls.current);
+      reported.current = [];
+      lens.position.copy(threePoint(camera.position).add(origin));
+      target.copy(threePoint(camera.target).add(origin));
+      lens.lookAt(target);
+      placed.current = { asked, mode, origin };
+      controls.current?.update();
+    }
+    lens.updateMatrixWorld();
+  }, [asked, kite?.x, kite?.y, kite?.z, lens]);
 
   useEffect(() => {
-    if (shown.current?.key === key && shown.current.controls === controls) return;
-    shown.current = { key, controls };
-    const origin = camera.mode === "follow" && kite ? kite : new THREE.Vector3();
-    const target = controls?.target ?? ownTarget.current;
-    lens.position.copy(threePoint(camera.position).add(origin));
-    target.copy(threePoint(camera.target).add(origin));
-    lens.lookAt(target);
-    followed.current = camera.mode === "follow" ? kite : null;
-    controls?.update();
-  }, [key, controls, lens]);
-
-  useEffect(() => {
-    const last = followed.current;
-    if (latest.current.camera.mode !== "follow" || !kite || !last) return;
-    const shift = kite.clone().sub(last);
-    lens.position.add(shift);
-    (controls?.target ?? ownTarget.current).add(shift);
-    followed.current = kite;
-  }, [kite?.x, kite?.y, kite?.z, controls, lens]);
-
-  useEffect(() => {
-    if (!controls) return;
+    const orbiting = controls.current;
+    if (!orbiting) return;
     const report = () => {
-      const { camera: given, kite: at, onCamera: tell } = latest.current;
-      const origin = given.mode === "follow" && at ? at : new THREE.Vector3();
+      if (!placed.current) return;
+      const { asked, mode, origin } = placed.current;
       const moved: CameraView = {
-        mode: given.mode,
+        mode,
         position: viewPoint(lens.position.clone().sub(origin)),
-        target: viewPoint(controls.target.clone().sub(origin)),
+        target: viewPoint(orbiting.target.clone().sub(origin)),
       };
-      const movedKey = JSON.stringify(moved);
-      if (movedKey === shown.current?.key) return;
-      shown.current = { key: movedKey, controls };
-      tell(moved);
+      const standing = JSON.stringify(moved);
+      if (standing === (reported.current.at(-1) ?? asked)) return;
+      reported.current.push(standing);
+      tell.current(moved);
     };
-    controls.addEventListener("change", report);
-    return () => controls.removeEventListener("change", report);
-  }, [controls, lens]);
+    orbiting.addEventListener("change", report);
+    return () => orbiting.removeEventListener("change", report);
+  }, [orbit, lens]);
 
-  return orbit ? <OrbitControls makeDefault /> : null;
+  if (!orbit) return null;
+  return (
+    <OrbitControls ref={controls} makeDefault zoomToCursor maxPolarAngle={LOWEST_ORBIT} />
+  );
 }

@@ -123,6 +123,27 @@ export class Series {
   }
 }
 
+/** Frames per piece of a line; a piece is drawn once it is whole, however the run grows. */
+const PIECE_FRAMES = 256;
+
+/**
+ * The first and last frame of each piece of a line from frame `from` to frame `until`, in
+ * either order, cut at the multiples of `PIECE_FRAMES`, each joining the next.
+ */
+export function framePieces(from: number, until: number): [number, number][] {
+  const pieces: [number, number][] = [];
+  let start = from;
+  do {
+    const end =
+      until < from
+        ? Math.max((Math.ceil(start / PIECE_FRAMES) - 1) * PIECE_FRAMES, until)
+        : Math.min((Math.floor(start / PIECE_FRAMES) + 1) * PIECE_FRAMES, until);
+    pieces.push([start, end]);
+    start = end;
+  } while (start !== until);
+  return pieces;
+}
+
 /** A binary heap of numbers, with on top the one `above` puts above every other. */
 class Heap {
   private readonly items: number[] = [];

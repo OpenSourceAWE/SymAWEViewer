@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
@@ -84,9 +91,30 @@ export function pixelSize(camera: THREE.Camera, distance: number, height: number
 }
 
 /**
- * `press(act)` makes a part's pointer-down handler. A click on the canvas then runs the
- * `act` of the part pressed, even where a playing flight has moved it away by the
- * release, or `onMiss` where it pressed no part. A click moves at most `CLICK_SLOP`.
+ * Of the `hits` of a ray on points and wide segments, the one the pointer is on, seen by
+ * `camera` in a view `height` [px] tall: the point nearest the pointer within `PICK_PIXELS`,
+ * else the nearest segment.
+ */
+function nearestHit(
+  hits: THREE.Intersection[],
+  camera: THREE.Camera,
+  height: number,
+): THREE.Intersection | undefined {
+  const offsets = hits.map((hit) => {
+    const onPoint = hit.distanceToRay != null;
+    const offset = onPoint ? hit.distanceToRay! : hit.point.distanceTo(hit.pointOnLine!);
+    return { hit, onPoint, pixels: offset / pixelSize(camera, hit.distance, height) };
+  });
+  offsets.sort((a, b) => a.pixels - b.pixels);
+  const point = offsets.find(({ onPoint, pixels }) => onPoint && pixels <= PICK_PIXELS);
+  return (point ?? offsets.find(({ onPoint }) => !onPoint))?.hit;
+}
+
+/**
+ * `press(pick)` makes a part's pointer-down handler, where `pick` gives what a click there
+ * does, or undefined to leave the press to what lies behind. A click on the canvas then
+ * does that, even where a playing flight has moved the part away by the release, or
+ * `onMiss` where it pressed no part. A click moves at most `CLICK_SLOP`.
  */
 function usePress(onMiss?: () => void) {
   const gl = useThree((state) => state.gl);
@@ -112,11 +140,12 @@ function usePress(onMiss?: () => void) {
       canvas.removeEventListener("pointerup", release);
     };
   }, [gl]);
-  return (act: (event: ThreeEvent<PointerEvent>) => void) =>
-    (event: ThreeEvent<PointerEvent>) => {
-      event.stopPropagation();
-      pressed.current = { act: () => act(event), down: event.nativeEvent };
-    };
+  return (pick: () => (() => void) | undefined) => (event: ThreeEvent<PointerEvent>) => {
+    const act = pick();
+    if (!act) return;
+    event.stopPropagation();
+    pressed.current = { act, down: event.nativeEvent };
+  };
 }
 
 /** The matrix placing a unit shape along +y between `start` and `end`, `diameter` wide. */
@@ -241,8 +270,16 @@ function pointPart(run: Run, index: number): Part {
     : { kind: "winch", name: columnValues<string>(winches, "name")[winch] };
 }
 
-function useBufferAttribute(values: Float32Array) {
-  return useMemo(() => new THREE.BufferAttribute(values, 3), [values]);
+/** A geometry at flat `positions`, its bounds moving with them. */
+function PositionsGeometry({ positions }: { positions: Float32Array }) {
+  const geometry = useRef<THREE.BufferGeometry>(null);
+  const attribute = useMemo(() => new THREE.BufferAttribute(positions, 3), [positions]);
+  useLayoutEffect(() => geometry.current!.computeBoundingSphere(), [attribute]);
+  return (
+    <bufferGeometry ref={geometry}>
+      <primitive attach="attributes-position" object={attribute} />
+    </bufferGeometry>
+  );
 }
 
 /** A solid's material in `color`, flat or lit as `theme` says. */
@@ -255,11 +292,13 @@ function SolidMaterial({ color, theme }: { color: string; theme: Theme }) {
  * Segments `width` [px] wide between flat `ends`, each end in its colour of flat `colors`,
  * drawn after anything of a lower `renderOrder`.
  */
-function WideSegments({ ends, colors, width, renderOrder, onPointerDown }: {
+function WideSegments({ ends, colors, width, renderOrder, drawn, onPointerDown }: {
   ends: Float32Array;
   colors: Float32Array;
   width: number;
   renderOrder?: number;
+  /** Set to the drawn lines, to cast a ray at. */
+  drawn?: RefObject<LineSegments2 | null>;
   onPointerDown?: (event: ThreeEvent<PointerEvent>) => void;
 }) {
   const lines = useMemo(
@@ -282,7 +321,12 @@ function WideSegments({ ends, colors, width, renderOrder, onPointerDown }: {
     [lines],
   );
   return (
-    <primitive object={lines} renderOrder={renderOrder} onPointerDown={onPointerDown} />
+    <primitive
+      ref={drawn}
+      object={lines}
+      renderOrder={renderOrder}
+      onPointerDown={onPointerDown}
+    />
   );
 }
 
@@ -311,14 +355,11 @@ function Tubes({ run, frame, theme }: { run: Run; frame: Frame; theme: Theme }) 
   const color = theme.structure.tube;
   const ends = useMemo(() => tubeEnds(run, frame), [run, frame]);
   const matrices = useMemo(() => tubeMatrices(run, ends), [run, ends]);
-  const axes = useBufferAttribute(ends);
 
   if (matrices.length === 0) {
     return (
       <lineSegments>
-        <bufferGeometry>
-          <primitive attach="attributes-position" object={axes} />
-        </bufferGeometry>
+        <PositionsGeometry positions={ends} />
         <lineBasicMaterial color={color} />
       </lineSegments>
     );
@@ -377,13 +418,14 @@ export function Structure({
 }: StructureProps) {
   const { centre, span } = framing(frame);
   const anchorHeight = markerHeight ?? span / MARKERS_PER_SPAN;
+  const get = useThree((state) => state.get);
   const raycaster = useThree((state) => state.raycaster);
   useEffect(() => {
     raycaster.params.Line2 = { threshold: segmentPickThreshold(theme.scene.line_width) };
   }, [raycaster, theme.scene.line_width]);
   useFrame(({ camera, size }) => {
-    const distance = camera.position.distanceTo(centre);
-    raycaster.params.Points.threshold = PICK_PIXELS * pixelSize(camera, distance, size.height);
+    const farthest = camera.position.distanceTo(centre) + span;
+    raycaster.params.Points.threshold = PICK_PIXELS * pixelSize(camera, farthest, size.height);
   });
   const press = usePress(onMiss);
   const picks = Boolean(onPick || onSelect);
@@ -410,7 +452,7 @@ export function Structure({
     [selectedEnds, highlightColor],
   );
 
-  const points = useBufferAttribute(useMemo(() => pointPositions(frame), [frame]));
+  const points = useMemo(() => pointPositions(frame), [frame]);
   const selectedPoints = useMemo(
     () => (selected ? partPoints(run, selected) : []),
     [run, selected?.kind, selected?.name],
@@ -422,13 +464,9 @@ export function Structure({
     ],
     [run, highlight?.block, highlight?.name, selectedPoints],
   );
-  const litPoints = useBufferAttribute(
-    useMemo(() => pointPositions(frame, lit), [frame, lit]),
-  );
+  const litPoints = useMemo(() => pointPositions(frame, lit), [frame, lit]);
 
-  const canopy = useBufferAttribute(
-    useMemo(() => canopyPositions(run, frame), [run, frame]),
-  );
+  const canopy = useMemo(() => canopyPositions(run, frame), [run, frame]);
   const anchors = useMemo(() => anchorPoints(run.topology), [run]);
   const names = useMemo(
     () => ({
@@ -439,15 +477,24 @@ export function Structure({
     [run],
   );
 
-  const pickPoint = picks ? press(({ index }) => {
-    if (index === undefined) return;
-    onPick?.(pointPick(run, index));
-    onSelect?.({ kind: "point", name: names.points[index] });
+  const pointsDrawn = useRef<THREE.Points>(null);
+  const segmentsDrawn = useRef<LineSegments2>(null);
+  const pickNearest = picks ? press(() => {
+    const { camera, size } = get();
+    const drawn = [pointsDrawn.current!, segmentsDrawn.current!];
+    const hit = nearestHit(raycaster.intersectObjects(drawn, false), camera, size.height);
+    if (hit?.index !== undefined) {
+      const { index } = hit;
+      return () => {
+        onPick?.(pointPick(run, index));
+        onSelect?.({ kind: "point", name: names.points[index] });
+      };
+    }
+    const row = hit?.faceIndex;
+    if (row == null || !onSelect) return undefined;
+    return () => onSelect({ kind: "segment", name: names.segments[row] });
   }) : undefined;
-  const pickSegment = onSelect && press(({ faceIndex }) => {
-    if (faceIndex != null) onSelect({ kind: "segment", name: names.segments[faceIndex] });
-  });
-  const pick = (part: Part) => onSelect && press(() => onSelect(part));
+  const pick = (part: Part) => onSelect && press(() => () => onSelect(part));
 
   const isSelected = (kind: Part["kind"], name: string) =>
     selected?.kind === kind && selected.name === name;
@@ -458,7 +505,8 @@ export function Structure({
         ends={segments}
         colors={segmentColors ?? byRole}
         width={theme.scene.line_width}
-        onPointerDown={pickSegment}
+        drawn={segmentsDrawn}
+        onPointerDown={pickNearest}
       />
       <WideSegments
         ends={selectedEnds}
@@ -467,11 +515,9 @@ export function Structure({
         renderOrder={1}
       />
       <Tubes run={run} frame={frame} theme={theme} />
-      {canopy.count > 0 && (
-        <mesh key={canopy.count}>
-          <bufferGeometry>
-            <primitive attach="attributes-position" object={canopy} />
-          </bufferGeometry>
+      {canopy.length > 0 && (
+        <mesh key={canopy.length}>
+          <PositionsGeometry positions={canopy} />
           <meshBasicMaterial
             color={colors.canopy}
             side={THREE.DoubleSide}
@@ -481,10 +527,8 @@ export function Structure({
           />
         </mesh>
       )}
-      <points onPointerDown={pickPoint}>
-        <bufferGeometry>
-          <primitive attach="attributes-position" object={points} />
-        </bufferGeometry>
+      <points ref={pointsDrawn} onPointerDown={pickNearest}>
+        <PositionsGeometry positions={points} />
         <pointsMaterial
           color={colors.point}
           size={theme.scene.point_size}
@@ -492,10 +536,8 @@ export function Structure({
           visible={theme.scene.point_size > 0}
         />
       </points>
-      <points key={litPoints.count} renderOrder={1}>
-        <bufferGeometry>
-          <primitive attach="attributes-position" object={litPoints} />
-        </bufferGeometry>
+      <points key={litPoints.length} renderOrder={1}>
+        <PositionsGeometry positions={litPoints} />
         <pointsMaterial
           color={highlightColor}
           size={Math.max(theme.scene.point_size, theme.scene.highlight_width) * 2}
@@ -534,26 +576,26 @@ export function Structure({
   );
 }
 
+/** The box around a pose's `points` where given, else around every point, in three.js axes. */
+export function frameBox(frame: Frame, points?: number[]): THREE.Box3 {
+  const indices = points?.length ? points : Array.from(frame.x.keys());
+  const box = new THREE.Box3();
+  for (const i of indices) {
+    box.expandByPoint(new THREE.Vector3(frame.x[i], frame.z[i], -frame.y[i]));
+  }
+  return box;
+}
+
+/** Camera centre [three.js axes] and scale [m] of `box`: its centre and its longest side. */
+export function boxFraming(box: THREE.Box3): { centre: THREE.Vector3; span: number } {
+  const { x, y, z } = box.getSize(new THREE.Vector3());
+  return { centre: box.getCenter(new THREE.Vector3()), span: Math.max(x, y, z, 1) };
+}
+
 /**
  * Camera centre and scale of a pose, in three.js axes, so any run fills the view without
  * the caller knowing the geometry: of its `points` where given, else of every point.
  */
-export function framing(
-  frame: Frame,
-  points?: number[],
-): { centre: THREE.Vector3; span: number } {
-  const indices = points?.length ? points : Array.from(frame.x.keys());
-  const extent = (axis: Float32Array) =>
-    indices.reduce(
-      ({ low, high }, i) => ({ low: Math.min(low, axis[i]), high: Math.max(high, axis[i]) }),
-      { low: Infinity, high: -Infinity },
-    );
-  const [x, y, z] = [frame.x, frame.y, frame.z].map(extent);
-  const centre = new THREE.Vector3(
-    (x.low + x.high) / 2,
-    (z.low + z.high) / 2,
-    -(y.low + y.high) / 2,
-  );
-  const span = Math.max(x.high - x.low, y.high - y.low, z.high - z.low, 1);
-  return { centre, span };
+export function framing(frame: Frame, points?: number[]): { centre: THREE.Vector3; span: number } {
+  return boxFraming(frameBox(frame, points));
 }
