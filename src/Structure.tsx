@@ -24,12 +24,14 @@ import {
   optionalColumnValues,
   pointPositions,
   segmentPositions,
-  type Frame,
-  type Run,
 } from "./topology";
+import type { Frame, Run } from "./run";
 
 /** The simulation frame is z-up; three.js is y-up. */
 export const Z_UP_TO_Y_UP: [number, number, number] = [-Math.PI / 2, 0, 0];
+
+/** What a structure highlights and colours, and what a click on it does. */
+export type StructureMarks = Omit<StructureProps, "run" | "frame" | "theme">;
 
 export interface StructureProps {
   run: Run;
@@ -47,9 +49,14 @@ export interface StructureProps {
   onSelect?: (part: Part) => void;
   /** Called on a click that picks no part. */
   onMiss?: () => void;
+  /** Height of an anchor cone [m], a wing marker a third of it; by default from the span. */
+  markerHeight?: number;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** How many anchor cone heights a structure spans, where its caller sets no height. */
+export const MARKERS_PER_SPAN = 40;
 
 /** The length of an arrow's head as a share of the kite's span. */
 const HEAD_LENGTH = 1 / 25;
@@ -170,22 +177,27 @@ function along(stops: THREE.Color[], share: number): THREE.Color {
 }
 
 /**
- * Flat `[r, g, b, ...]` for each segment's two ends, on the scale of `colours` from
- * `-limit` through zero to `+limit` [N]: saturated beyond it, unloaded where unknown.
+ * Flat `[r, g, b, ...]` for each segment's two ends: from `low` through the `tension`
+ * colours to `high`, below zero through the `compression` colours down to `-high`,
+ * saturated beyond, unloaded where unknown.
  */
-export function forceColors(
-  forces: ArrayLike<number>,
-  limit: number,
+export function lineColors(
+  values: ArrayLike<number>,
+  { low, high }: { low: number; high: number },
   colours: Pick<ForceColours, "compression" | "unloaded" | "tension">,
 ): Float32Array {
   const stops = (poles: string[]) =>
     [colours.unloaded, ...poles].map((hex) => new THREE.Color(hex));
   const tension = stops(colours.tension);
   const compression = stops(colours.compression);
-  const out = new Float32Array(forces.length * 6);
-  for (let i = 0; i < forces.length; i++) {
-    const share = Number.isFinite(forces[i]) ? Math.min(Math.abs(forces[i]) / limit, 1) : 0;
-    const color = along(forces[i] < 0 ? compression : tension, share);
+  const clamp = (share: number) => Math.min(Math.max(share, 0), 1) || 0;
+  const out = new Float32Array(values.length * 6);
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    const color =
+      value < 0
+        ? along(compression, clamp(-value / high))
+        : along(tension, clamp((value - low) / (high - low)));
     color.toArray(out, i * 6);
     color.toArray(out, i * 6 + 3);
   }
@@ -361,9 +373,10 @@ export function Structure({
   selected,
   onSelect,
   onMiss,
+  markerHeight,
 }: StructureProps) {
   const { centre, span } = framing(frame);
-  const anchorHeight = span / 40;
+  const anchorHeight = markerHeight ?? span / MARKERS_PER_SPAN;
   const raycaster = useThree((state) => state.raycaster);
   useEffect(() => {
     raycaster.params.Line2 = { threshold: segmentPickThreshold(theme.scene.line_width) };

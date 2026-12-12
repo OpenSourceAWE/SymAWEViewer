@@ -27,10 +27,10 @@ const BEAM_KITE = [
   { zoom: 3 },
 ];
 
-/** The V3 flight paused at 2 s, as it opens following the kite, with spring forces and aero arrows. */
+/** The V3 flight paused at 2 s, as it opens following the kite, with line forces and aero arrows. */
 async function flightWithForces(viewer) {
   await viewer.getByLabel("time").fill("40");
-  await viewer.getByLabel("spring force").check();
+  await viewer.getByLabel("colour").selectOption("force");
   await viewer.getByLabel("aero force arrows").check();
 }
 
@@ -68,7 +68,7 @@ const SHOTS = [
     file: "v3_inspect.png",
     run: "v3_psm_sim",
     prepare: flightWithForces,
-    gestures: [...FLIGHT_CLOSE, { click: [0.447, 0.4351] }],
+    gestures: [...FLIGHT_CLOSE, { click: [0.345, 0.408] }],
   },
 ];
 
@@ -78,6 +78,7 @@ const PAGES = [
   { path: "examples/react.html", shows: "canvas" },
   { path: "examples/bytes.html", shows: "canvas" },
   { path: "examples/plain.html", shows: "canvas" },
+  { path: "examples/stream.html", shows: "canvas" },
   { path: "examples/three.html", shows: "#viewer canvas" },
 ];
 

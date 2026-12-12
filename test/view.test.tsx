@@ -3,14 +3,16 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
-import { kitePath } from "../src/parts";
+import { bodyFrame } from "../src/BodyView";
+import { kitePath, kitePoints } from "../src/parts";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { framing } from "../src/Structure";
-import { columnValues, decodeRun } from "../src/topology";
-import { kiteAt, threePoint, type ViewerView } from "../src/view";
-import { example, fixture, runOf, V3_RUN } from "./fixtures";
+import { decodeRun, type Run } from "../src/run";
+import { columnValues } from "../src/topology";
+import { kiteAt, threePoint, type PartialView, type ViewerView } from "../src/view";
+import { example, fixture, growingV3Run, growTo, runOf, V3_RUN } from "./fixtures";
 import { mountedViewer } from "./mounted";
-import { drawn } from "./stubCanvas";
+import { drawn, type StubCanvas } from "./stubCanvas";
 
 vi.mock("@react-three/fiber", async (original) =>
   (await import("./stubCanvas")).stubFiber(await original()),
@@ -32,10 +34,31 @@ const {
   remount,
 } = mountedViewer();
 
+const bodyFrameButton = () =>
+  [...container().querySelectorAll("button")].find(
+    (button) => button.textContent === "body frame",
+  ) ?? null;
+
 const forceToggle = (label: string) =>
   [...container().querySelectorAll("label")]
     .find((element) => element.textContent?.includes(label))
     ?.querySelector("input") ?? null;
+
+/** The list choosing what colours the lines. */
+const lineChoice = () =>
+  [...container().querySelectorAll("label")]
+    .find((element) => element.textContent?.startsWith("colour"))
+    ?.querySelector("select") ?? null;
+
+/** Colours the lines by `grade`, or by role for "", as a user picks it from the list. */
+async function colourLinesBy(grade: string) {
+  const select = lineChoice()!;
+  await act(async () => {
+    select.value = grade;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle();
+}
 
 /** The colours of the structure's segments, as drawn. */
 function segmentColours(): number[] {
@@ -68,7 +91,8 @@ describe("the viewer's view", () => {
   it("round-trips through JSON and opens again as it was", async () => {
     const views: ViewerView[] = [];
     await show({ data: v3, onViewChange: (view) => views.push(view) });
-    await click(forceToggle("spring force"));
+    await colourLinesBy("strain");
+    await click(forceToggle("aero force arrows"));
     await scrubTo(20);
     const view = views.at(-1)!;
     const copy = JSON.parse(JSON.stringify(view));
@@ -84,13 +108,14 @@ describe("the viewer's view", () => {
       actions: [{ label: "share", onClick: (shown) => pressed.push(shown) }],
     });
     expect(scrubberFrame()).toBe(20);
-    expect(forceToggle("spring force")!.checked).toBe(true);
+    expect(lineChoice()!.value).toBe("strain");
+    expect(forceToggle("aero force arrows")!.checked).toBe(true);
     await click(find('[aria-label="share"]'));
     expect(pressed).toEqual([view]);
     expect(reported).toEqual([]);
   });
 
-  it("shows the frame, selection and panels a host sets", async () => {
+  it("shows the frame, selection and panels a host sets, the selection's plots first", async () => {
     const segment = segmentNames[3];
     await show({
       data: v3,
@@ -104,7 +129,11 @@ describe("the viewer's view", () => {
     expect(scrubberFrame()).toBe(40);
     expect(container().textContent).toContain("2.00 s");
     expect(find("[data-inspector]")!.getAttribute("data-inspector")).toBe(`segment ${segment}`);
-    expect(panelSeries()).toEqual(["v_app"]);
+    expect(panelSeries()).toEqual([
+      `segment:${segment}/force`,
+      `segment:${segment}/stretch`,
+      "v_app",
+    ]);
   });
 
   it("moves the cursor where the host's view moves it, and reports seeks", async () => {
@@ -148,24 +177,38 @@ describe("the viewer's view", () => {
     expect(dropped[0]).toMatch(/: panel no_such_column, selection, wobble$/);
   });
 
-  it("puts the segments back in their role colours when spring force goes off", async () => {
+  it("puts the segments back in their role colours when the lines go back to role", async () => {
     await show({ data: v3 });
     const roles = segmentColours();
-    await click(forceToggle("spring force"));
-    expect(segmentColours()).not.toEqual(roles);
-    await click(forceToggle("spring force"));
+    await colourLinesBy("force");
+    const byForce = segmentColours();
+    expect(byForce).not.toEqual(roles);
+    await colourLinesBy("peak");
+    expect(segmentColours()).not.toEqual(byForce);
+    await colourLinesBy("");
     expect(segmentColours()).toEqual(roles);
   });
 
-  it("opens a new run with the forces off, unless its view says otherwise", async () => {
+  it("opens a new run in role colours with no arrows, unless its view says otherwise", async () => {
     await show({ data: v3 });
-    await click(forceToggle("spring force"));
-    expect(forceToggle("spring force")!.checked).toBe(true);
+    await colourLinesBy("force");
     await show({ data: v3.slice() });
-    expect(forceToggle("spring force")!.checked).toBe(false);
+    expect(lineChoice()!.value).toBe("");
+    expect(forceToggle("aero force arrows")!.checked).toBe(false);
 
-    await show({ data: v3.slice(), initialView: { forces: { spring: true } } });
-    expect(forceToggle("spring force")!.checked).toBe(true);
+    await show({ data: v3.slice(), initialView: { lines: "slack", forces: { aero: true } } });
+    expect(lineChoice()!.value).toBe("slack");
+    expect(forceToggle("aero force arrows")!.checked).toBe(true);
+  });
+
+  it("offers only the grades the settings list, and drops another from a view", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const settings = { controls: { line_colours: ["strain", "drag"] } } as never;
+    await show({ data: v3, settings, initialView: { lines: "force" } });
+    const offered = [...lineChoice()!.querySelectorAll("option")].map(({ value }) => value);
+    expect(offered).toEqual(["", "strain"]);
+    expect(lineChoice()!.value).toBe("");
+    expect(warn.mock.calls.map(String)).toContainEqual(expect.stringMatching(/dropped .*: lines$/));
   });
 
   /** Moves the orbit controls' target to `point`, as a pan by the user does. */
@@ -185,7 +228,7 @@ describe("the viewer's view", () => {
     const put = new THREE.Vector3(3, 40, -7);
     await pan(() => put);
     await scrubTo(30);
-    await click(forceToggle("spring force"));
+    await colourLinesBy("force");
     expect(target()).toEqual(put);
   });
 
@@ -197,12 +240,32 @@ describe("the viewer's view", () => {
     const { camera } = views.at(-1)!;
     expect(camera.mode).toBe("follow");
     await scrubTo(40);
-    await click(forceToggle("spring force"));
+    await colourLinesBy("force");
     expect(views.at(-1)!.camera).toEqual(camera);
-    const kite = threePoint(kiteAt(kitePath(decodeRun(v3)), 40));
+    const kite = threePoint(kiteAt(kitePath(decodeRun(v3))!.values, 40));
     expect(target().distanceTo(kite.add(threePoint(camera.target)))).toBeLessThan(1e-3);
   });
 });
+
+/** A clock the test moves: runs the animation frames the viewer asked for, at `now` [ms]. */
+function animationFrames() {
+  let clock = 0;
+  let requests = 0;
+  const queued = new Map<number, FrameRequestCallback>();
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    queued.set(++requests, callback);
+    return requests;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (request: number) => queued.delete(request));
+  return async (now: number) => {
+    clock = now;
+    const due = [...queued.values()];
+    queued.clear();
+    await act(async () => due.forEach((callback) => callback(now)));
+    await settle();
+  };
+}
 
 describe("the viewer's playback keys and reverse play", () => {
   /** Presses `code` on `target`, with shift where `shift` says. */
@@ -282,14 +345,8 @@ describe("the viewer's playback keys and reverse play", () => {
   });
 
   it("plays backwards at a negative speed, looping from the start to the end", async () => {
-    const ticks: FrameRequestCallback[] = [];
-    vi.stubGlobal("requestAnimationFrame", (tick: FrameRequestCallback) => ticks.push(tick));
-    vi.spyOn(performance, "now").mockReturnValue(0);
+    const tickAt = animationFrames();
     await show({ data: v3, initialView: { time: 1, speed: -1, playing: true } });
-    const tickAt = async (now: number) => {
-      await act(async () => ticks.shift()!(now));
-      await settle();
-    };
     await tickAt(500);
     expect(scrubberFrame()).toBe(10);
     expect(trailSegments()).toBe(10);
@@ -329,4 +386,177 @@ describe("the viewer on a one-frame structure", () => {
     const { centre } = framing(decodeRun(structure).frames[0]);
     expect(target().distanceTo(centre)).toBeLessThan(1e-3);
   });
+
+  it("has no body view, logging no orientation", async () => {
+    await show({ data: structure });
+    expect(drawn.canvases).toHaveLength(1);
+  });
 });
+
+/** Positions of the kite's points [three.js axes], as `canvas` draws them. */
+function kiteDrawn(canvas: StubCanvas): THREE.Vector3[] {
+  const all: THREE.Points[] = [];
+  canvas.scene!.traverse((object) => {
+    if (object instanceof THREE.Points) all.push(object);
+  });
+  const points = all.reduce((most, next) =>
+    next.geometry.getAttribute("position").count > most.geometry.getAttribute("position").count
+      ? next
+      : most,
+  );
+  points.updateWorldMatrix(true, false);
+  const positions = points.geometry.getAttribute("position");
+  return kitePoints(decodeRun(v3)).map((i) =>
+    new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(points.matrixWorld),
+  );
+}
+
+/** The farthest any of the kite's points moved between `from` and `to`. */
+const farthestMove = (from: THREE.Vector3[], to: THREE.Vector3[]) =>
+  Math.max(...from.map((point, i) => point.distanceTo(to[i])));
+
+describe("the body view", () => {
+  it("puts the wing's origin at zero and its KA axes along x, y and z", () => {
+    const quarterTurn = Math.SQRT1_2;
+    const frame = {
+      x: Float32Array.of(1, 1, 0),
+      y: Float32Array.of(3, 2, 2),
+      z: Float32Array.of(3, 3, 3),
+      wings: Float32Array.of(1, 2, 3),
+    };
+    const body = bodyFrame(frame, [quarterTurn, 0, 0, quarterTurn]);
+    expect(Array.from(body.wings)).toEqual([0, 0, 0]);
+    expect([body.x[0], body.y[0], body.z[0]]).toEqual([
+      expect.closeTo(1),
+      expect.closeTo(0),
+      expect.closeTo(0),
+    ]);
+    expect([body.x[2], body.y[2], body.z[2]]).toEqual([
+      expect.closeTo(0),
+      expect.closeTo(1),
+      expect.closeTo(0),
+    ]);
+  });
+
+  it("holds the kite still while it flies, seen from ahead", async () => {
+    await show({ data: v3 });
+    await click(bodyFrameButton());
+    expect(drawn.canvases).toHaveLength(2);
+    const [world, body] = drawn.canvases;
+    const before = { world: kiteDrawn(world), body: kiteDrawn(body) };
+    await scrubTo(60);
+    expect(farthestMove(before.world, kiteDrawn(world))).toBeGreaterThan(1);
+    expect(farthestMove(before.body, kiteDrawn(body))).toBeLessThan(0.3);
+    const { target } = body.state!.controls as unknown as { target: THREE.Vector3 };
+    const lens = body.state!.camera.position.clone().sub(target).normalize();
+    expect(lens.x).toBeCloseTo(-1);
+  });
+
+  it("is left out when the settings turn it off", async () => {
+    await show({ data: v3, settings: { controls: { body_view: false } } });
+    expect(drawn.canvases).toHaveLength(1);
+    expect(bodyFrameButton()).toBeNull();
+  });
+});
+
+describe("the scene on a phone", () => {
+  it("keeps the whole view until the body view is asked for", async () => {
+    await show({ data: v3 });
+    expect(drawn.canvases).toHaveLength(1);
+    expect(bodyFrameButton()!.getAttribute("aria-pressed")).toBe("false");
+    await click(bodyFrameButton());
+    expect(drawn.canvases).toHaveLength(2);
+    await click(bodyFrameButton());
+    expect(drawn.canvases).toHaveLength(1);
+  });
+
+  it("folds the line colours and force arrows to a button until opened", async () => {
+    await show({ data: v3 });
+    const folded = find<HTMLDetailsElement>("details:has(select)")!;
+    expect(folded.open).toBe(false);
+    expect(folded.querySelector("summary")!.textContent).toBe("forces");
+  });
+});
+
+describe("the viewer on a run that is still growing", { timeout: 30_000 }, () => {
+  /** `run` grown to `frames` frames while the viewer shows it. */
+  async function growWhileShown(run: Run, frames: number) {
+    await act(async () => growTo(run, frames));
+    await settle();
+  }
+
+  it("extends its scrubber as frames arrive, opening on the whole run's panels", async () => {
+    const run = growingV3Run(1);
+    await show({ run });
+    const scrubber = () => find<HTMLInputElement>('[aria-label="time"]')!;
+    expect(scrubber().max).toBe("0");
+    await growWhileShown(run, 31);
+    expect(scrubber().max).toBe("30");
+    const grownPanels = panelSeries();
+
+    await remount();
+    await show({ data: v3 });
+    expect(grownPanels).toEqual(panelSeries());
+  });
+
+  it("follows the newest frame while it plays there, and stays put when paused", async () => {
+    const tick = animationFrames();
+    const run = growingV3Run(1);
+    await show({ run, initialView: { playing: true } });
+    await tick(0);
+    await growWhileShown(run, 10);
+    await tick(16);
+    expect(scrubberFrame()).toBe(9);
+    await growWhileShown(run, 20);
+    await tick(32);
+    expect(scrubberFrame()).toBe(19);
+
+    await click(find('[aria-label="pause"]'));
+    await growWhileShown(run, 30);
+    await tick(48);
+    expect(scrubberFrame()).toBe(19);
+  });
+
+  it("plays at real time behind the newest frame, holding there rather than looping", async () => {
+    const tick = animationFrames();
+    const run = growingV3Run(21);
+    await show({ run, initialView: { playing: true, time: 0 } });
+    await tick(0);
+    await tick(500);
+    expect(scrubberFrame()).toBe(10);
+    await tick(5000);
+    expect(scrubberFrame()).toBe(20);
+  });
+
+  it("keeps the camera where it is as frames arrive", async () => {
+    const views: ViewerView[] = [];
+    const run = growingV3Run(1);
+    await show({ run, onViewChange: (view) => views.push(view) });
+    const before = target();
+    await growWhileShown(run, 61);
+    expect(target().distanceTo(before)).toBe(0);
+    expect(views).toEqual([]);
+  });
+
+  it("shows a run grown to its end as it shows the same file loaded whole", async () => {
+    const initialView: PartialView = {
+      selection: { kind: "segment", name: segmentNames[3] },
+      lines: "force",
+      panels: [["winch_force"], [`segment:${segmentNames[3]}/force`]],
+    };
+    const opened = { initialView };
+    await show({ data: v3, ...opened });
+    await scrubTo(30);
+    const whole = { html: container().innerHTML, colours: segmentColours() };
+
+    await remount();
+    const run = growingV3Run(1);
+    await show({ run, ...opened });
+    await growWhileShown(run, 61);
+    await act(async () => run.end());
+    await scrubTo(30);
+    expect(container().innerHTML).toBe(whole.html);
+    expect(segmentColours()).toEqual(whole.colours);
+  });
+});
+

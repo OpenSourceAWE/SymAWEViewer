@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SymAWEViewer following a simulation while it runs</title>
+  </head>
+  <body style="margin: 0">
+    <div id="viewer" style="height: 100dvh"></div>
+    <script type="module">
+      import { decodeRun, mount, Run } from "../symawe-viewer.js";
+
+      // Stands in for your simulation: the recorded V3 flight, one frame per step, back and forth.
+      const recorded = decodeRun(await (await fetch("../runs/v3_psm_sim.arrow")).arrayBuffer());
+      const DT = 0.05; // [s] per step
+      function simulate(step) {
+        const turn = 2 * (recorded.length - 1);
+        const frame = Math.min(step % turn, turn - (step % turn));
+        const state = { time: step * DT };
+        for (const name of recorded.columnNames.filter((name) => name !== "time")) {
+          const column = recorded.column(name);
+          state[name] = column.list ? column.row(frame) : column.at(frame);
+        }
+        return state;
+      }
+
+      // A run of your structure document, here the recorded one's, shown as frames arrive.
+      const run = new Run(recorded.topology);
+      run.append(simulate(0));
+      mount(document.getElementById("viewer"), { run });
+
+      let step = 1;
+      const loop = setInterval(() => {
+        run.append(simulate(step++));
+        if (step * DT > 60) {
+          clearInterval(loop);
+          run.end();
+        }
+      }, DT * 1000);
+    </script>
+  </body>
+</html>

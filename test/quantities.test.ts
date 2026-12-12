@@ -2,35 +2,50 @@ import { Table, vectorFromArray } from "apache-arrow";
 import { describe, expect, it, vi } from "vitest";
 import {
   defaultPanels,
+  inDisplayUnits,
   kiteAttitude,
   nearestFrame,
   runQuantities,
+  Quantity,
   runTimes,
-  type Quantity,
 } from "../src/quantities";
-import { decodeRun, type Run } from "../src/topology";
-import { example, fixture, loopingV3Run, runOf, V3_RUN } from "./fixtures";
+import { decodeRun, Run } from "../src/run";
+import { Series } from "../src/series";
+import { connectivitySha } from "../src/topology";
+import {
+  example,
+  fixture,
+  listColumn,
+  loopingV3Run,
+  runOf,
+  runOfTable,
+  V3_RUN,
+  v3Table,
+} from "./fixtures";
 
 const run = decodeRun(fixture(V3_RUN));
 const quantities = runQuantities(run);
-const raw = (name: string) => run.table.getChild(name)!;
+const log = v3Table();
+const raw = (name: string) => log.getChild(name)!;
 
-/** `flown` with each value of the named columns, and each element of a list, set by `value`. */
-function withValues(flown: Run, names: string[], value: (element: number) => number): Run {
+/**
+ * The V3 run with each value of the named columns, and each element of a list, set by
+ * `value`, and those columns declaring `unit` where given.
+ */
+function withValues(names: string[], value: (element: number) => number, unit?: string) {
   const replaced = names.map((name) => {
-    const column = flown.table.getChild(name)!;
-    const rows = Array.from({ length: flown.table.numRows }, (_, frame) => {
+    const column = raw(name);
+    const rows = Array.from({ length: log.numRows }, (_, frame) => {
       const row = column.get(frame);
       return typeof row === "number" ? value(0) : Array.from(row, (_, i) => value(i));
     });
     return [name, vectorFromArray(rows, column.type)];
   });
-  return { ...flown, table: flown.table.assign(new Table(Object.fromEntries(replaced))) };
-}
-
-/** The schema field of column `name` of `flown`. */
-function fieldOf(flown: Run, name: string) {
-  return flown.table.schema.fields.find((field) => field.name === name)!;
+  const table = log.assign(new Table(Object.fromEntries(replaced)));
+  for (const field of table.schema.fields.filter(({ name }) => names.includes(name))) {
+    if (unit) field.metadata.set("unit", unit);
+  }
+  return runOfTable(table);
 }
 
 function quantity(id: string): Quantity {
@@ -62,10 +77,7 @@ describe("runQuantities", () => {
   });
 
   it("reads an angle column declaring its unit as degrees as it is", () => {
-    const degrees = withValues(run, ["heading", "elevation"], () => 73.3);
-    for (const name of ["heading", "elevation"]) {
-      fieldOf(degrees, name).metadata.set("unit", "deg");
-    }
+    const degrees = withValues(["heading", "elevation"], () => 73.3, "deg");
     const read = runQuantities(degrees);
     for (const id of ["heading", "elevation"]) {
       expect(read.find((candidate) => candidate.id === id)!.values[60]).toBeCloseTo(73.3, 4);
@@ -74,8 +86,7 @@ describe("runQuantities", () => {
 
   it("leaves out a column declaring a unit it cannot be read in, and says so", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const grads = withValues(run, ["heading"], () => 81.4);
-    fieldOf(grads, "heading").metadata.set("unit", "grad");
+    const grads = withValues(["heading"], () => 81.4, "grad");
     const ids = runQuantities(grads).map(({ id }) => id);
     expect(ids).not.toContain("heading");
     expect(ids).toContain("course");
@@ -97,12 +108,12 @@ describe("runQuantities", () => {
   });
 
   it("keeps a default panel's line for a run flown without that control", () => {
-    const unsteered = runQuantities(withValues(run, ["steering"], () => 0));
+    const unsteered = runQuantities(withValues(["steering"], () => 0));
     expect(defaultPanels(unsteered)).toContainEqual(["depower", "steering"]);
   });
 
   it("keeps a vector whole where only one of its elements is zero", () => {
-    const flown = withValues(run, ["vel_kite"], (element) => (element === 1 ? 0 : 1));
+    const flown = withValues(["vel_kite"], (element) => (element === 1 ? 0 : 1));
     expect(runQuantities(flown).map(({ id }) => id)).toContain("vel_kite/y");
   });
 
@@ -110,9 +121,81 @@ describe("runQuantities", () => {
     expect(quantity("var_15").label).toBe("var_15");
   });
 
+  it("offers any other number the run logs, named and with the unit its column gives", () => {
+    const ramp = (step: number) =>
+      vectorFromArray(Float64Array.from(run.frames, (_, frame) => frame * step));
+    const slots = raw("X").get(0).length;
+    const table = log.assign(new Table({
+      height: ramp(10),
+      mechanical_power: ramp(500),
+      flight_phase: ramp(1),
+      arm_twist: ramp(3),
+      winch_temperature: ramp(2),
+      point_drag: listColumn(Array.from(run.frames, () => Array(slots).fill(1))),
+    }));
+    const { metadata } = table.schema.fields.find(({ name }) => name === "winch_temperature")!;
+    metadata.set("name", "winch heat").set("unit", "K");
+    const found = runQuantities(runOfTable(table));
+    const of = (id: string) => found.find((candidate) => candidate.id === id)!;
+    expect(of("mechanical_power")).toMatchObject({ label: "mechanical power", unit: "W" });
+    expect(of("flight_phase")).toMatchObject({ label: "flight phase", unit: "-" });
+    expect(of("arm_twist")).toMatchObject({ label: "arm_twist", unit: "-" });
+    expect(of("winch_temperature")).toMatchObject({ label: "winch heat", unit: "K" });
+    expect(found.filter(({ id }) => id === "height")).toHaveLength(1);
+    expect(of("height").values[60]).toBe(600);
+    expect(found.map(({ column }) => column)).not.toContain("point_drag");
+  });
+
+  it("offers the KiteUtils columns it has no name for, but not the structure's", () => {
+    const ids = quantities.map(({ id }) => id);
+    expect(ids).toContain("turn_rate_x/1");
+    for (const structural of ["time", "X", "VZ", "drag_force_x", "spring_force", "Qw"]) {
+      expect(ids.filter((id) => id.split("/")[0] === structural)).toEqual([]);
+    }
+  });
+
   it("has only the kite's height for a run of positions only", () => {
     const positionsOnly = decodeRun(runOf(example("v3_psm_structure")));
     expect(runQuantities(positionsOnly).map(({ id }) => id)).toEqual(["height"]);
+  });
+});
+
+describe("inDisplayUnits", () => {
+  const of = (unit: string, ...values: number[]) =>
+    new Quantity({ id: unit, label: unit, unit }, Series.of(values));
+
+  it("shows forces from a thousand newtons in kN, and power from a thousand watts in kW", () => {
+    const [force] = inDisplayUnits([of("N", 300, -3200)]);
+    expect(force.unit).toBe("kN");
+    expect(Array.from(force.values)).toEqual([0.3, -3.2]);
+    expect(inDisplayUnits([of("W", 2.5e6)])[0]).toMatchObject({ unit: "MW" });
+    expect(inDisplayUnits([of("N", 999, NaN)])[0].unit).toBe("N");
+  });
+
+  it("gives every line of a panel the prefix the largest of them needs", () => {
+    const lines = inDisplayUnits([of("N", 10), of("N", 4000)]);
+    expect(lines.map(({ unit }) => unit)).toEqual(["kN", "kN"]);
+    expect(lines[0].values[0]).toBe(0.01);
+  });
+
+  it("moves a growing force to kN once it reaches a thousand newtons", () => {
+    const frames = { length: 1 };
+    const logged = [300, -3200];
+    const force = new Quantity(
+      { id: "N", label: "force", unit: "N" },
+      new Series(frames, (frame) => logged[frame]),
+    );
+    expect(inDisplayUnits([force])[0].unit).toBe("N");
+    frames.length = 2;
+    const [shown] = inDisplayUnits([force]);
+    expect(shown.unit).toBe("kN");
+    expect(Array.from(shown.values)).toEqual([0.3, -3.2]);
+  });
+
+  it("leaves lengths, speeds and angles as they are", () => {
+    for (const unit of ["m", "m/s", "deg", "-"]) {
+      expect(inDisplayUnits([of(unit, 5000)])[0].unit).toBe(unit);
+    }
   });
 });
 
@@ -175,7 +258,7 @@ describe("aerodynamic quantities", () => {
   });
 
   it("offers no aero quantity for a run that never filled its aero forces", () => {
-    const unfilled = withValues(run, ["aero_force_x", "aero_force_y", "aero_force_z"], () => 0);
+    const unfilled = withValues(["aero_force_x", "aero_force_y", "aero_force_z"], () => 0);
     const ids = runQuantities(unfilled).map(({ id }) => id);
     for (const aero of ["lift", "drag", "lift_over_drag", "CL", "CD"]) {
       expect(ids).not.toContain(aero);
@@ -188,8 +271,10 @@ describe("aerodynamic quantities", () => {
   });
 
   it("has no CL or CD without canopy faces to take an area from, but keeps L/D", () => {
-    const withoutCanopy = { ...run, topology: { ...run.topology } };
-    withoutCanopy.topology.canopy_faces = { ...run.topology.canopy_faces, data: [] };
+    const document = { ...run.topology, canopy_faces: { ...run.topology.canopy_faces, data: [] } };
+    document.metadata = { ...document.metadata, connectivity_sha: connectivitySha(document) };
+    const withoutCanopy = new Run(document);
+    withoutCanopy.append(log);
     const ids = runQuantities(withoutCanopy).map((candidate) => candidate.id);
     expect(ids).toContain("lift_over_drag");
     expect(ids).not.toContain("CL");
@@ -209,14 +294,8 @@ describe("defaultPanels", () => {
   });
 
   it("gives one line per winch, and no panel where nothing fills it", () => {
-    const line = (id: string, column: string): Quantity => ({
-      id,
-      column,
-      label: id,
-      unit: "N",
-      periodic: false,
-      values: new Float64Array(2),
-    });
+    const line = (id: string, column: string) =>
+      new Quantity({ id, column, label: id, unit: "N" }, Series.of(new Float64Array(2)));
     const twoWinches = [line("winch_force/1", "winch_force"), line("winch_force/2", "winch_force")];
     expect(defaultPanels(twoWinches)).toEqual([["winch_force/1", "winch_force/2"]]);
   });
@@ -224,18 +303,18 @@ describe("defaultPanels", () => {
 
 describe("the time cursor", () => {
   it("has the run's time column", () => {
-    const times = runTimes(run);
+    const times = runTimes(run).values;
     expect(times[0]).toBe(0);
     expect(times[60]).toBeCloseTo(3, 9);
   });
 
   it("falls back to frame numbers for a run with no time column", () => {
     const positionsOnly = decodeRun(runOf(example("v3_psm_structure")));
-    expect([...runTimes(positionsOnly)]).toEqual([0]);
+    expect([...runTimes(positionsOnly).values]).toEqual([0]);
   });
 
   it("finds the frame nearest a time, clamped to the run", () => {
-    const times = runTimes(run);
+    const times = runTimes(run).values;
     expect(nearestFrame(times, 1.01)).toBe(20);
     expect(nearestFrame(times, 1.04)).toBe(21);
     expect(nearestFrame(times, -5)).toBe(0);
