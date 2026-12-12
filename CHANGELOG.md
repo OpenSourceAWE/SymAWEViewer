@@ -27,6 +27,7 @@
 
 ### Fixed
 
+- The README's examples of a view in a URL escape it, as the guide's do: read back unescaped, a browser's escaped quotes made `JSON.parse` fail. The README and the guide say that `onViewChange` is not called when a run opens, and the guide that a new `data` array or `run` reloads the run.
 - A run can log its angles in degrees: an angle column whose Arrow field metadata says `unit: deg` is read as it is, where every angle was taken as radians and a run in degrees showed 57.3 times its angles, heading and course spinning a turn a second. A column declaring a unit the viewer cannot convert is left out with a console warning. A panel of angles held within one turn now spans -180° to 180° with gridlines at -90°, 0° and 90°.
 - On a viewer narrower than 720 px, such as a phone, the run's name and legend sit in a band above the scrubber instead of over the scene, where they covered the kite.
 - Segments are drawn as fine as on symawe.com: `theme.scene.line_width` is 1 px in the default and dark settings, down from 5 and 2. The selected part's segments are drawn over them at the new `theme.scene.highlight_width`, 5 px, rather than only in another colour.
