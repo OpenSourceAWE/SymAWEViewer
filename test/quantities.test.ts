@@ -5,13 +5,14 @@ import {
   inDisplayUnits,
   kiteAttitude,
   nearestFrame,
+  partQuantities,
+  pumpingPower,
   runQuantities,
   Quantity,
   runTimes,
 } from "../src/quantities";
 import { decodeRun, Run } from "../src/run";
 import { Series } from "../src/series";
-import { connectivitySha } from "../src/topology";
 import {
   example,
   fixture,
@@ -21,6 +22,7 @@ import {
   runOfTable,
   V3_RUN,
   v3Table,
+  withoutRows,
 } from "./fixtures";
 
 const run = decodeRun(fixture(V3_RUN));
@@ -91,6 +93,17 @@ describe("runQuantities", () => {
     expect(ids).not.toContain("heading");
     expect(ids).toContain("course");
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("heading"));
+    warn.mockRestore();
+  });
+
+  it("leaves a winch force in a unit it cannot read out of the winch and the power too", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const kilonewtons = withValues(["winch_force"], () => 0.6, "kN");
+    const winch = partQuantities(kilonewtons, { kind: "winch", name: "1" });
+    expect(winch.map(({ id }) => id)).toContain("winch:1/v_reelout");
+    expect(winch.map(({ id }) => id)).not.toContain("winch:1/winch_force");
+    expect(winch.map(({ id }) => id)).not.toContain("winch:1/power");
+    expect(pumpingPower(kilonewtons)).toBeUndefined();
     warn.mockRestore();
   });
 
@@ -271,9 +284,7 @@ describe("aerodynamic quantities", () => {
   });
 
   it("has no CL or CD without canopy faces to take an area from, but keeps L/D", () => {
-    const document = { ...run.topology, canopy_faces: { ...run.topology.canopy_faces, data: [] } };
-    document.metadata = { ...document.metadata, connectivity_sha: connectivitySha(document) };
-    const withoutCanopy = new Run(document);
+    const withoutCanopy = new Run(withoutRows(run.topology, "canopy_faces"));
     withoutCanopy.append(log);
     const ids = runQuantities(withoutCanopy).map((candidate) => candidate.id);
     expect(ids).toContain("lift_over_drag");

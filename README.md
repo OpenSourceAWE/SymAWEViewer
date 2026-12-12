@@ -134,7 +134,8 @@ const [view, setView] = useState<PartialView>(() => JSON.parse(decodeURIComponen
 A view taken from one run opens on another. Its time goes to that run's nearest frame,
 and what the run cannot show is dropped with a warning on the console: an unknown field,
 a part the run does not name, a panel of a column it lacks, a force it does not carry, a
-reference the host does not give.
+reference the host does not give. On a run that is still arriving, `initialView` is read
+again as it grows, until the user changes that field.
 
 ## What it draws
 
@@ -304,7 +305,7 @@ const points = await Promise.all(
 <SweepView points={points} onOpen={(point, i) => open(manifest[i].src)} />;
 ```
 
-It draws one panel per parameter that differs between points, plotting the chosen quantity at the last frame of each run against that parameter. Where more than one parameter varies, a panel draws one curve for each combination of the others' values, named in its legend: a grid of wind speeds and depower settings gives a curve per depower against wind speed, and a curve per wind speed against depower. The list above the panels offers every quantity of `runQuantities`, and a run without one leaves a gap. Hover a marker to read its parameters and value, and click it to have `onOpen` called with that point and its index.
+It draws one panel per parameter that differs between points, plotting the chosen quantity at the last frame of each run against that parameter. Where more than one parameter varies, a panel draws one curve for each combination of the others' values, named in its legend: a grid of wind speeds and depower settings gives a curve per depower against wind speed, and a curve per wind speed against depower. The list above the panels offers every quantity of `runQuantities` that some run has a value of at its last frame, and a run without one leaves a gap. A cycle's average power ends with its cycle, so it is not among them. Hover a marker to read its parameters and value, and click it to have `onOpen` called with that point and its index.
 
 | Export | What it gives |
 | --- | --- |

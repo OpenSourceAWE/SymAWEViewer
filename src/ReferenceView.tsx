@@ -17,7 +17,7 @@ export function referenceColour(theme: Theme, index: number): string {
 }
 
 /** `theme` with every part of the structure in `colour` blended towards the sky by its fade. */
-export function ghostTheme(theme: Theme, colour: string): Theme {
+function ghostTheme(theme: Theme, colour: string): Theme {
   const faded = `#${new THREE.Color(colour)
     .lerp(new THREE.Color(theme.scene.sky), theme.references.fade)
     .getHexString()}`;

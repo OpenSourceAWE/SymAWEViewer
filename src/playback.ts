@@ -45,13 +45,13 @@ export function trailStart(
 }
 
 /**
- * The frame `STEP_SECONDS` on from `frame` towards `direction`, 1 or -1, at least one frame
- * on and kept within the run.
+ * The frame `STEP_SECONDS` on from `frame` towards `direction`, 1 or -1, at least on to the
+ * next time logged and kept within the run.
  */
 export function stepFrame(times: Float64Array, frame: number, direction: 1 | -1): number {
-  const next = nearestFrame(times, times[frame] + direction * STEP_SECONDS);
-  const moved = next === frame ? frame + direction : next;
-  return Math.min(Math.max(moved, 0), times.length - 1);
+  let next = nearestFrame(times, times[frame] + direction * STEP_SECONDS);
+  while (times[next] === times[frame] && times[next + direction] !== undefined) next += direction;
+  return nearestFrame(times, times[next]);
 }
 
 /** The speed of `SPEEDS` next to `speed` towards `direction`, 1 or -1, stopping at either end. */
@@ -91,6 +91,7 @@ export function usePlayback({ times, complete, frame, playing, speed, onFrame }:
 
   useEffect(() => {
     if (!playing) return;
+    clock.current.newest = clock.current.frame === latest.current.times.length - 1;
     let request = 0;
     let last = performance.now();
     const tick = (now: number) => {

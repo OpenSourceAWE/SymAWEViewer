@@ -38,7 +38,7 @@ export interface SweepQuantity {
   periodic: boolean;
 }
 
-/** Every quantity any point's run carries, read at the last frame of each run. */
+/** Every quantity that some point's run holds a value of at its last frame, read there. */
 export function sweepQuantities(points: SweepPoint[]): SweepQuantity[] {
   const byId = new Map<string, SweepQuantity>();
   points.forEach(({ run }, point) => {
@@ -50,7 +50,7 @@ export function sweepQuantities(points: SweepPoint[]): SweepQuantity[] {
       byId.get(id)!.values[point] = values[values.length - 1];
     }
   });
-  return [...byId.values()];
+  return [...byId.values()].filter(({ values }) => values.some((value) => !Number.isNaN(value)));
 }
 
 /** The parameters whose value differs between points, in the order they are first named. */
@@ -69,11 +69,15 @@ export interface SweepCurve {
   indices: number[];
 }
 
-/** One curve along `axis` for each combination of the other swept parameters' values. */
+/**
+ * One curve along `axis` for each combination of the other swept parameters' values, of the
+ * points that have an `axis`.
+ */
 export function axisCurves(points: SweepPoint[], axis: string): SweepCurve[] {
   const others = sweepAxes(points).filter((name) => name !== axis);
   const curves = new Map<string, SweepCurve>();
   points.forEach(({ parameters }, i) => {
+    if (parameters[axis] === undefined) return;
     const held = Object.fromEntries(others.map((name) => [name, parameters[name]]));
     const key = JSON.stringify(held);
     if (!curves.has(key)) curves.set(key, { held, indices: [] });

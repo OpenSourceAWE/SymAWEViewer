@@ -11,13 +11,17 @@ async function fetchRun(url: string, token: string): Promise<ArrayBuffer> {
 
 function App() {
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    fetchRun("../runs/v3_psm_structure.arrow", "token-of-the-signed-in-user").then(setBytes);
+    fetchRun("../runs/v3_psm_structure.arrow", "token-of-the-signed-in-user").then(
+      setBytes,
+      (failure: Error) => setError(failure.message),
+    );
   }, []);
 
   return (
     <div style={{ height: "100dvh" }}>
-      {bytes && <SymAWEViewer data={bytes} />}
+      {error ?? (bytes && <SymAWEViewer data={bytes} />)}
     </div>
   );
 }

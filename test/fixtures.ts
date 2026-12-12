@@ -15,7 +15,9 @@ import { decodeRun, openRun, type Run } from "../src/run";
 import {
   column,
   columnValues,
+  connectivitySha,
   type StructureDocument,
+  type Topology,
   type TopologyTable,
 } from "../src/topology";
 import type { Vec3 } from "../src/generated/structure";
@@ -84,6 +86,17 @@ export function runOf(
   });
   table.schema.metadata.set("topology", JSON.stringify(document));
   return tableToIPC(table, "file");
+}
+
+/** `topology` with the rows of each of `blocks` taken out, and its hash to match. */
+export function withoutRows(
+  topology: Topology,
+  ...blocks: ("spanwise_stations" | "canopy_faces")[]
+): Topology {
+  const document = { ...topology };
+  for (const block of blocks) document[block] = { ...document[block], data: [] };
+  document.metadata = { ...document.metadata, connectivity_sha: connectivitySha(document) };
+  return document;
 }
 
 /** `table` with column `name` taken out of its headers, its units and every row. */

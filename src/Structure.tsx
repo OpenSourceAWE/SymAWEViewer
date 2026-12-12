@@ -378,15 +378,17 @@ export function Structure({
   const { centre, span } = framing(frame);
   const anchorHeight = markerHeight ?? span / MARKERS_PER_SPAN;
   const raycaster = useThree((state) => state.raycaster);
+  const picks = Boolean(onPick || onSelect);
   useEffect(() => {
+    if (!picks) return;
     raycaster.params.Line2 = { threshold: segmentPickThreshold(theme.scene.line_width) };
-  }, [raycaster, theme.scene.line_width]);
+  }, [raycaster, picks, theme.scene.line_width]);
   useFrame(({ camera, size }) => {
+    if (!picks) return;
     const distance = camera.position.distanceTo(centre);
     raycaster.params.Points.threshold = PICK_PIXELS * pixelSize(camera, distance, size.height);
   });
   const press = usePress(onMiss);
-  const picks = Boolean(onPick || onSelect);
 
   const colors = theme.structure;
   const { power, tether, pulley, bridle, highlight: highlightColor } = colors;

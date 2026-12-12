@@ -4,7 +4,7 @@ import type { Quantity } from "./quantities";
 import type { Theme } from "./settings";
 
 interface ReadoutLine {
-  /** The column of the quantity read. */
+  /** The column read, summed over its quantities where there is one per winch. */
   column: string;
   label: string;
   unit: string;
@@ -24,8 +24,9 @@ const LINES: ReadoutLine[] = [
 /** Each line of the readout that `quantities` give a finite value at `frame`, with that value. */
 export function readoutValues(quantities: Quantity[], frame: number) {
   return LINES.flatMap(({ column, label, unit, scale, digits }) => {
-    const value = quantities.find((candidate) => candidate.column === column)?.values[frame];
-    if (value === undefined || !Number.isFinite(value)) return [];
+    const read = quantities.filter((candidate) => candidate.column === column);
+    const value = read.reduce((sum, { values }) => sum + values[frame], 0);
+    if (read.length === 0 || !Number.isFinite(value)) return [];
     return [{ label, unit, value: (value * scale).toFixed(digits) }];
   });
 }

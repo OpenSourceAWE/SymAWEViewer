@@ -44,7 +44,9 @@ describe("the built-in settings", () => {
   });
 
   it("refuse a name no built-in has, listing the names there are", () => {
-    expect(() => builtInSettings("sepia")).toThrow(/"sepia".*symawe/);
+    for (const name of ["sepia", "toString"]) {
+      expect(() => builtInSettings(name)).toThrow(new RegExp(`"${name}".*symawe`));
+    }
   });
 });
 
@@ -86,6 +88,9 @@ describe("settings a host gives", () => {
     expect(settingsProblems({ controls: { play: "yes" } })).toEqual([
       'controls.play is "yes", but must be boolean',
     ]);
+    expect(settingsProblems({ theme: { plots: { series: ["#505880", "red"] } } })).toEqual([
+      'theme.plots.series.1 is "red", but must be a colour as #rrggbb',
+    ]);
   });
 
   it("refuse a field that contradicts another, counting the default for one left out", () => {
@@ -95,6 +100,12 @@ describe("settings a host gives", () => {
     expect(settingsProblems({ theme: { scene: { grid: { section_size: 110 } } } })).toEqual([
       "theme.scene.grid.section_size is 110, but must be a multiple of cell_size, 25",
     ]);
+    const tooFine = { cell_size: 0.01, section_size: 100 };
+    expect(settingsProblems({ theme: { scene: { grid: tooFine } } })).toEqual([
+      "theme.scene.grid.cell_size is 0.01, but must fit at most 1000 times in section_size, 100",
+    ]);
+    const tooCoarse = { cell_size: 1000, section_size: 0.0005 };
+    expect(settingsProblems({ theme: { scene: { grid: tooCoarse } } })).toHaveLength(1);
   });
 
   it("refuse every field that is wrong at once", () => {
@@ -117,8 +128,13 @@ describe("loadSettings", () => {
 
     vi.stubGlobal("fetch", vi.fn(async () => new Response("theme: {skye: 1}")));
     await expect(loadSettings("https://example.org/look.yml")).rejects.toThrow(
-      "theme.skye is not a settings field",
+      "settings https://example.org/look.yml: settings refused: theme.skye is not a settings field",
     );
+  });
+
+  it("takes a file of comments alone as the default settings", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("# nothing set yet\n")));
+    expect(await loadSettings("/look.yml")).toEqual(DEFAULT_SETTINGS);
   });
 });
 
@@ -126,7 +142,12 @@ describe("the panels a run opens on", () => {
   const run = decodeRun(fixture(V3_RUN));
 
   it("are the settings' open_panels, each column the run has", () => {
-    const openPanels = [["v_app"], ["no_such_column"], ["heading", "course"]];
+    const openPanels = [
+      ["v_app"],
+      ["no_such_column"],
+      ["heading", "course"],
+      ["v_app", "no_such_column"],
+    ];
     expect(defaultPanels(runQuantities(run, openPanels), openPanels)).toEqual([
       ["v_app"],
       ["heading", "course"],
@@ -206,9 +227,60 @@ describe("the legend over the scene", () => {
     expect(legend(true)).not.toContain("click a point");
   });
 
+  it("asks for a click only where one inspects", () => {
+    const html = renderToStaticMarkup(
+      <RunOverlay
+        run={run}
+        theme={DEFAULT_SETTINGS.theme}
+        highlight={null}
+        forceColoured={false}
+        inspecting={false}
+        inspectable={false}
+        narrow={false}
+      />,
+    );
+    expect(html).not.toContain("click a point");
+  });
+
   it("leaves the run's note to the info box, at any width", () => {
     expect(legend(false)).not.toContain("A short flight");
     expect(legend(true)).not.toContain("A short flight");
+  });
+});
+
+describe("the viewer given another settings file", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps showing the run where it stood while the file downloads", async () => {
+    let arrive = (_: Response) => {};
+    const second = new Promise<Response>((resolve) => (arrive = resolve));
+    vi.stubGlobal("fetch", (url: string) =>
+      url === "/one.yml" ? Promise.resolve(new Response("{}")) : second,
+    );
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const data = fixture(V3_RUN);
+    const show = (settings: string) =>
+      act(async () =>
+        root.render(
+          <SymAWEViewer
+            data={data}
+            settings={settings}
+            initialView={{ time: 1.5, playing: false }}
+          />,
+        ),
+      );
+    const scrubber = () => container.querySelector<HTMLInputElement>('input[type="range"]');
+    await show("/one.yml");
+    const before = scrubber();
+    expect(before).not.toBeNull();
+    await show("/two.yml");
+    expect(scrubber()).toBe(before);
+    await act(async () => arrive(new Response("controls: {csv: false}")));
+    expect(scrubber()).toBe(before);
+    expect(container.textContent).not.toContain("CSV");
+    await act(async () => root.unmount());
   });
 });
 
@@ -239,23 +311,28 @@ describe("the viewer given settings it refuses", () => {
 describe("the ground grid", () => {
   const scene = DEFAULT_SETTINGS.theme.scene;
   const { cells, sections } = gridLines(scene, 250);
-  const pieces = (ends: Float32Array) =>
+  const lines = (ends: Float32Array) =>
     Array.from({ length: ends.length / 6 }, (_, i) => Array.from(ends.subarray(i * 6, i * 6 + 6)));
+  const acrossX = (ends: Float32Array) =>
+    lines(ends)
+      .filter(([x, , , x2]) => x === x2)
+      .map(([x]) => x);
 
   it("draws bold lines every section and fine lines every cell between them", () => {
-    const boldAt = new Set(pieces(sections).map(([x, , , x2]) => (x === x2 ? x : undefined)));
-    const fineAt = new Set(pieces(cells).map(([x, , , x2]) => (x === x2 ? x : undefined)));
-    expect([...boldAt].filter((x) => x !== undefined).sort((a, b) => a! - b!)).toEqual([
-      -300, -200, -100, 0, 100, 200, 300,
-    ]);
-    expect(fineAt.has(25)).toBe(true);
-    expect(fineAt.has(100)).toBe(false);
+    expect(acrossX(sections)).toEqual([-300, -200, -100, 0, 100, 200, 300]);
+    expect(acrossX(cells)).toContain(25);
+    expect(acrossX(cells)).not.toContain(100);
   });
 
-  it("lies on the ground, cut into pieces no longer than a section so fog reaches along it", () => {
-    for (const [x, y, z, x2, y2, z2] of pieces(cells).concat(pieces(sections))) {
+  it("lies on the ground, each line reaching across the whole grid", () => {
+    for (const [x, y, z, x2, y2, z2] of lines(cells).concat(lines(sections))) {
       expect([y, y2]).toEqual([0, 0]);
-      expect(Math.hypot(x2 - x, z2 - z)).toBeLessThanOrEqual(scene.grid.section_size);
+      expect(Math.hypot(x2 - x, z2 - z)).toBe(600);
     }
+  });
+
+  it("stays drawable however fine it is set and however far it reaches", () => {
+    const fine = gridLines({ ...scene, grid: { ...scene.grid, cell_size: 1, section_size: 1 } }, 1e6);
+    expect(acrossX(fine.sections)).toHaveLength(10001);
   });
 });
