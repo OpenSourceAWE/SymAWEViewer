@@ -223,6 +223,16 @@ describe("a winch that never logged its tether's length", () => {
     const length = segmentLengthAt(run, at)(30);
     expect(lineGrade(unfilled, "strain")!.row(30)[at]).toBeCloseTo(length / rest - 1, 9);
   });
+
+  it("leaves a gap, not a strain, where one frame's length is missing", () => {
+    const gappy = withLists({
+      l_tether: rows("l_tether").map((row, frame) => (frame === 30 ? [NaN] : Array.from(row))),
+    });
+    const strain = lineGrade(gappy, "strain")!;
+    const at = names.indexOf("1_seg_6");
+    expect(strain.row(30)[at]).toBeNaN();
+    expect(strain.row(29)[at]).not.toBeNaN();
+  });
 });
 
 describe("lineColors", () => {

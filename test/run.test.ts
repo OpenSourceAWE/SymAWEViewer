@@ -309,6 +309,14 @@ describe("a run streamed from a URL", () => {
     }
   });
 
+  it("rejects with the signal's own reason when aborted before the schema arrives", async () => {
+    servedSlowly(frameStream(log), 8);
+    const download = new AbortController();
+    const opening = streamRun("https://example.org/live.arrows", { signal: download.signal });
+    setTimeout(() => download.abort());
+    await expect(opening).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("stops downloading and ends when its signal aborts", async () => {
     const release = servedSlowly(frameStream(log), 8);
     release(2);

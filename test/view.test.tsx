@@ -7,7 +7,7 @@ import { bodyFrame, bodyFrames } from "../src/BodyView";
 import { kitePath, kitePoints } from "../src/parts";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { framing, pixelSize, segmentPickThreshold } from "../src/Structure";
-import { decodeRun, RunColumn, type Run } from "../src/run";
+import { decodeRun, openRun, RunColumn, type Run } from "../src/run";
 import { columnValues } from "../src/topology";
 import { kiteAt, threePoint, type PartialView, type ViewerView } from "../src/view";
 import {
@@ -15,6 +15,8 @@ import {
   fixture,
   growingV3Run,
   growTo,
+  oneCycle,
+  reelingV3Log,
   retimedV3,
   runOf,
   V3_RUN,
@@ -573,7 +575,7 @@ describe("the scene on a phone", () => {
   });
 });
 
-describe("the viewer on a run that is still growing", { timeout: 30_000 }, () => {
+describe("the viewer on a run that is still growing", () => {
   /** `run` grown to `frames` frames while the viewer shows it. */
   async function growWhileShown(run: Run, frames: number) {
     await act(async () => growTo(run, frames));
@@ -675,6 +677,27 @@ describe("the viewer on a run that is still growing", { timeout: 30_000 }, () =>
     await growWhileShown(run, 61);
     expect(target().distanceTo(before)).toBe(0);
     expect(views).toEqual([]);
+  });
+
+  it("draws and reads out the cycle average once a run watched from its start ends", async () => {
+    const log = reelingV3Log(oneCycle);
+    const run = openRun(log.schema, "growing");
+    run.append(log);
+    await show({
+      run,
+      settings: { controls: { open_panels: [["cycle_power"]] } },
+      initialView: { time: 10 },
+    });
+    const averageDrawn = () =>
+      [...container().querySelectorAll('[data-series="cycle_power"] path')].some((path) =>
+        path.getAttribute("d"),
+      );
+    expect(averageDrawn()).toBe(false);
+    expect(find("dl")!.textContent).not.toContain("cycle average");
+    await act(async () => run.end());
+    await settle();
+    expect(averageDrawn()).toBe(true);
+    expect(find("dl")!.textContent).toContain("cycle average");
   });
 
   it("shows a run grown to its end as it shows the same file loaded whole", async () => {

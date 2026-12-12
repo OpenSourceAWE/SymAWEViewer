@@ -41,9 +41,9 @@ const readoutStyle: CSSProperties = {
 };
 
 /**
- * Kite speed, height, winch force, pumping power, the average power of the cycle `frame` is
- * in, and time at `frame`, those the run carries, the time marked ◀ while the run plays
- * `backwards`.
+ * Kite speed, height, the force of all winches together, pumping power, the average power of
+ * the cycle `frame` is in, and time at `frame`, those the run carries, the time marked ◀
+ * while the run plays `backwards`.
  */
 export function FlightReadout({ quantities, times, timed, backwards = false, frame, theme }: {
   quantities: Quantity[];

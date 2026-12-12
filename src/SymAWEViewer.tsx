@@ -781,10 +781,8 @@ function LoadedRun({
 }: LoadedRunProps) {
   const { theme, controls } = settings;
   const derived = useMemo(() => derivedOf(run), [run, run.complete]);
-  const quantities = useSame(
-    informativeQuantities(derived.candidates, controls.open_panels),
-    quantityIds,
-  );
+  const informative = informativeQuantities(derived.candidates, controls.open_panels);
+  const quantities = useMemo(() => informative, [derived, quantityIds(informative)]);
   const now = runNow(derived, quantities, referenceNames, controls.line_colours);
   const { arrows, grades, times, path } = now;
   const [openedOn] = useState(now);
@@ -798,9 +796,9 @@ function LoadedRun({
   const asked = given === undefined ? { ...initial.view, ...changed } : initial.view;
   const view: ViewerView = {
     ...asked,
-    selection: useSame(asked.selection, JSON.stringify),
-    panels: useSame(asked.panels, JSON.stringify),
-    hiddenReferences: useSame(asked.hiddenReferences, JSON.stringify),
+    selection: useSame(asked.selection),
+    panels: useSame(asked.panels),
+    hiddenReferences: useSame(asked.hiddenReferences),
   };
   const dropped = initial.dropped.join(", ");
   useEffect(() => {
@@ -1072,10 +1070,10 @@ function useSettings(source?: SettingsSource): LoadedSettings {
   return shown.current;
 }
 
-/** `value`, as the same object while its `key` stays the same. */
-function useSame<T>(value: T, key: (value: T) => string): T {
+/** `value`, as the same object while it holds the same JSON. */
+function useSame<T>(value: T): T {
   const kept = useRef(value);
-  if (key(kept.current) !== key(value)) kept.current = value;
+  if (JSON.stringify(kept.current) !== JSON.stringify(value)) kept.current = value;
   return kept.current;
 }
 

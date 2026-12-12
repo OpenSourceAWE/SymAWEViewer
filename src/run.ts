@@ -411,20 +411,24 @@ export async function loadRun(url: string, init?: RequestInit): Promise<Run> {
 export async function streamRun(url: string, init?: RequestInit): Promise<Run> {
   const response = await fetch(url, init);
   if (!response.ok) throw new Error(`could not fetch ${url}: ${response.status}`);
-  const reader = await openReader(response, url);
+  const reader = await openReader(response, url, init?.signal);
   const run = openRun(reader.schema, url);
   void appendAll(run, reader, init?.signal);
   return run;
 }
 
-/** A reader of the Arrow `response` from `url`, its schema read. */
-async function openReader(response: Response, url: string) {
+/**
+ * A reader of the Arrow `response` from `url`, its schema read; throws the reason of `signal`
+ * where it aborted first.
+ */
+async function openReader(response: Response, url: string, signal?: AbortSignal | null) {
   try {
     const reader = await RecordBatchReader.from(response);
     await reader.open();
     if (!reader.schema) throw new Error("it holds no schema");
     return reader;
   } catch (error) {
+    signal?.throwIfAborted();
     const why = error instanceof Error ? error.message : String(error);
     throw new Error(`could not read ${url} as Arrow: ${why}`, { cause: error });
   }

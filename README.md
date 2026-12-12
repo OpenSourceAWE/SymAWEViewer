@@ -284,7 +284,7 @@ A flight opens following the kite, from beside it and towards the ground station
 
 Beside the scene a second view shows the kite in its own frame: the KA frame of its first wing, origin at the wing's origin, x from the leading edge back, y along the span and z from the bridle up. The kite stands still there while it flies, seen from ahead, so only its deformation moves and the bridle and canopy can be read through a figure eight. It shares the scene's highlight, selection and line colours, has its own orbit and "reset view". On a screen narrower than 720 px it stacks under the scene only once "body frame", beside "follow kite", asks for it, so a phone keeps its height for the scene. It needs the wing's orientation and origin in the log (`Qw`…`Qz` and the origin slots); the settings' `controls.body_view` turns it off.
 
-A readout in the corner gives kite speed [m/s], height [m], winch force [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the run's `height` column or else the kite's mean z, is also a quantity the panels can show.
+A readout in the corner gives kite speed [m/s], height [m], the force of all winches together [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the run's `height` column or else the kite's mean z, is also a quantity the panels can show.
 
 The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed` behind a toggle above the scrubber, or `hidden` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `hidden` leaves it out.
 

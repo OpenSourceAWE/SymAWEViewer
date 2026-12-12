@@ -62,15 +62,23 @@ const PAGES = [
   { path: "examples/three.html", shows: "#viewer canvas" },
 ];
 
-/** Opens `path` of `site` and throws if it errors or never shows `shows`. */
+/**
+ * Opens `path` of `site` and throws if it errors, never shows `shows`, or warns that the run
+ * cannot show the view it asks for.
+ */
 async function open(page, site, path, shows) {
   const errors = [];
   const record = (error) => errors.push(error.message);
+  const recordRefusal = (message) => {
+    if (/dropped from the view|not JSON/.test(message.text())) errors.push(message.text());
+  };
   page.on("pageerror", record);
+  page.on("console", recordRefusal);
   await page.goto(new URL(path, site).href);
   await page.locator(shows).first().waitFor();
   await page.waitForTimeout(WATCH_MS);
   page.off("pageerror", record);
+  page.off("console", recordRefusal);
   if (errors.length) throw new Error(`${path}: ${errors.join("; ")}`);
 }
 
@@ -95,11 +103,7 @@ try {
   const page = await openPage(browser, { reducedMotion: "reduce" });
   for (const { file, run, view, shows } of SHOTS) {
     const query = new URLSearchParams({ run, view: JSON.stringify(view) });
-    const warnings = [];
-    page.on("console", (message) => warnings.push(message.text()));
     await open(page, site, `?${query}`, `.viewer >> ${shows}`);
-    const refused = warnings.find((text) => text.includes("dropped from the view"));
-    if (refused) throw new Error(`${file}: ${refused}`);
     await page.locator(".viewer").screenshot({ path: fileURLToPath(new URL(file, OUTPUT)) });
   }
 } finally {

@@ -30,6 +30,8 @@ export default defineConfig({
     },
   },
   test: {
+    // [ms] The first test of a file also pays for loading three.js and React.
+    testTimeout: 30_000,
     // Their ES builds, which share the tests' three.js and React contexts; the CommonJS
     // builds Node resolves them to load copies of their own.
     alias: [

@@ -141,6 +141,20 @@ export function withLists(lists: Record<string, number[][]>): Run {
   return withColumns(Object.fromEntries(added));
 }
 
+/** The V3 log one second a frame, reeling at `speed` [m/s] in each, its winch force kept. */
+export function reelingV3Log(speed: (frame: number) => number): Table {
+  const table = v3Table();
+  const frames = Array.from({ length: table.numRows }, (_, frame) => frame);
+  const columns = new Table({
+    time: vectorFromArray(Float64Array.from(frames)),
+    v_reelout: listColumn(frames.map((frame) => [speed(frame)])),
+  });
+  return table.assign(columns);
+}
+
+/** Reel-in at 3 m/s, then one complete cycle from frame 5 to 35 reeling out at 2 m/s. */
+export const oneCycle = (frame: number) => ((frame >= 5 && frame < 20) || frame >= 35 ? 2 : -3);
+
 /**
  * The V3 run with its winch reeling out: every frame stretched about the winch point by a
  * factor growing from 1 to `stretch`, and `l_tether` growing with it from 150 m.

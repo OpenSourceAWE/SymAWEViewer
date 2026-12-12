@@ -239,20 +239,25 @@ export function quantityLabel({ label, of }: Quantity): string {
 }
 
 /**
- * `quantities`, drawn on one axis, those in the first one's unit in a thousand or a million
- * of it where their largest magnitude so far reaches that, for a unit of force, power, energy
- * or torque.
+ * What shows a quantity on the axis `quantities` share: one in the first one's unit in a
+ * thousand or a million of it where their largest magnitude so far reaches that, for a unit
+ * of force, power, energy or torque.
  */
-export function inDisplayUnits(quantities: Quantity[]): Quantity[] {
+export function displayUnit(quantities: Quantity[]): (quantity: Quantity) => Quantity {
+  const asIs = (quantity: Quantity) => quantity;
   const unit = quantities[0]?.unit;
-  if (!PREFIXED_UNITS.has(unit)) return quantities;
+  if (!PREFIXED_UNITS.has(unit)) return asIs;
   const alike = quantities.filter((quantity) => quantity.unit === unit);
   const peak = Math.max(0, ...alike.flatMap(({ range }) => range?.map(Math.abs) ?? []));
   const step = PREFIXES.find(({ size }) => peak >= size);
-  if (!step) return quantities;
-  return quantities.map((quantity) =>
-    quantity.unit === unit ? quantity.prefixed(step.prefix, step.size) : quantity,
-  );
+  if (!step) return asIs;
+  return (quantity) =>
+    quantity.unit === unit ? quantity.prefixed(step.prefix, step.size) : quantity;
+}
+
+/** `quantities`, drawn on one axis, each as `displayUnit` shows it. */
+export function inDisplayUnits(quantities: Quantity[]): Quantity[] {
+  return quantities.map(displayUnit(quantities));
 }
 
 /**
@@ -773,7 +778,7 @@ export function segmentRestLengthAt(run: Run, row: number): (frame: number) => n
   const reeled = specSeries(run, specOf("l_tether"))[winch];
   if (!reeled) return () => rest;
   const shared = tetherMembers(run).find((members) => members.includes(row))!.length;
-  return (frame) => reeled.at(frame) / shared || rest;
+  return (frame) => (reeled.at(frame) === 0 ? rest : reeled.at(frame) / shared);
 }
 
 /** The row of the winch reeling the tether that holds segment `row`, -1 for none. */

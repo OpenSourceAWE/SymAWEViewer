@@ -40,10 +40,16 @@ function runFromLocation(): string {
   return asked && RUN_NAMES.includes(asked) ? asked : RUN_NAMES[0];
 }
 
-/** The view the page's address asks for, as JSON, or none. */
+/** The view the page's address asks for, as JSON; none where it asks for none or is cut off. */
 function viewFromLocation(): PartialView | undefined {
   const asked = new URLSearchParams(location.search).get("view");
-  return asked ? JSON.parse(asked) : undefined;
+  if (!asked) return undefined;
+  try {
+    return JSON.parse(asked);
+  } catch (error) {
+    console.warn(`the address asks for a view that is not JSON: ${error}`);
+    return undefined;
+  }
 }
 
 function Page() {

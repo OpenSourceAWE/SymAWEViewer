@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  displayUnit,
   findQuantity,
   inDisplayUnits,
   nearestFrame,
@@ -344,6 +345,16 @@ function PanelReadout({ quantities, read, theme, onRemove }: {
   );
 }
 
+/** The space between the value labels and the plot [px]. */
+const LABEL_GAP = 4;
+/** The width of a digit, as a share of its font's size. */
+const DIGIT_WIDTH = 0.6;
+
+/** The font size [px], at most `size`, at which `label` fits beside the plot. */
+function fittingSize(label: string, size: number): number {
+  return Math.min(size, (MARGIN.left - LABEL_GAP) / (label.length * DIGIT_WIDTH));
+}
+
 /**
  * Horizontal gridlines with their values, and the ticks of `x` along the bottom with
  * `xLabel`, what `x` is and its unit, in the corner below the values.
@@ -372,10 +383,10 @@ export function PanelAxes({ valueTicks, xTicks, xLabel, x, y, right, theme }: {
             strokeOpacity={0.25}
           />
           <text
-            x={MARGIN.left - 4}
+            x={MARGIN.left - LABEL_GAP}
             y={y(tick) + 3}
             textAnchor="end"
-            fontSize={fontSize}
+            fontSize={fittingSize(String(tick), fontSize)}
             fill={muted}
           >
             {tick}
@@ -468,25 +479,25 @@ export function TimePanel({
   const { muted, accent } = theme.text;
   const [box, width] = useWidth();
   const [hovered, setHovered] = useState<number | null>(null);
-  const shown = inDisplayUnits([
-    ...given,
-    ...references.flatMap((reference) => reference.quantities),
-  ]);
-  const quantities = shown.slice(0, given.length);
+  const shown = displayUnit([...given, ...references.flatMap((other) => other.quantities)]);
+  const quantities = given.map(shown);
   const { unit } = quantities[0];
 
   const start = times[0];
   // One frame so far: a second of axis for the line to grow along.
   const end = times.length > 1 ? times[times.length - 1] : start + 1;
   const bottom = PLOT_HEIGHT - MARGIN.bottom;
-  const overlaid = useMemo(() => {
-    let next = given.length;
-    return references.flatMap((reference): OverlaidReference[] => {
-      const lines = shown.slice(next, (next += reference.quantities.length));
-      const [first, past] = framesWithin(reference.times, start, end);
-      return past > first ? [{ ...reference, quantities: lines, frames: [first, past - 1] }] : [];
-    });
-  }, [given, references, start, end, unit]);
+  // `unit` stands for `shown`, which is made afresh each time but changes only with it.
+  const overlaid = useMemo(
+    () =>
+      references.flatMap((reference): OverlaidReference[] => {
+        const [first, past] = framesWithin(reference.times, start, end);
+        if (past <= first) return [];
+        const lines = reference.quantities.map(shown);
+        return [{ ...reference, quantities: lines, frames: [first, past - 1] }];
+      }),
+    [given, references, start, end, unit],
+  );
   const overlaidRanges = useMemo(() => overlaid.flatMap(rangesWithin), [overlaid]);
   const turn = quantities.every(({ periodic }) => periodic);
   const [min, max] = turn

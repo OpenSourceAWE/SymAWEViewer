@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
+  MARGIN,
   niceTicks,
   RunPanels,
   seriesPath,
@@ -213,8 +214,8 @@ describe("niceTicks", () => {
 });
 
 describe("a panel's value axis", () => {
-  /** The value ticks of a panel of the fixed `values`. */
-  function valueTicks(...values: number[]): string[] {
+  /** The value labels of a panel of the fixed `values`, and their font size [px]. */
+  function valueLabels(...values: number[]) {
     const line = new Quantity(
       { id: "l_tether", label: "tether length", unit: "m" },
       Series.of(values),
@@ -223,11 +224,25 @@ describe("a panel's value axis", () => {
     const html = renderToStaticMarkup(
       <TimePanel quantities={[line]} times={steps} frame={0} onSeek={() => {}} />,
     );
-    return [...html.matchAll(/text-anchor="end"[^>]*>(-?[\d.]+)</g)].map(([, value]) => value);
+    const labels = html.matchAll(/text-anchor="end" font-size="([\d.]+)"[^>]*>(-?[\d.]+)</g);
+    return [...labels].map(([, size, text]) => ({ size: Number(size), text }));
   }
+
+  const valueTicks = (...values: number[]) => valueLabels(...values).map(({ text }) => text);
 
   it("labels each gridline with the value it lies at, however narrow the range", () => {
     expect(valueTicks(12341, 12349)).toEqual(["12345"]);
+  });
+
+  it("fits each label beside the plot, shrinking one of many digits", () => {
+    const monospaceAdvance = 0.6;
+    const long = valueLabels(Math.fround(0.25), Math.fround(0.25) + 3e-8);
+    expect(Math.max(...long.map(({ text }) => text.length))).toBeGreaterThan(9);
+    for (const { size, text } of long) {
+      expect(text.length * size * monospaceAdvance).toBeLessThanOrEqual(MARGIN.left - 4);
+    }
+    const [short] = valueLabels(1, 3);
+    expect(short.size).toBeGreaterThan(Math.min(...long.map(({ size }) => size)));
   });
 
   it("draws a value held but for rounding noise as held", () => {
