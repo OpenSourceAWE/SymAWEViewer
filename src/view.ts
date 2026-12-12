@@ -144,19 +144,8 @@ export function openingCamera(
   return { mode, position: viewPoint(position), target: viewPoint(centre) };
 }
 
-/**
- * `camera` switched between following the kite and standing free, keeping its view of the
- * kite at `kite`: starting to follow centres it on the kite at the same distance.
- */
-export function toggleFollow(camera: CameraView, kite: ViewPoint): CameraView {
-  const { position, target } = camera;
-  if (camera.mode === "free") {
-    return {
-      mode: "follow",
-      position: viewPoint(threePoint(position).sub(threePoint(target))),
-      target: [0, 0, 0],
-    };
-  }
+/** `camera`, following the kite now at `kite`, let go of it to stand free where it is. */
+export function letGo({ position, target }: CameraView, kite: ViewPoint): CameraView {
   const origin = threePoint(kite);
   return {
     mode: "free",

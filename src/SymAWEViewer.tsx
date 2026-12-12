@@ -76,11 +76,11 @@ import { isRecord } from "./topology";
 import {
   FIELD_OF_VIEW,
   kiteAt,
+  letGo,
   openingCamera,
   openingView,
   resolveView,
   threePoint,
-  toggleFollow,
   type CameraView,
   type PartialView,
   type ViewerView,
@@ -1052,7 +1052,12 @@ function LoadedRun({
             onSpeed={(speed) => change({ speed })}
             follow={path ? view.camera.mode === "follow" : undefined}
             onFollow={() =>
-              change({ camera: toggleFollow(view.camera, kiteAt(path!, current)) })
+              change({
+                camera:
+                  view.camera.mode === "follow"
+                    ? letGo(view.camera, kiteAt(path!, current))
+                    : openingCamera(now, "follow"),
+              })
             }
             onWholeFlight={() => change({ camera: openingCamera(now, "free") })}
             moved={moved}

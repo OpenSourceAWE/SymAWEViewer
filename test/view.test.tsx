@@ -294,6 +294,21 @@ describe("the viewer's view", () => {
     expect(lensView().target.distanceTo(opening.target)).toBeLessThan(1e-3);
   });
 
+  it("follows the kite from beside it, and lets go of it where the camera stands", async () => {
+    await show({ data: v3 });
+    await scrubTo(40);
+    await click(button("follow kite"));
+    const kite = threePoint(kiteAt(kitePath(decodeRun(v3))!.values, 40));
+    const { span } = framing(decodeRun(v3).frames[0], kitePoints(decodeRun(v3)));
+    expect(target().distanceTo(kite)).toBeLessThan(1e-3);
+    expect(lensView().position.distanceTo(kite)).toBeLessThan(5 * span);
+    expect(button("reset view").disabled).toBe(true);
+    const beside = lensView();
+    await click(button("follow kite"));
+    await scrubTo(10);
+    expect(lensView().position.distanceTo(beside.position)).toBeLessThan(1e-2);
+  });
+
   it("puts the camera back where it started by the reset button or a double-click", async () => {
     await show({ data: v3 });
     const opening = lensView();
