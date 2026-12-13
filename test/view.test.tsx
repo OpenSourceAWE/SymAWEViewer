@@ -1,13 +1,19 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, Children, type PropsWithChildren, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { bodyFrame, bodyFrames } from "../src/BodyView";
-import { kitePath, kitePoints } from "../src/parts";
+import { kitePath, kitePoints, pointPick } from "../src/parts";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { DEFAULT_THEME } from "../src/settings";
-import { framing, pixelSize, segmentPickThreshold } from "../src/Structure";
+import {
+  framing,
+  pixelSize,
+  segmentPickThreshold,
+  Structure,
+  type StructureMarks,
+} from "../src/Structure";
 import { decodeRun, openRun, Run, RunColumn } from "../src/run";
 import { columnValues } from "../src/topology";
 import {
@@ -721,6 +727,29 @@ describe("the selected part", () => {
     await click(bodyFrameButton());
     const colour = segmentColours().slice(row * 6, row * 6 + 6);
     expect(marked()).toEqual([{ width: 5, colour }, { width: 5, colour }]);
+  });
+
+  it("drops the station a click on a point marked, once another part is clicked", async () => {
+    await show({ data: v3 });
+    /** The marks and clicks of the structure as the viewer last drew it. */
+    const structure = () => {
+      const { children } = (drawn.canvases[0].content as ReactElement<PropsWithChildren>).props;
+      const parts = Children.toArray(children) as ReactElement<StructureMarks>[];
+      return parts.find(({ type }) => type === Structure)!.props;
+    };
+    const run = decodeRun(v3);
+    const point = kitePoints(run)[0];
+    const names = columnValues<string>(run.topology.points, "name");
+    await act(async () => {
+      structure().onPick!(pointPick(run, point));
+      structure().onSelect!({ kind: "point", name: names[point] });
+    });
+    await settle();
+    expect(structure().highlight).not.toBeNull();
+    await act(async () => structure().onSelect!(selection));
+    await settle();
+    expect(structure().highlight).toBeNull();
+    expect(structure().selected).toEqual(selection);
   });
 
   it("takes the colour the settings give it", async () => {

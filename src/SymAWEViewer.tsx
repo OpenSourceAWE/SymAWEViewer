@@ -576,6 +576,11 @@ function LoadedRun({
   const setPanels = (next: string[][]) => change({ panels: next });
   const selected = controls.inspector ? view.selection : null;
   const setSelected = (selection: Part | null) => change({ selection });
+  /** Selects `part` alone, none of the groups of a point clicked before. */
+  const selectAlone = (part: Part | null) => {
+    setHighlight(null);
+    if (controls.inspector) setSelected(part);
+  };
   const selectedQuantities = useMemo(
     () => (selected ? partQuantities(run, selected) : []),
     [run, selected],
@@ -649,12 +654,11 @@ function LoadedRun({
     segmentColors,
     selected,
     hovered,
-    onSelect: controls.inspector ? setSelected : undefined,
+    onSelect: controls.inspector
+      ? (part) => (part.kind === "point" ? setSelected : selectAlone)(part)
+      : undefined,
     onHover: controls.inspector && fine ? setHovered : undefined,
-    onMiss: () => {
-      setHighlight(null);
-      if (controls.inspector) setSelected(null);
-    },
+    onMiss: () => selectAlone(null),
   };
   const following = view.camera.mode === "follow";
   const cameraButtons: GroupedButton[] = [
@@ -689,8 +693,8 @@ function LoadedRun({
       frame={current}
       pinned={new Set(panels.flat())}
       onPin={controls.pin && !single ? (id) => setPanels([...panels, [id]]) : undefined}
-      onSelect={setSelected}
-      onClose={() => setSelected(null)}
+      onSelect={selectAlone}
+      onClose={() => selectAlone(null)}
       band={narrow}
       theme={theme}
     />

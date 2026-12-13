@@ -47,8 +47,8 @@ const SHOTS = [
   {
     file: "v3_inspect.png",
     run: "v3_psm_sim",
-    view: { ...FLIGHT, selection: { kind: "segment", name: "1_seg_6" } },
-    shows: '[data-inspector="segment 1_seg_6"]',
+    view: { ...FLIGHT, ...beside([-22, -18, 4], [-2.5, 3, -2]), selection: { kind: "segment", name: "1_seg_1" } },
+    shows: '[data-inspector="segment 1_seg_1"]',
   },
 ];
 
