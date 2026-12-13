@@ -18,7 +18,7 @@ import {
   type ViewerView,
 } from "../src/view";
 import { example, fixture, growingV3Run, growTo, runOf, V3_RUN } from "./fixtures";
-import { mountedViewer } from "./mounted";
+import { mountedViewer, stubScreen } from "./mounted";
 import { drawn, type StubCanvas } from "./stubCanvas";
 
 vi.mock("@react-three/fiber", async (original) =>
@@ -489,22 +489,6 @@ describe("the viewer's playback keys and reverse play", () => {
   });
 });
 
-describe("the legend on a phone", () => {
-  it("lies beside the scene rather than over the kite", async () => {
-    await show({ data: v3 });
-    const legend = [...container().querySelectorAll("p")].find((line) =>
-      line.textContent?.includes("tether, reeled by a winch"),
-    );
-    expect(legend).toBeDefined();
-    const overlaid: HTMLElement[] = [];
-    for (let element = legend!.parentElement; element && element !== container(); ) {
-      if (element.style.position === "absolute") overlaid.push(element);
-      element = element.parentElement;
-    }
-    expect(overlaid).toEqual([]);
-  });
-});
-
 describe("the viewer on a one-frame structure", () => {
   const structure = runOf(example("v3_psm_structure"));
 
@@ -622,6 +606,35 @@ describe("the selected part", () => {
 });
 
 describe("the scene on a phone", () => {
+  /** Whether `element` lies over the scene rather than beside it. */
+  function overlaid(element: HTMLElement): boolean {
+    for (let each = element; each !== container(); each = each.parentElement!) {
+      if (each.style.position === "absolute") return true;
+    }
+    return false;
+  }
+
+  it("has the legend and the inspector beside it rather than over the kite", async () => {
+    await show({ data: v3, initialView: { selection: { kind: "segment", name: segmentNames[3] } } });
+    const legend = [...container().querySelectorAll("p")].find((line) =>
+      line.textContent?.includes("tether, reeled by a winch"),
+    );
+    expect(overlaid(legend!)).toBe(false);
+    expect(overlaid(find<HTMLElement>("[data-inspector]")!)).toBe(false);
+  });
+
+  it("turns under a finger in both views, and leaves vertical swipes to the page", async () => {
+    stubScreen("coarse");
+    await show({ data: v3 });
+    await click(bodyFrameButton());
+    expect(drawn.canvases).toHaveLength(2);
+    for (const { state } of drawn.canvases) {
+      const { domElement } = state!.controls as unknown as { domElement: HTMLElement };
+      expect(domElement.style.touchAction).toBe("pan-y");
+    }
+    expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
+  });
+
   it("keeps the whole view until the body view is asked for", async () => {
     await show({ data: v3 });
     expect(drawn.canvases).toHaveLength(1);

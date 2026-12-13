@@ -233,7 +233,7 @@ function ActionButton({ action, theme, narrow, onPress }: {
   );
 }
 
-/** Whether the primary pointer is a mouse or pen, which may orbit the camera. */
+/** Whether the primary pointer is a mouse or pen, which hovers and comes with a keyboard. */
 function finePointer(): boolean {
   return typeof matchMedia !== "function" || matchMedia("(pointer: fine)").matches;
 }
@@ -266,15 +266,17 @@ export function Toolbar({ actions, press, theme, narrow, children }: {
 }
 
 /** What the pointer and the keys do in a viewer with `controls`, a line each. */
-function helpLines(controls: Controls, orbit: boolean, moving: boolean): string[] {
+function helpLines(controls: Controls, fine: boolean, moving: boolean): string[] {
   const offered: [boolean, string][] = [
-    [orbit, "drag to orbit, right-drag to pan"],
-    [orbit, "scroll to zoom at the pointer"],
-    [orbit && controls.reset_view, "double-click to reset the view"],
-    [controls.inspector, "click a line, point, anchor or wing to inspect it"],
-    [moving && orbit && controls.play, "space to play or pause"],
-    [moving && orbit, "left and right arrows step 1 s"],
-    [moving && orbit && controls.speed, "shift with an arrow plays slower or faster"],
+    [fine, "drag to orbit, right-drag to pan"],
+    [fine, "scroll to zoom at the pointer"],
+    [fine && controls.reset_view, "double-click to reset the view"],
+    [!fine, "drag sideways to orbit, pinch to zoom, drag two fingers to pan"],
+    [!fine, "swipe up or down to scroll the page"],
+    [controls.inspector, `${fine ? "click" : "tap"} a line, point, anchor or wing to inspect it`],
+    [moving && fine && controls.play, "space to play or pause"],
+    [moving && fine, "left and right arrows step 1 s"],
+    [moving && fine && controls.speed, "shift with an arrow plays slower or faster"],
   ];
   return offered.flatMap(([shown, line]) => (shown ? [line] : []));
 }
@@ -368,8 +370,6 @@ interface RunSceneProps {
   shownForces: ForcesShown;
   /** The references drawn beside the run. */
   references: ColouredReference[];
-  /** Whether the camera may be orbited. */
-  orbit: boolean;
 }
 
 /** The 3D scene of `run` at `frame`: sky, ground, structure, force arrows, trail and camera. */
@@ -385,7 +385,6 @@ function RunScene({
   marks,
   shownForces,
   references,
-  orbit,
 }: RunSceneProps) {
   const { scene } = theme;
   const { run, span, kiteSpan, metresPerNewton, times, path } = now;
@@ -406,7 +405,6 @@ function RunScene({
         near: 0.1,
         far: sceneDepth(scene, span),
       }}
-      style={orbit ? undefined : { touchAction: "pan-y" }}
       onDoubleClick={onDoubleClick}
     >
       <color attach="background" args={[scene.sky]} />
@@ -443,7 +441,7 @@ function RunScene({
         />
       ))}
       <Ground scene={scene} span={span} />
-      <CameraRig camera={camera} kite={kiteNow ?? null} orbit={orbit} onCamera={onCamera} />
+      <CameraRig camera={camera} kite={kiteNow ?? null} onCamera={onCamera} />
     </Canvas>
   );
 }
@@ -541,7 +539,7 @@ function LoadedRun({
   }, box);
   const [viewsBox, viewsWidth] = useWidth();
   const narrow = viewsWidth < NARROW;
-  const [orbit] = useState(finePointer);
+  const [fine] = useState(finePointer);
   const body = useMemo(
     () => (controls.body_view ? bodyFrames(run) : undefined),
     [run, controls.body_view],
@@ -626,7 +624,7 @@ function LoadedRun({
     selected,
     hovered,
     onSelect: controls.inspector ? setSelected : undefined,
-    onHover: controls.inspector && orbit ? setHovered : undefined,
+    onHover: controls.inspector && fine ? setHovered : undefined,
     onMiss: () => {
       setHighlight(null);
       if (controls.inspector) setSelected(null);
@@ -657,6 +655,20 @@ function LoadedRun({
       ? [{ label: "reset view", disabled: !moved, onClick: resetCamera }]
       : []),
   ];
+  const inspector = selected && (
+    <Inspector
+      run={run}
+      part={selected}
+      quantities={selectedQuantities}
+      frame={current}
+      pinned={new Set(panels.flat())}
+      onPin={controls.pin && !single ? (id) => setPanels([...panels, [id]]) : undefined}
+      onSelect={setSelected}
+      onClose={() => setSelected(null)}
+      band={narrow}
+      theme={theme}
+    />
+  );
   const card = { ...cardStyle(theme), cursor: hovered ? "pointer" : undefined };
   const gap = narrow ? theme.surface.gap / 2 : theme.surface.gap;
 
@@ -676,7 +688,6 @@ function LoadedRun({
             marks={marks}
             shownForces={view.forces}
             references={shownReferences}
-            orbit={orbit}
           />
           {!narrow && !body && legend(false)}
           <div style={headStyle}>
@@ -713,25 +724,11 @@ function LoadedRun({
               {!narrow && forceControls}
             </div>
           </div>
+          {!narrow && inspector}
           {controls.info && (
             <div style={infoPlace}>
-              <RunInfo run={run} help={helpLines(controls, orbit, moving)} theme={theme} />
+              <RunInfo run={run} help={helpLines(controls, fine, moving)} theme={theme} />
             </div>
-          )}
-          {selected && (
-            <Inspector
-              run={run}
-              part={selected}
-              quantities={selectedQuantities}
-              frame={current}
-              pinned={new Set(panels.flat())}
-              onPin={
-                controls.pin && !single ? (id) => setPanels([...panels, [id]]) : undefined
-              }
-              onSelect={setSelected}
-              onClose={() => setSelected(null)}
-              theme={theme}
-            />
           )}
         </div>
         {body && bodyDrawn && (
@@ -740,7 +737,6 @@ function LoadedRun({
             frames={body}
             frame={current}
             theme={theme}
-            orbit={orbit}
             marks={marks}
             card={card}
           >
@@ -795,7 +791,9 @@ function LoadedRun({
             )}
           </>
         }
-      />
+      >
+        {narrow && inspector}
+      </RunPanels>
     </div>
   );
 }

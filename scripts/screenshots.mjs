@@ -69,7 +69,7 @@ const SHOTS = [
     file: "v3_inspect.png",
     run: "v3_psm_sim",
     prepare: flightWithForces,
-    gestures: [...FLIGHT_CLOSE, { click: [0.586, 0.947] }],
+    gestures: [...FLIGHT_CLOSE, { click: [0.575, 0.951] }],
   },
 ];
 

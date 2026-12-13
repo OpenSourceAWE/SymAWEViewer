@@ -634,6 +634,8 @@ export interface RunPanelsProps {
   transport?: ReactNode;
   /** Drawn after the scrubber, such as the speeds. */
   afterScrubber?: ReactNode;
+  /** Drawn under the scrubber and over the panels, such as an inspector. */
+  children?: ReactNode;
   /** Whether the panels show, and which of their controls; the defaults where not given. */
   controls?: Controls;
   /** The default theme where not given. */
@@ -686,6 +688,7 @@ export function RunPanels({
   onOpenChange,
   transport,
   afterScrubber,
+  children,
   controls = DEFAULT_SETTINGS.controls,
   theme = DEFAULT_THEME,
 }: RunPanelsProps) {
@@ -724,11 +727,13 @@ export function RunPanels({
   );
 
   if (single) {
-    if (quantities.length === 0 || mode === "hidden") return null;
+    const listed = quantities.length > 0 && mode !== "hidden";
+    if (!listed && !children) return null;
     return (
       <div style={stripStyle(theme)}>
-        {mode === "collapsed" && toggle}
-        {open && (
+        {children}
+        {listed && mode === "collapsed" && toggle}
+        {listed && open && (
           <div style={{ columns: "18rem" }}>
             <FrameTable quantities={quantities} ink={theme.text.ink} />
           </div>
@@ -790,6 +795,7 @@ export function RunPanels({
             </button>
         )}
       </div>
+      {children && <div style={{ marginTop: theme.surface.gap }}>{children}</div>}
       {showPanels && (
         <div style={{ ...gridStyle(theme), marginTop: theme.surface.gap }}>
           {drawn.map(

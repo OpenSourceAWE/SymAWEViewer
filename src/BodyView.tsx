@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { Canvas, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { buttonStyle, labelStyle } from "./chrome";
 import { kitePoints } from "./parts";
 import { quaternionAt, type Quaternion } from "./quantities";
-import { Lights } from "./Scene";
+import { Lights, standAt, ViewControls, type Controls } from "./Scene";
 import type { Theme } from "./settings";
 import { framing, MARKERS_PER_SPAN, Structure, type StructureMarks } from "./Structure";
 import type { Frame, Run } from "./run";
@@ -52,6 +58,9 @@ export function bodyFrames(run: Run): ((frame: number) => Frame) | undefined {
 /** How far ahead of the kite the camera stands, in kite spans, in a view as wide as tall. */
 const SPANS_AHEAD = 2;
 
+/** How far the camera stands from where it opened once moved, in kite spans. */
+const MOVED_SHARE = 1e-3;
+
 /** How far from the wing's origin a point is framed with the kite, in kite spans. */
 const BRIDLE_REACH = 1.5;
 
@@ -80,26 +89,26 @@ const titleStyle: CSSProperties = {
 
 const resetStyle: CSSProperties = { position: "absolute", top: "0.8rem", right: "1rem" };
 
-/** The camera ahead of the kite looking back at it, z up, placed again on each `reset`. */
-function FrontCamera({ centre, span, reset }: {
+/**
+ * The camera ahead of the kite looking back at it, z up, placed again on each `reset`, with
+ * the controls that move it; `onMoved` hears whether it stands anywhere else.
+ */
+function FrontCamera({ centre, span, reset, onMoved }: {
   centre: THREE.Vector3;
   span: number;
   reset: number;
+  onMoved: (moved: boolean) => void;
 }) {
-  const lens = useThree((state) => state.camera);
-  const controls = useThree((state) => state.controls) as unknown as {
-    target: THREE.Vector3;
-    update: () => boolean;
-  } | null;
+  const controls = useRef<Controls>(null);
   const aspect = useThree((state) => state.size.width / state.size.height);
-  useEffect(() => {
+  const ahead = useMemo(() => {
     const narrow = Math.max(1, 1 / aspect);
-    lens.position.copy(centre).add(threePoint([-SPANS_AHEAD * span * narrow, 0, 0]));
-    lens.lookAt(centre);
-    controls?.target.copy(centre);
-    controls?.update();
-  }, [reset, aspect, controls, lens, centre, span]);
-  return null;
+    return threePoint([-SPANS_AHEAD * span * narrow, 0, 0]).add(centre);
+  }, [aspect, centre, span]);
+  useLayoutEffect(() => standAt(controls.current!, ahead, centre), [reset, ahead, centre]);
+  const tellMoved = () =>
+    onMoved(controls.current!.object.position.distanceTo(ahead) > span * MOVED_SHARE);
+  return <ViewControls ref={controls} onChange={tellMoved} />;
 }
 
 /** What the body view draws of `run` at `frame`, and what a click on it does. */
@@ -109,8 +118,6 @@ export interface BodyViewProps {
   frames: (frame: number) => Frame;
   frame: number;
   theme: Theme;
-  /** Whether the camera may be orbited, which also offers its reset. */
-  orbit: boolean;
   marks: StructureMarks;
   /** How the view's card is drawn. */
   card: CSSProperties;
@@ -124,17 +131,13 @@ export function BodyView({
   frames,
   frame,
   theme,
-  orbit,
   marks,
   card,
   children,
 }: BodyViewProps) {
   const [reset, setReset] = useState(0);
   const [moved, setMoved] = useState(false);
-  const resetView = () => {
-    setReset(reset + 1);
-    setMoved(false);
-  };
+  const resetView = () => setReset(reset + 1);
   const { centre, span } = useMemo(() => {
     const first = frames(0);
     return framing(first, kiteAndBridle(run, first));
@@ -145,7 +148,6 @@ export function BodyView({
       <Canvas
         flat
         camera={{ fov: 45, near: span / 100, far: span * 1000 }}
-        style={orbit ? undefined : { touchAction: "pan-y" }}
         onDoubleClick={resetView}
       >
         <color attach="background" args={[theme.scene.sky]} />
@@ -157,22 +159,19 @@ export function BodyView({
           markerHeight={span / MARKERS_PER_SPAN}
           {...marks}
         />
-        <FrontCamera centre={centre} span={span} reset={reset} />
-        {orbit && <OrbitControls makeDefault zoomToCursor onStart={() => setMoved(true)} />}
+        <FrontCamera centre={centre} span={span} reset={reset} onMoved={setMoved} />
       </Canvas>
       <div style={{ ...labelStyle(theme), ...titleStyle }}>body frame</div>
       {children}
-      {orbit && (
-        <button
-          type="button"
-          aria-label="reset body view"
-          disabled={!moved}
-          style={{ ...buttonStyle(theme, false, moved), ...resetStyle }}
-          onClick={resetView}
-        >
-          reset view
-        </button>
-      )}
+      <button
+        type="button"
+        aria-label="reset body view"
+        disabled={!moved}
+        style={{ ...buttonStyle(theme, false, moved), ...resetStyle }}
+        onClick={resetView}
+      >
+        reset view
+      </button>
     </div>
   );
 }

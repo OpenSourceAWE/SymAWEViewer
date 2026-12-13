@@ -40,6 +40,15 @@ async function settle() {
   await act(async () => {});
 }
 
+/** A screen whose primary pointer is `pointer`, which prefers reduced motion. */
+export function stubScreen(pointer: "fine" | "coarse") {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes(`pointer: ${pointer}`) || query.includes("reduced-motion"),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
 /**
  * A viewer mounted afresh for each test of the file that calls this, on a fine pointer
  * that prefers reduced motion, with the means to drive it as a user does. The file mocks
@@ -51,11 +60,7 @@ export function mountedViewer() {
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("pointer: fine") || query.includes("reduced-motion"),
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
+    stubScreen("fine");
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);

@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ComponentProps,
+  type ComponentRef,
+} from "react";
 import { useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
@@ -158,6 +165,49 @@ export function Trail({ from, to, until = to, ...line }: TrailProps) {
 /** How far the camera may orbit down from above its target [rad], short of straight under. */
 const LOWEST_ORBIT = Math.PI * 0.95;
 
+/** The controls `ViewControls` mounts, as its `ref` holds them. */
+export type Controls = ComponentRef<typeof OrbitControls>;
+
+/** Stands the camera of `controls` at `position`, looking at `target`, and ends its glide. */
+export function standAt(controls: Controls, position: THREE.Vector3, target: THREE.Vector3) {
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = true;
+  controls.object.position.copy(position);
+  controls.target.copy(target);
+  controls.update();
+}
+
+/**
+ * Orbit controls zooming towards the pointer. On a touch screen a sideways drag turns the
+ * view and a pinch zooms it, while a vertical swipe scrolls the page and leaves the view be.
+ */
+export function ViewControls(props: ComponentProps<typeof OrbitControls>) {
+  const surface = useThree(({ events, gl }) => (events.connected || gl.domElement) as HTMLElement);
+  const controls = useThree((state) => state.controls) as Controls | null;
+  useEffect(() => {
+    if (!controls) return;
+    // Connecting, the controls have just claimed every touch with "none".
+    surface.style.touchAction = "pan-y";
+    const pressedFrom = new THREE.Vector3();
+    const press = ({ isPrimary }: PointerEvent) => {
+      if (isPrimary) pressedFrom.copy(controls.object.position).sub(controls.target);
+    };
+    // The browser cancels a touch it scrolls the page with, after its first moves.
+    const giveBack = () => {
+      const target = controls.target.clone();
+      standAt(controls, pressedFrom.clone().add(target), target);
+    };
+    surface.addEventListener("pointerdown", press);
+    surface.addEventListener("pointercancel", giveBack);
+    return () => {
+      surface.removeEventListener("pointerdown", press);
+      surface.removeEventListener("pointercancel", giveBack);
+    };
+  }, [controls, surface]);
+  return <OrbitControls makeDefault zoomToCursor domElement={surface} {...props} />;
+}
+
 /** Where the rig has put the lens, and by what. */
 interface Placement {
   /** The camera last asked for, as JSON. */
@@ -167,30 +217,21 @@ interface Placement {
   origin: THREE.Vector3;
 }
 
-/** Ends the glide a drag or zoom leaves in `controls`, where it has got to. */
-function endGlide(controls: ComponentRef<typeof OrbitControls>) {
-  controls.enableDamping = false;
-  controls.update();
-  controls.enableDamping = true;
-}
-
 /**
- * The camera standing where `camera` says, with orbit controls where `orbit` allows them,
- * zooming towards the pointer. Following, it is carried to the kite at `kite` [three.js
- * axes] in the commit that draws the kite there, so it stays at the offset the user orbited
- * or panned to. Every move of the user's goes to `onCamera`, and a `camera` that is one of
- * those coming back leaves the lens where it has since got to.
+ * The camera standing where `camera` says, with the controls that move it. Following, it is
+ * carried to the kite at `kite` [three.js axes] in the commit that draws the kite there, so
+ * it stays at the offset the user orbited or panned to. Every move of the user's goes to
+ * `onCamera`, and a `camera` that is one of those coming back leaves the lens where it has
+ * since got to.
  */
-export function CameraRig({ camera, kite, orbit, onCamera }: {
+export function CameraRig({ camera, kite, onCamera }: {
   camera: CameraView;
   kite: THREE.Vector3 | null;
-  orbit: boolean;
   onCamera: (camera: CameraView) => void;
 }) {
   const lens = useThree((state) => state.camera) as THREE.PerspectiveCamera;
   const aspect = useThree((state) => state.size.width / state.size.height);
-  const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
-  const ownTarget = useRef(new THREE.Vector3());
+  const controls = useRef<Controls>(null);
   /** None while the lens is on its way to a new place, whose steps are not reported. */
   const placed = useRef<Placement | null>(null);
   /** The cameras reported that have not come back, as JSON, oldest first. */
@@ -207,7 +248,8 @@ export function CameraRig({ camera, kite, orbit, onCamera }: {
   useLayoutEffect(() => {
     const { mode } = camera;
     const origin = mode === "follow" && kite ? kite : new THREE.Vector3();
-    const target = controls.current?.target ?? ownTarget.current;
+    const orbiting = controls.current!;
+    const { target } = orbiting;
     const last = placed.current;
     const returned = reported.current.indexOf(asked) + 1;
     if (last && (asked === last.asked || returned > 0)) {
@@ -218,20 +260,19 @@ export function CameraRig({ camera, kite, orbit, onCamera }: {
       placed.current = { asked, mode, origin };
     } else {
       placed.current = null;
-      if (controls.current) endGlide(controls.current);
       reported.current = [];
-      lens.position.copy(threePoint(camera.position).add(origin));
-      target.copy(threePoint(camera.target).add(origin));
-      lens.lookAt(target);
+      standAt(
+        orbiting,
+        threePoint(camera.position).add(origin),
+        threePoint(camera.target).add(origin),
+      );
       placed.current = { asked, mode, origin };
-      controls.current?.update();
     }
     lens.updateMatrixWorld();
   }, [asked, kite?.x, kite?.y, kite?.z, lens]);
 
   useEffect(() => {
-    const orbiting = controls.current;
-    if (!orbiting) return;
+    const orbiting = controls.current!;
     const report = () => {
       if (!placed.current) return;
       const { asked, mode, origin } = placed.current;
@@ -247,10 +288,7 @@ export function CameraRig({ camera, kite, orbit, onCamera }: {
     };
     orbiting.addEventListener("change", report);
     return () => orbiting.removeEventListener("change", report);
-  }, [orbit, lens]);
+  }, [lens]);
 
-  if (!orbit) return null;
-  return (
-    <OrbitControls ref={controls} makeDefault zoomToCursor maxPolarAngle={LOWEST_ORBIT} />
-  );
+  return <ViewControls ref={controls} maxPolarAngle={LOWEST_ORBIT} />;
 }

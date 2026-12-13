@@ -20,17 +20,19 @@ export interface InspectorProps {
   /** Called with a part the document names beside this one, when it is clicked. */
   onSelect: (part: Part) => void;
   onClose: () => void;
+  /** Whether it is a band to place under the scene rather than in its corner. */
+  band?: boolean;
   /** The default theme where not given. */
   theme?: Theme;
 }
 
-const placeStyle: CSSProperties = {
+const cornerStyle: CSSProperties = {
   position: "absolute",
-  right: "1rem",
+  left: "4rem",
   bottom: "0.8rem",
   boxSizing: "border-box",
   width: "17.5rem",
-  maxWidth: "calc(100% - 4.5rem)",
+  maxWidth: "calc(100% - 5rem)",
   maxHeight: "calc(100% - 1.6rem)",
   overflowY: "auto",
 };
@@ -71,6 +73,7 @@ export function Inspector({
   onPin,
   onSelect,
   onClose,
+  band = false,
   theme = DEFAULT_THEME,
 }: InspectorProps) {
   const { ink } = theme.text;
@@ -78,7 +81,7 @@ export function Inspector({
   const cell = { padding: 0, color: ink, textAlign: "right" } as const;
   return (
     <div
-      style={{ ...boxStyle(theme), ...placeStyle }}
+      style={{ ...boxStyle(theme), ...(band ? {} : cornerStyle) }}
       data-inspector={`${part.kind} ${part.name}`}
     >
       <div style={{ ...labelStyle(theme), ...headStyle, borderBottom: themeBorder(theme) }}>
