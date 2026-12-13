@@ -30,8 +30,8 @@ function App() {
       <footer style={{ padding: "0.5rem", font: "13px system-ui", color: "#353b5c" }}>
         {error ??
           (run ? `${run.topology.metadata.name}${view ? `, ${describe(view)}` : ""}` : "…")}
-        {marks.map((mark) => (
-          <div key={mark}>marked {mark}</div>
+        {marks.map((mark, press) => (
+          <div key={press}>marked {mark}</div>
         ))}
       </footer>
     </div>

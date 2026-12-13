@@ -127,7 +127,9 @@ export interface SymAWEViewerProps {
   references?: Reference[];
   className?: string;
   style?: CSSProperties;
+  /** Called with each run as it opens, which with `src` or `run` may still be growing. */
   onLoad?: (run: Run) => void;
+  /** Called with why the settings, the run or a reference could not be shown whole. */
   onError?: (error: Error) => void;
 }
 
@@ -267,6 +269,7 @@ export function RunOverlay({
   highlight,
   forceColoured,
   inspecting,
+  inspectable = true,
   narrow,
   references = [],
   hiddenReferences = [],
@@ -279,6 +282,8 @@ export function RunOverlay({
   forceColoured: boolean;
   /** Whether the inspector is open, whose width the overlay leaves free. */
   inspecting: boolean;
+  /** Whether a click inspects a part, which the overlay then says. */
+  inspectable?: boolean;
   /** Whether the viewer is narrow, as on a phone, where the overlay is a band. */
   narrow: boolean;
   /** References listed under the colours, each a switch. */
@@ -347,7 +352,7 @@ export function RunOverlay({
       {legend}
       {referenceLegend}
       <p style={{ margin: "0.6rem 0 0", color: colors.highlight }}>
-        {highlighted ?? "click a point, segment, anchor or wing to inspect it"}
+        {highlighted ?? (inspectable && "click a point, segment, anchor or wing to inspect it")}
       </p>
     </div>
   );
@@ -620,6 +625,7 @@ export function Toolbar({ actions, press, note, provenance, theme, narrow, besid
 function derivedOf(run: Run) {
   return {
     run,
+    complete: run.complete,
     span: framing(run.frames[0]).span,
     kiteSpan: framing(run.frames[0], kitePoints(run)).span,
     forces: runForces(run),
@@ -642,6 +648,8 @@ function cycleMarks(run: Run): number[] {
 /** What drawing a run needs at one moment of its growth. */
 interface RunNow {
   run: Run;
+  /** Whether the run is whole. */
+  complete: boolean;
   span: number;
   kiteSpan: number;
   /** The forces drawn as arrows of which one so far is not zero. */
@@ -813,32 +821,41 @@ function LoadedRun({
 }: LoadedRunProps) {
   const { theme, controls } = settings;
   const derived = useMemo(() => derivedOf(run), [run, run.complete]);
-  const quantities = useSameQuantities(
-    informativeQuantities(derived.candidates, controls.open_panels),
-  );
+  const informative = informativeQuantities(derived.candidates, controls.open_panels);
+  const quantities = useMemo(() => informative, [derived, quantityIds(informative)]);
   const now = runNow(derived, quantities, referenceNames, controls.line_colours);
   const { arrows, grades, times, path } = now;
   const [openedOn] = useState(now);
   const opening = useMemo(() => openingView(openedOn, controls), [openedOn, controls]);
   const { single } = run;
+  const moving = !single;
 
-  const [initial] = useState(() => resolveView(initialView, now, opening));
-  const [own, setOwn] = useState(initial.view);
-  const controlled = given === undefined ? null : resolveView(given, now, opening);
-  const view = controlled?.view ?? own;
-  const dropped = (controlled ?? initial).dropped.join(", ");
+  const [opensOn] = useState(initialView);
+  const [changed, setChanged] = useState<Partial<ViewerView>>({});
+  // Any camera the view leaves open frames the flight as far as it had come on opening.
+  const context = { ...now, path: openedOn.path };
+  const initial = resolveView(opensOn, context, opening);
+  const resolved = given === undefined ? initial : resolveView(given, context, opening);
+  const asked = given === undefined ? { ...initial.view, ...changed } : resolved.view;
+  const view: ViewerView = {
+    ...asked,
+    selection: useSame(asked.selection),
+    panels: useSame(asked.panels),
+    hiddenReferences: useSame(asked.hiddenReferences),
+  };
+  const dropped = resolved.dropped.join(", ");
   useEffect(() => {
-    if (dropped) {
-      console.warn(`SymAWEViewer dropped from the view what this run cannot show: ${dropped}`);
-    }
-  }, [dropped]);
+    if (!dropped) return;
+    const yet = run.complete ? "" : " yet";
+    console.warn(`SymAWEViewer dropped from the view what this run cannot show${yet}: ${dropped}`);
+  }, [dropped, run.complete]);
 
   const latest = useRef(view);
   latest.current = view;
   const change = (patch: Partial<ViewerView>) => {
     const next = { ...latest.current, ...patch };
     latest.current = next;
-    if (given === undefined) setOwn(next);
+    if (given === undefined) setChanged((before) => ({ ...before, ...patch }));
     onViewChange?.(next);
   };
 
@@ -855,11 +872,10 @@ function LoadedRun({
     times,
     complete: run.complete,
     frame: current,
-    playing: view.playing,
+    playing: view.playing && moving,
     speed: view.speed,
     onFrame: moveTo,
   });
-  const moving = !single;
   const step = (direction: 1 | -1) => {
     moveTo(stepFrame(times, nearestFrame(times, latest.current.time), direction), true);
   };
@@ -898,15 +914,16 @@ function LoadedRun({
   const { low = 0, high = 0 } = lines ?? {};
   const segmentColors = useMemo(
     () => (lines ? lineColors(lines.row(current), { low, high }, theme.forces) : undefined),
-    [lines, current, low, high, theme.forces],
+    [lines, current, low, high, theme.forces, run.length],
   );
   const timed = Boolean(run.column("time"));
+  const initialCamera = useSame(initial.view.camera);
   const startingCamera = useMemo(
     () =>
-      initial.view.camera.mode === view.camera.mode
-        ? initial.view.camera
+      initialCamera.mode === view.camera.mode
+        ? initialCamera
         : openingCamera(now, view.camera.mode),
-    [initial, derived, run.length, view.camera.mode],
+    [initialCamera, derived, run.length, view.camera.mode],
   );
   const moved = JSON.stringify(view.camera) !== JSON.stringify(startingCamera);
   const resetCamera = () => change({ camera: startingCamera });
@@ -934,6 +951,7 @@ function LoadedRun({
       highlight={highlight}
       forceColoured={lines !== null}
       inspecting={selected !== null}
+      inspectable={controls.inspector}
       narrow={narrow}
       references={references}
       hiddenReferences={view.hiddenReferences}
@@ -1080,7 +1098,8 @@ interface LoadedSettings {
 
 /**
  * The settings `source` gives, resolved at once where it is a built-in or the settings
- * themselves and fetched where it is a URL, or why they were refused.
+ * themselves and fetched where it is a URL, those given before until then, or why they
+ * were refused.
  */
 function useSettings(source?: SettingsSource): LoadedSettings {
   const key = typeof source === "string" ? source : JSON.stringify(source ?? {});
@@ -1107,17 +1126,20 @@ function useSettings(source?: SettingsSource): LoadedSettings {
       live = false;
     };
   }, [url]);
-  if (!url) return now;
-  return fetched?.url === url ? fetched : {};
+  const shown = useRef<LoadedSettings>({});
+  if (!url) shown.current = now;
+  else if (fetched?.url === url) shown.current = fetched;
+  return shown.current;
 }
 
-/** `quantities`, as the same array while their ids stay the same. */
-function useSameQuantities(quantities: Quantity[]): Quantity[] {
-  const kept = useRef(quantities);
-  const ids = (list: Quantity[]) => list.map(({ id }) => id).join();
-  if (ids(kept.current) !== ids(quantities)) kept.current = quantities;
+/** `value`, as the same object while it holds the same JSON. */
+function useSame<T>(value: T): T {
+  const kept = useRef(value);
+  if (JSON.stringify(kept.current) !== JSON.stringify(value)) kept.current = value;
   return kept.current;
 }
+
+const quantityIds = (quantities: Quantity[]) => quantities.map(({ id }) => id).join();
 
 /** Renders again each time `run` grows or ends. */
 function useGrowth(run?: Run) {

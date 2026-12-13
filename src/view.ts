@@ -4,6 +4,7 @@ import { anchorPoints, kitePoints, partRow, type Part, type PartKind } from "./p
 import { prefersReducedMotion, SPEEDS } from "./playback";
 import {
   defaultPanels,
+  distinctPanels,
   findQuantity,
   nearestFrame,
   type Quantity,
@@ -60,6 +61,8 @@ export type PartialView = Partial<Omit<ViewerView, "camera" | "forces">> & {
 /** What a view is checked against: a run and what the viewer derives from it. */
 export interface ViewContext {
   run: Run;
+  /** Whether the run was whole when this was taken. */
+  complete: boolean;
   /** The time of each frame, as `runTimes` gives them. */
   times: Float64Array;
   quantities: Quantity[];
@@ -159,12 +162,12 @@ export function letGo({ position, target }: CameraView, kite: ViewPoint): Camera
  * flight, or following the kite where the run is still growing.
  */
 export function openingView(context: ViewContext, controls: Controls): ViewerView {
-  const { run, times, quantities, path } = context;
+  const { run, complete, times, quantities, path } = context;
   return {
     time: times[0],
     playing: controls.play && !run.single && !prefersReducedMotion(),
     speed: 1,
-    camera: openingCamera(context, path && !run.complete ? "follow" : "free"),
+    camera: openingCamera(context, path && !complete ? "follow" : "free"),
     selection: null,
     panels: defaultPanels(quantities, controls.open_panels),
     panelsOpen: controls.panels === "open",
@@ -211,9 +214,7 @@ const CHECKS: { [Field in keyof ViewerView]: Check<ViewerView[Field]> } = {
       if (!found) drop(`panel ${String(id)}`);
       return found;
     };
-    return (given as unknown[][])
-      .map((panel) => panel.filter(has) as string[])
-      .filter((panel) => panel.length > 0);
+    return distinctPanels((given as unknown[][]).map((panel) => panel.filter(has) as string[]));
   },
   panelsOpen: isBoolean,
   lines: (given, { grades }) =>
@@ -242,20 +243,22 @@ const CHECKS: { [Field in keyof ViewerView]: Check<ViewerView[Field]> } = {
   },
 };
 
-function checkCamera(given: unknown, context: ViewContext, opening: ViewerView) {
+function checkCamera(
+  given: unknown,
+  context: ViewContext,
+  { camera: opening }: ViewerView,
+  drop: (what: string) => void,
+): CameraView | undefined {
   if (!isRecord(given)) return undefined;
-  const mode =
-    given.mode === "free" || (given.mode === "follow" && context.path)
-      ? given.mode
-      : opening.camera.mode;
-  const fallback = mode === opening.camera.mode ? opening.camera : openingCamera(context, mode);
-  const point = (value: unknown, otherwise: ViewPoint) =>
-    isPoint(value) ? (value.map(toMillimetre) as ViewPoint) : otherwise;
-  return {
-    mode,
-    position: point(given.position, fallback.position),
-    target: point(given.target, fallback.target),
-  };
+  const { mode = opening.mode } = given;
+  if (mode !== "free" && !(mode === "follow" && context.path)) return undefined;
+  const camera = { ...(mode === opening.mode ? opening : openingCamera(context, mode)) };
+  for (const end of ["position", "target"] as const) {
+    const point = given[end];
+    if (isPoint(point)) camera[end] = point.map(toMillimetre) as ViewPoint;
+    else if (point !== undefined) drop(`camera.${end}`);
+  }
+  return camera;
 }
 
 /**
@@ -273,8 +276,9 @@ export function resolveView(
   const dropped: string[] = [];
   const drop = (what: string) => dropped.push(what);
   for (const [field, value] of Object.entries(given)) {
-    const check = CHECKS[field as keyof ViewerView] as Check<unknown> | undefined;
-    const checked = check?.(value, context, opening, drop);
+    if (value === undefined) continue;
+    const check = Object.hasOwn(CHECKS, field) && CHECKS[field as keyof ViewerView];
+    const checked = check ? (check as Check<unknown>)(value, context, opening, drop) : undefined;
     if (checked === undefined) drop(field);
     else Object.assign(view, { [field]: checked });
   }

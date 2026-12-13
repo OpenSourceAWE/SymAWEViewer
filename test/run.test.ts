@@ -1,13 +1,25 @@
-import { RecordBatchStreamWriter, type Table } from "apache-arrow";
+import {
+  Field,
+  Float64,
+  Int64,
+  List,
+  RecordBatchStreamWriter,
+  Table,
+  tableToIPC,
+  vectorFromArray,
+  type DataType,
+} from "apache-arrow";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LineGrades } from "../src/lines";
 import { arrowScale, partQuantities, runForces, runQuantities, runTimes } from "../src/quantities";
 import { decodeRun, loadRun, openRun, streamRun, type Run, type RunRow } from "../src/run";
-import { fixture, growingV3Run, growTo, V3_RUN, v3Table } from "./fixtures";
+import { fixture, growingV3Run, growTo, runOfTable, V3_RUN, v3Table } from "./fixtures";
 
 const whole = decodeRun(fixture(V3_RUN));
 const log = v3Table();
 const FRAMES = log.numRows;
+/** The bytes before the stream an Arrow file holds: its magic, padded. */
+const ARROW_MAGIC = 8;
 
 /** Frame `frame` of the V3 log as a host hands it over: plain numbers and arrays. */
 function rowOf(frame: number): RunRow {
@@ -36,6 +48,17 @@ function frameStream(table: Table): Uint8Array {
     writer.write(table.slice(frame, frame + 1).batches[0]);
   }
   return writer.finish().toUint8Array(true);
+}
+
+/** Where the schema message opening the Arrow stream `bytes` ends. */
+const schemaEnd = (bytes: Uint8Array) =>
+  8 + new DataView(bytes.buffer, bytes.byteOffset).getInt32(4, true);
+
+/** A stream of the V3 log's schema, then the LZ4-compressed batches of another file. */
+function compressedStream(): Blob {
+  const schema = tableToIPC(log, "stream");
+  const batches = fixture("lz4_compressed.arrow").slice(ARROW_MAGIC);
+  return new Blob([schema.slice(0, schemaEnd(schema)), batches.slice(schemaEnd(batches))]);
 }
 
 /** Resolves once `run` has ended, whole or not. */
@@ -136,6 +159,15 @@ describe("a run a host fills with plain frames", () => {
     expect(run.length).toBe(1);
   });
 
+  it("refuses a frame with fewer positions on any axis than the structure has points", () => {
+    for (const axis of ["X", "Y", "Z"]) {
+      const run = openRun(log.schema, "sim");
+      expect(() => run.append({ ...rowOf(0), [axis]: [1, 2] })).toThrow(
+        "sim frames carry 2 positions but its topology has 44 points",
+      );
+    }
+  });
+
   it("keeps and announces the frames before one it refuses", () => {
     const run = openRun(log.schema, "sim");
     const heard = vi.fn();
@@ -162,6 +194,33 @@ describe("a run a host fills with plain frames", () => {
     run.end();
     expect(heard).toHaveBeenCalledTimes(3);
     expect(gone).not.toHaveBeenCalled();
+  });
+});
+
+describe("a log with lists other than plain numbers", () => {
+  /** The V3 log with `extra`, a list of two `type`s per frame, its first rows as `rows`. */
+  function withExtra(type: DataType, ...rows: unknown[]): Run {
+    const all = Array.from({ length: FRAMES }, (_, frame) => rows[Math.min(frame, rows.length - 1)]);
+    const extra = vectorFromArray(all, new List(new Field("item", type)));
+    return runOfTable(log.assign(new Table({ extra })));
+  }
+
+  it("reads a list of 64-bit integers as the numbers they are", () => {
+    expect(Array.from(withExtra(new Int64(), [3n, 4n]).column("extra")!.row(5))).toEqual([3, 4]);
+  });
+
+  it("reads an element the log left null as not a number", () => {
+    const gapped = withExtra(new Float64(), [1, null]);
+    expect(Array.from(gapped.column("extra")!.row(5))).toEqual([1, NaN]);
+  });
+
+  it("names the column and frame of a list the log left null", () => {
+    expect(() => withExtra(new Float64(), null, [1, 2])).toThrow(
+      'run frame 0 has no value in column "extra"',
+    );
+    expect(() => withExtra(new Float64(), [1, 2], null)).toThrow(
+      'run frame 1 needs 2 numbers in column "extra"',
+    );
   });
 });
 
@@ -232,6 +291,30 @@ describe("a run streamed from a URL", () => {
     const bytes = frameStream(log);
     vi.stubGlobal("fetch", async () => new Response(bytes.subarray(0, bytes.length >> 1)));
     await expect(loadRun("https://example.org/broken.arrows")).rejects.toThrow();
+  });
+
+  it("says in plain words that a compressed run cannot be read", async () => {
+    vi.stubGlobal("fetch", async () => new Response(compressedStream()));
+    await expect(loadRun("https://example.org/lz4.arrows")).rejects.toThrow(
+      /lz4\.arrows is compressed.*uncompressed Arrow only/,
+    );
+  });
+
+  it("names the URL of a response that holds no Arrow at all", async () => {
+    for (const body of ["", "<!doctype html><p>not found, though the status says 200</p>"]) {
+      vi.stubGlobal("fetch", async () => new Response(body));
+      await expect(loadRun("https://example.org/missing.arrow")).rejects.toThrow(
+        "could not read https://example.org/missing.arrow as Arrow",
+      );
+    }
+  });
+
+  it("rejects with the signal's own reason when aborted before the schema arrives", async () => {
+    servedSlowly(frameStream(log), 8);
+    const download = new AbortController();
+    const opening = streamRun("https://example.org/live.arrows", { signal: download.signal });
+    setTimeout(() => download.abort());
+    await expect(opening).rejects.toMatchObject({ name: "AbortError" });
   });
 
   it("stops downloading and ends when its signal aborts", async () => {

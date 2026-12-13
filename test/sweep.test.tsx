@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
+import { vectorFromArray } from "apache-arrow";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -12,7 +13,7 @@ import {
 } from "../src/SweepView";
 import { DEFAULT_THEME } from "../src/settings";
 import { runQuantities } from "../src/quantities";
-import { runOfTable, v3Table } from "./fixtures";
+import { listColumn, runOfTable, v3Table, withColumns } from "./fixtures";
 
 const log = v3Table();
 
@@ -56,6 +57,18 @@ describe("sweepQuantities", () => {
     expect(force.label).toBe("winch force");
     expect(force.values).toHaveLength(7);
     expect(force.values[6]).toBeNaN();
+  });
+
+  it("leaves out a quantity no run holds at its last frame, such as a cycle's average", () => {
+    const frames = Array.from({ length: 61 }, (_, frame) => frame);
+    const pumping = withColumns({
+      time: vectorFromArray(Float64Array.from(frames)),
+      v_reelout: listColumn(frames.map((frame) => [frame % 20 < 10 ? 2 : -2])),
+    });
+    expect(runQuantities(pumping).map(({ id }) => id)).toContain("cycle_power");
+    const ids = sweepQuantities([{ parameters: { wind: 8 }, run: pumping }]).map(({ id }) => id);
+    expect(ids).toContain("power");
+    expect(ids).not.toContain("cycle_power");
   });
 });
 

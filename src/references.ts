@@ -39,7 +39,7 @@ export interface LoadedReference {
 }
 
 /** `path` as a reference named `name`; refused where its lengths or times do not fit. */
-export function pathReference(name: string, { times, positions }: ReferencePath): LoadedReference {
+function pathReference(name: string, { times, positions }: ReferencePath): LoadedReference {
   if (times.length === 0 || positions.length !== times.length * 3) {
     throw new Error(
       `reference ${name} has ${times.length} times and ${positions.length} position ` +
@@ -54,7 +54,7 @@ export function pathReference(name: string, { times, positions }: ReferencePath)
 }
 
 /** `run` as a reference named `name`; refused where it has no kite. */
-export function runReference(name: string, run: Run): LoadedReference {
+function runReference(name: string, run: Run): LoadedReference {
   const path = kitePath(run);
   if (!path) throw new Error(`reference ${name} is a run with no kite to follow`);
   const times = runTimes(run).values;
@@ -62,7 +62,7 @@ export function runReference(name: string, run: Run): LoadedReference {
 }
 
 /** `reference` fetched or decoded where it needs to be, ready to draw. */
-export async function loadReference(
+async function loadReference(
   reference: Reference,
   fetchOptions?: RequestInit,
 ): Promise<LoadedReference> {

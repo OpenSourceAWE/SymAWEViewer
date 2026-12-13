@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { ForceControls, lineGradient, NO_FORCES_SHOWN } from "../src/ForceControls";
 import { LineGrades, type LineGrade, type LineGradeId } from "../src/lines";
+import { segmentLengthAt } from "../src/quantities";
 import { lineColors } from "../src/Structure";
 import { DEFAULT_THEME, resolveSettings, type ForceColours } from "../src/settings";
 import { decodeRun, type Run } from "../src/run";
@@ -100,6 +101,15 @@ describe("the grades of the V3 run", () => {
     expect(Math.min(...sorted(peak))).toBe(0);
   });
 
+  it("keeps a segment's peak through a frame whose force the log does not know", () => {
+    const at = names.indexOf("1_seg_6");
+    const forces = rows("spring_force").map((row) => Array.from(row));
+    const before = lineGrade(run, "peak")!.row(30)[at];
+    forces[3][at] = NaN;
+    const gapped = withLists({ spring_force: forces });
+    expect(lineGrade(gapped, "peak")!.row(30)[at]).toBeCloseTo(before, 9);
+  });
+
   it("marks a segment slack where it carries no tension", () => {
     const slack = lineGrade(run, "slack")!;
     const forces = rows("spring_force")[30];
@@ -190,6 +200,38 @@ describe("what a run without forces offers", () => {
     const steady = lineGrade(oneFrameWith({ spring_force: filled(segmentCount, 5) }), "force")!;
     expect([steady.low, steady.high]).toEqual([5, 5]);
     expectRgb(lineColors(steady.row(0), steady, colours).subarray(0, 3), colours.unloaded);
+  });
+});
+
+describe("a run whose lines only push", () => {
+  const pushed = filled(segmentCount).map((_, i) => -100 - i);
+  const force = lineGrade(oneFrameWith({ spring_force: pushed }), "force")!;
+
+  it("tops its scale at the largest compression, coloured as the most compressive", () => {
+    const largest = 100 + segmentCount - 1;
+    expect([force.low, force.high]).toEqual([0, largest]);
+    const colors = lineColors(force.row(0), force, colours);
+    expectRgb(colors.subarray((segmentCount - 1) * 6), mostCompressive);
+  });
+});
+
+describe("a winch that never logged its tether's length", () => {
+  it("leaves the segments' strain against their own rest length", () => {
+    const unfilled = withLists({ l_tether: rows("l_tether").map(() => [0]) });
+    const at = names.indexOf("1_seg_6");
+    const rest = columnValues<number>(run.topology.segments, "rest_length")[at];
+    const length = segmentLengthAt(run, at)(30);
+    expect(lineGrade(unfilled, "strain")!.row(30)[at]).toBeCloseTo(length / rest - 1, 9);
+  });
+
+  it("leaves a gap, not a strain, where one frame's length is missing", () => {
+    const gappy = withLists({
+      l_tether: rows("l_tether").map((row, frame) => (frame === 30 ? [NaN] : Array.from(row))),
+    });
+    const strain = lineGrade(gappy, "strain")!;
+    const at = names.indexOf("1_seg_6");
+    expect(strain.row(30)[at]).toBeNaN();
+    expect(strain.row(29)[at]).not.toBeNaN();
   });
 });
 

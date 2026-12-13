@@ -25,12 +25,13 @@ export interface InspectorProps {
 }
 
 /** The width of the inspector, which chrome beside it leaves free. */
-export const INSPECTOR_WIDTH = "17rem";
+export const INSPECTOR_WIDTH = "18.5rem";
 
 const placeStyle: CSSProperties = {
   position: "absolute",
   top: "0.75rem",
   right: "0.75rem",
+  boxSizing: "border-box",
   width: INSPECTOR_WIDTH,
   maxWidth: "calc(100% - 1.5rem)",
   maxHeight: "calc(100% - 1.5rem)",

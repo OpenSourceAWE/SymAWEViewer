@@ -68,7 +68,7 @@ describe("arrows of any run", () => {
     expect(arrowScale(arrows, 10) * arrows[0].largest).toBeCloseTo(5, 6);
   });
 
-  it("sizes the V3 run's arrows to its kite, not to its tether", () => {
+  it("frames the V3 kite apart from its tether", () => {
     const kite = framing(run.frames[0], kitePoints(run)).span;
     expect(kite).toBeCloseTo(8.9, 1);
     expect(framing(run.frames[0]).span).toBeGreaterThan(10 * kite);

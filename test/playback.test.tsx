@@ -11,6 +11,7 @@ import {
 import {
   defaultPanels,
   partQuantities,
+  Quantity,
   runForces,
   runQuantities,
   runTimes,
@@ -20,6 +21,7 @@ import { LineGrades } from "../src/lines";
 import { Inspector } from "../src/Inspector";
 import { FlightReadout, readoutValues } from "../src/Readout";
 import { DEFAULT_SETTINGS, resolveSettings, type Controls } from "../src/settings";
+import { Series } from "../src/series";
 import { RunPanels } from "../src/TimePanel";
 import { decodeRun } from "../src/run";
 import { fixture, runOfTable, V3_RUN, v3Table } from "./fixtures";
@@ -59,6 +61,14 @@ describe("stepFrame", () => {
     const sparse = Float64Array.of(0, 5, 10);
     expect(stepFrame(sparse, 0, 1)).toBe(1);
     expect(stepFrame(sparse, 2, -1)).toBe(1);
+  });
+
+  it("steps past frames logged at the same time", () => {
+    const repeated = Float64Array.of(0, 5, 5, 10);
+    expect(stepFrame(repeated, 3, -1)).toBe(2);
+    expect(stepFrame(repeated, 2, -1)).toBe(0);
+    expect(stepFrame(repeated, 0, 1)).toBe(2);
+    expect(stepFrame(repeated, 2, 1)).toBe(3);
   });
 });
 
@@ -112,10 +122,12 @@ describe("the kite's path", () => {
     const members = kitePoints(run);
     expect(members).toHaveLength(20);
     expect(path).toHaveLength(run.frames.length * 3);
-    const frame = run.frames[30];
-    const meanZ = members.reduce((sum, point) => sum + frame.z[point], 0) / members.length;
-    expect(path[30 * 3 + 2]).toBeCloseTo(meanZ, 3);
-    expect(meanZ).toBeGreaterThan(100);
+    run.frames.forEach((frame, i) => {
+      [frame.x, frame.y, frame.z].forEach((axis, j) => {
+        const mean = members.reduce((sum, point) => sum + axis[point], 0) / members.length;
+        expect(path[i * 3 + j]).toBeCloseTo(mean, 3);
+      });
+    });
   });
 
   it("gives the kite's height and speed as quantities", () => {
@@ -142,6 +154,17 @@ describe("FlightReadout", () => {
     expect(html).toContain("3.00 s");
     expect(html).toContain(`${valueOf("kite_speed", 60).toFixed(1)} m/s`);
     expect(html).toContain("color:#505880");
+  });
+
+  it("reads the force of every winch together, as the power beside it does", () => {
+    const winches = [1000, 9000].map(
+      (force, i) =>
+        new Quantity(
+          { id: `winch_force/${i}`, column: "winch_force", label: "winch force", unit: "N" },
+          Series.of([force]),
+        ),
+    );
+    expect(readoutValues(winches, 0)).toEqual([{ label: "force", unit: "kN", value: "10.00" }]);
   });
 
   it("leaves out what the run does not carry", () => {
