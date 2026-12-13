@@ -59,7 +59,7 @@ The viewer shows a run while it is being produced, so a visitor watches the kite
 
 <!-- example: public/examples/stream.html -->
 
-While it grows, the viewer plays from the first frame. Playback holds at the newest frame rather than looping, and while it plays there it moves with each frame that arrives: a slow simulation is watched live, and a fast one plays at real time until you seek to its end. The panels and the scrubber extend, the readout and trail keep up, and the inspector, pinned panels and CSV cover what has arrived. The line colours span the values so far, so a scale widens as larger ones arrive. The camera opens on the first frame and stays where it is. Once the run ends it loops like any other.
+While it grows, the viewer plays from the first frame. Playback holds at the newest frame rather than looping, and while it plays there it moves with each frame that arrives: a slow simulation is watched live, and a fast one plays at real time until you seek to its end. The panels and the scrubber extend, the readout and trail keep up, and the inspector, pinned panels and CSV cover what has arrived. The line colours span the values so far, so a scale widens as larger ones arrive. The camera opens following the kite, or on the first frame where the run has no kite, and "whole flight" frames what has arrived so far. Once the run ends it loops like any other.
 
 A frame whose columns, or whose lists' lengths, differ from the first frame's is refused: `append` throws and the run keeps what it had. A stream that breaks off keeps the frames that arrived and goes to `onError`. Appending a frame costs the same however long the run already is.
 
@@ -137,7 +137,7 @@ A run logging `winch_force` and `v_reelout` also gets pumping power, the force t
 
 ## Settings
 
-Everything about the viewer's look, and which of its controls it shows, is one settings object, in YAML or JSON: the scene, ground, grid and fog, the line widths, the colours of the structure, the forces and the panels, the fonts, and switches for play, follow, the line colours and force toggles, the inspector, the legend, the readout, the view of the kite in its own frame, CSV and the panels a run opens on. symawe.com's look is the default. `settings` takes one of three things:
+Everything about the viewer's look, and which of its controls it shows, is one settings object, in YAML or JSON: the scene, ground, grid and fog, the line widths, the colours of the structure, the forces and the panels, the fonts, and switches for play, follow and whole flight, reset view, the line colours and force toggles, the inspector, the legend, the readout, the view of the kite in its own frame, CSV and the panels a run opens on. symawe.com's look is the default. `settings` takes one of three things:
 
 - **A built-in, by name**: `"symawe"`, the default, or `"dark"`. The three.js example below uses `"dark"` to sit beside a dark scene.
 - **A file, by URL**: the plain page below loads this one, which widens the grid and hides the panels.
@@ -179,6 +179,6 @@ The standalone build carries its own three.js, separate from yours. The two neve
 
 ## The boundary
 
-The viewer owns everything inside its box. It opens the camera on the kite or the structure, orbits, pans and zooms under the pointer, plays the run, inspects what is clicked and draws its own panels, overlay, legend and error. Of that state, what it shows is the view: `view` and `initialView` set it and `onViewChange` reports it. Nothing else reaches the host and no other prop sets it.
+The viewer owns everything inside its box. It opens the camera on the whole flight, follows the kite, orbits, pans and zooms towards the pointer, returns to where it started, plays the run, inspects what is clicked and draws its own panels, overlay, legend and error. Of that state, what it shows is the view: `view` and `initialView` set it and `onViewChange` reports it. Nothing else reaches the host and no other prop sets it.
 
 The host owns everything outside: where the box goes and how large it is, which run it shows and in which settings, and the page around it. A button of the host's goes into the viewer's toolbar through `actions`, drawn in the viewer's theme, rather than over the scene. Software that builds something other than a run viewer can put `Structure`, the kite alone as a `@react-three/fiber` object, into a `Canvas` of its own.

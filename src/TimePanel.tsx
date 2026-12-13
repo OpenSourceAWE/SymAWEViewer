@@ -22,7 +22,7 @@ import { buttonStyle, plainButton, selectStyle, themeBorder, themeFont } from ".
 import { framesWithin, type LoadedReference } from "./references";
 import { DEFAULT_SETTINGS, DEFAULT_THEME, type Controls, type Theme } from "./settings";
 import type { Run } from "./run";
-import { Series } from "./series";
+import { framePieces, Series } from "./series";
 
 /** The colour of line `line` of a panel. */
 export function seriesColor(theme: Theme, line: number): string {
@@ -164,18 +164,6 @@ export function valueRange(series: ArrayLike<number>[]): [number, number] {
   return paddedRange(series.map((values) => Series.of(values).range));
 }
 
-/** Frames per piece of a line; a piece is drawn once it is whole, however the run grows. */
-const PIECE_FRAMES = 256;
-
-/** The first and last frame of each piece of a line from `first` to `last`, joining the next. */
-function pieces(first: number, last: number): [number, number][] {
-  const count = Math.max(1, Math.ceil((last - first) / PIECE_FRAMES));
-  return Array.from({ length: count }, (_, i) => [
-    first + i * PIECE_FRAMES,
-    Math.min(first + (i + 1) * PIECE_FRAMES, last),
-  ]);
-}
-
 interface LinePieceProps {
   quantity: Quantity;
   times: Float64Array;
@@ -255,7 +243,7 @@ function PanelLines({
     return (
       <g key={quantity.id} data-series={quantity.id} data-reference={reference}>
         <g transform={`matrix(${scales} ${x(start)} ${y(base)})`}>
-          {pieces(first, last).map(([from, to]) => (
+          {framePieces(first, last).map(([from, to]) => (
             <LinePiece
               key={from}
               quantity={quantity}
@@ -780,7 +768,7 @@ export function RunPanels({
               title="save the panels' quantities over time as CSV"
               disabled={lines.flat().length === 0}
               onClick={saveCsv}
-              style={buttonStyle(theme)}
+              style={buttonStyle(theme, false, lines.flat().length > 0)}
             >
               CSV
             </button>

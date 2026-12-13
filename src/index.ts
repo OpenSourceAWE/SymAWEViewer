@@ -117,7 +117,6 @@ export {
   SPEEDS,
   STEP_SECONDS,
   stepFrame,
-  TRAIL_SECONDS,
   trailStart,
 } from "./playback";
 export {

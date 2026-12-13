@@ -74,11 +74,13 @@ import {
 import { decodeRun, streamRun, type Run, type RunProvenance } from "./run";
 import { isRecord } from "./topology";
 import {
+  FIELD_OF_VIEW,
   kiteAt,
+  letGo,
+  openingCamera,
   openingView,
   resolveView,
   threePoint,
-  toggleFollow,
   type CameraView,
   type PartialView,
   type ViewerView,
@@ -360,8 +362,8 @@ export function RunOverlay({
 const speedLabel = (speed: number) => `${speed < 0 ? "◀ " : ""}${Math.abs(speed)}×`;
 
 /**
- * Play or pause, the playback speed, following the kite and showing the body view, those
- * `settings` show.
+ * Play or pause, the playback speed, following the kite or showing the whole flight,
+ * resetting the camera, and showing the body view, those `settings` show.
  */
 function Transport({
   playing,
@@ -370,6 +372,9 @@ function Transport({
   onSpeed,
   follow,
   onFollow,
+  onWholeFlight,
+  moved,
+  onReset,
   bodyShown,
   onBodyShown,
   settings,
@@ -381,6 +386,10 @@ function Transport({
   /** Whether the camera follows the kite, or undefined for a run with no kite. */
   follow?: boolean;
   onFollow: () => void;
+  onWholeFlight: () => void;
+  /** Whether the camera stands anywhere but where it started. */
+  moved: boolean;
+  onReset: () => void;
   /** Whether the body view is shown, or undefined where it is not for the user to choose. */
   bodyShown?: boolean;
   onBodyShown: (shown: boolean) => void;
@@ -421,6 +430,26 @@ function Transport({
           style={buttonStyle(theme, follow)}
         >
           follow kite
+        </button>
+      )}
+      {controls.follow && follow !== undefined && (
+        <button
+          type="button"
+          aria-pressed={!follow}
+          onClick={onWholeFlight}
+          style={buttonStyle(theme, !follow)}
+        >
+          whole flight
+        </button>
+      )}
+      {controls.reset_view && (
+        <button
+          type="button"
+          disabled={!moved}
+          onClick={onReset}
+          style={buttonStyle(theme, false, moved)}
+        >
+          reset view
         </button>
       )}
       {bodyShown !== undefined && (
@@ -596,6 +625,7 @@ export function Toolbar({ actions, press, note, provenance, theme, narrow, besid
 function derivedOf(run: Run) {
   return {
     run,
+    complete: run.complete,
     span: framing(run.frames[0]).span,
     kiteSpan: framing(run.frames[0], kitePoints(run)).span,
     forces: runForces(run),
@@ -618,6 +648,8 @@ function cycleMarks(run: Run): number[] {
 /** What drawing a run needs at one moment of its growth. */
 interface RunNow {
   run: Run;
+  /** Whether the run is whole. */
+  complete: boolean;
   span: number;
   kiteSpan: number;
   /** The forces drawn as arrows of which one so far is not zero. */
@@ -671,6 +703,8 @@ interface RunSceneProps {
   backwards: boolean;
   camera: CameraView;
   onCamera: (camera: CameraView) => void;
+  /** Called on a double-click; none to ignore it. */
+  onDoubleClick?: () => void;
   /** What the structure highlights and colours, and what a click on it does. */
   marks: StructureMarks;
   shownForces: ForcesShown;
@@ -689,6 +723,7 @@ function RunScene({
   backwards,
   camera,
   onCamera,
+  onDoubleClick,
   marks,
   shownForces,
   references,
@@ -702,15 +737,19 @@ function RunScene({
     ends: arrowEnds(run, force, frame, metresPerNewton),
   }));
   const kiteNow = path && threePoint(kiteAt(path, frame));
+  const { seconds } = scene.trail;
+  const trailFrom = trailStart(times, cleared, frame, seconds, backwards);
+  const trailUntil = seconds === null ? (backwards ? 0 : times.length - 1) : frame;
   return (
     <Canvas
       flat
       camera={{
-        fov: 45,
+        fov: FIELD_OF_VIEW,
         near: 0.1,
         far: sceneDepth(scene, span),
       }}
       style={orbit ? undefined : { touchAction: "pan-y" }}
+      onDoubleClick={onDoubleClick}
     >
       <color attach="background" args={[scene.sky]} />
       {scene.fog && <fog attach="fog" args={[scene.sky, scene.fog.near, scene.fog.far]} />}
@@ -728,7 +767,8 @@ function RunScene({
       {path && (
         <Trail
           path={path}
-          from={trailStart(times, cleared, frame, backwards)}
+          from={trailFrom}
+          until={trailUntil}
           to={frame}
           color={scene.trail.colour}
           width={scene.trail.width}
@@ -792,15 +832,18 @@ function LoadedRun({
 
   const [opensOn] = useState(initialView);
   const [changed, setChanged] = useState<Partial<ViewerView>>({});
-  const initial = resolveView(given ?? opensOn, now, opening);
-  const asked = given === undefined ? { ...initial.view, ...changed } : initial.view;
+  // Any camera the view leaves open frames the flight as far as it had come on opening.
+  const context = { ...now, path: openedOn.path };
+  const initial = resolveView(opensOn, context, opening);
+  const resolved = given === undefined ? initial : resolveView(given, context, opening);
+  const asked = given === undefined ? { ...initial.view, ...changed } : resolved.view;
   const view: ViewerView = {
     ...asked,
     selection: useSame(asked.selection),
     panels: useSame(asked.panels),
     hiddenReferences: useSame(asked.hiddenReferences),
   };
-  const dropped = initial.dropped.join(", ");
+  const dropped = resolved.dropped.join(", ");
   useEffect(() => {
     if (!dropped) return;
     const yet = run.complete ? "" : " yet";
@@ -874,6 +917,16 @@ function LoadedRun({
     [lines, current, low, high, theme.forces, run.length],
   );
   const timed = Boolean(run.column("time"));
+  const initialCamera = useSame(initial.view.camera);
+  const startingCamera = useMemo(
+    () =>
+      initialCamera.mode === view.camera.mode
+        ? initialCamera
+        : openingCamera(now, view.camera.mode),
+    [initialCamera, derived, run.length, view.camera.mode],
+  );
+  const moved = JSON.stringify(view.camera) !== JSON.stringify(startingCamera);
+  const resetCamera = () => change({ camera: startingCamera });
   const shownReferences = useMemo(
     () =>
       references.flatMap((reference, index) =>
@@ -929,6 +982,7 @@ function LoadedRun({
             backwards={backwards}
             camera={view.camera}
             onCamera={(camera) => change({ camera })}
+            onDoubleClick={controls.reset_view ? resetCamera : undefined}
             marks={marks}
             shownForces={view.forces}
             references={shownReferences}
@@ -1016,8 +1070,16 @@ function LoadedRun({
             onSpeed={(speed) => change({ speed })}
             follow={path ? view.camera.mode === "follow" : undefined}
             onFollow={() =>
-              change({ camera: toggleFollow(view.camera, kiteAt(path!, current)) })
+              change({
+                camera:
+                  view.camera.mode === "follow"
+                    ? letGo(view.camera, kiteAt(path!, current))
+                    : openingCamera(now, "follow"),
+              })
             }
+            onWholeFlight={() => change({ camera: openingCamera(now, "free") })}
+            moved={moved}
+            onReset={resetCamera}
             bodyShown={body && narrow ? bodyAsked : undefined}
             onBodyShown={setBodyAsked}
             settings={settings}
