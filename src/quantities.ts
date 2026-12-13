@@ -29,11 +29,14 @@ export class Quantity {
   readonly unit: string;
   readonly periodic: boolean;
   readonly of?: string;
+  /** The same in the unit the run logs it in, unconverted; itself where none is given. */
+  readonly logged: Quantity;
   private readonly inPrefix = new Map<string, Quantity>();
 
   constructor(
     { id, column = id, label, unit, periodic = false, of }: QuantityFields,
     private readonly series: Series,
+    logged?: Quantity,
   ) {
     this.id = id;
     this.column = column;
@@ -41,6 +44,7 @@ export class Quantity {
     this.unit = unit;
     this.periodic = periodic;
     this.of = of;
+    this.logged = logged ?? this;
   }
 
   /** One value per frame so far, in `unit`; a view valid until the run grows. */
@@ -64,7 +68,7 @@ export class Quantity {
     if (!shown) {
       const { id, column, label, periodic, of } = this;
       const fields = { id, column, label, unit: `${prefix}${this.unit}`, periodic, of };
-      shown = new Quantity(fields, this.series.map((value) => value / size));
+      shown = new Quantity(fields, this.series.map((value) => value / size), this.logged);
       this.inPrefix.set(prefix, shown);
     }
     return shown;
@@ -313,7 +317,9 @@ function fromColumn(run: Run, spec: ColumnSpec): Quantity[] {
       unit: spec.unit,
       periodic: spec.periodic,
     };
-    return new Quantity(fields, series);
+    const unit = column!.unit ?? spec.logged ?? spec.unit;
+    const values = new Series(run, (frame) => column!.at(frame, element));
+    return new Quantity(fields, series, new Quantity({ ...fields, unit }, values));
   });
 }
 
@@ -700,6 +706,7 @@ type Make = (
   unit: string,
   series: Series,
   periodic?: boolean,
+  logged?: Quantity,
 ) => Quantity;
 
 /** The column every quantity of `part` belongs to. */
@@ -711,8 +718,8 @@ function partColumn(part: Part): string {
 function quantityMaker(part: Part): Make {
   const of = `${part.kind} ${part.name}`;
   const column = partColumn(part);
-  return (key, label, unit, series, periodic = false) =>
-    new Quantity({ id: `${column}/${key}`, column, label, unit, periodic, of }, series);
+  return (key, label, unit, series, periodic = false, logged) =>
+    new Quantity({ id: `${column}/${key}`, column, label, unit, periodic, of }, series, logged);
 }
 
 /** Position and, where the log holds it, velocity and speed of frame slot `slot`. */
@@ -808,6 +815,7 @@ function stretch(
 ) {
   const restLength = new Series(run, rest);
   const stretched = new Series(run, (frame) => length.at(frame) - restLength.at(frame));
+  const ratio = new Series(run, (frame) => strain(length.at(frame), restLength.at(frame)));
   return [
     ...(force ? [make("force", "force", "N", force)] : []),
     make("length", "length", "m", length),
@@ -817,7 +825,9 @@ function stretch(
       "strain",
       "strain",
       "%",
-      new Series(run, (frame) => 100 * strain(length.at(frame), restLength.at(frame))),
+      ratio.map((value) => 100 * value),
+      false,
+      make("strain", "strain", "-", ratio),
     ),
   ];
 }
@@ -944,16 +954,17 @@ function csvField(text: string): string {
 
 /**
  * `quantities` as CSV, one row per frame: a first column of `times` headed `timeHeader`,
- * then a column per quantity headed by its label and unit. A value that is not finite is empty.
+ * then a column per quantity in its logged unit, headed by its label and that unit. A value
+ * that is not finite is empty.
  */
 export function quantitiesCsv(
   times: Float64Array,
   timeHeader: string,
   quantities: Quantity[],
 ): string {
-  const units = quantities.map((quantity) => `${quantityLabel(quantity)} [${quantity.unit}]`);
-  const header = [timeHeader, ...units];
-  const columns = quantities.map(({ values }) => values);
+  const saved = quantities.map(({ logged }) => logged);
+  const header = [timeHeader, ...saved.map((each) => `${quantityLabel(each)} [${each.unit}]`)];
+  const columns = saved.map(({ values }) => values);
   const rows = Array.from(times, (time, frame) =>
     [time, ...columns.map((values) => values[frame])]
       .map((value) => (Number.isFinite(value) ? String(value) : ""))

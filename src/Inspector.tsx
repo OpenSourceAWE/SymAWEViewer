@@ -20,21 +20,22 @@ export interface InspectorProps {
   /** Called with a part the document names beside this one, when it is clicked. */
   onSelect: (part: Part) => void;
   onClose: () => void;
-  /** Whether it is a band to place under the scene rather than in its corner. */
+  /** Whether it is a band to place under the scene rather than a box floating in its corner. */
   band?: boolean;
   /** The default theme where not given. */
   theme?: Theme;
 }
 
 const cornerStyle: CSSProperties = {
-  position: "absolute",
-  left: "4rem",
-  bottom: "0.8rem",
+  float: "left",
+  clear: "left",
   boxSizing: "border-box",
   width: "17.5rem",
-  maxWidth: "calc(100% - 5rem)",
-  maxHeight: "calc(100% - 1.6rem)",
+  maxWidth: "100%",
+  maxHeight: "calc(100% - 9rem)",
+  marginTop: "0.6rem",
   overflowY: "auto",
+  pointerEvents: "auto",
 };
 
 const headStyle: CSSProperties = {

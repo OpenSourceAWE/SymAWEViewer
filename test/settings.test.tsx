@@ -200,7 +200,13 @@ describe("the toolbar", () => {
   });
 
   it("is left out with no action and no button of the viewer's own", () => {
-    expect(renderToStaticMarkup(toolbar([]))).toBe("");
+    const none = (
+      <Toolbar actions={[]} press={() => {}} theme={theme} narrow={false}>
+        {false}
+        {false}
+      </Toolbar>
+    );
+    expect(renderToStaticMarkup(toolbar([])) + renderToStaticMarkup(none)).toBe("");
   });
 });
 

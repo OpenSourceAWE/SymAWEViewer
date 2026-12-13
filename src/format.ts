@@ -54,8 +54,12 @@ export function formatValue(value: number): string {
   return Number.isFinite(value) ? String(Number(value.toPrecision(4))) : "–";
 }
 
-/** `seconds` as minutes and seconds, to a tenth where `tenths`. */
-export function clock(seconds: number, tenths = false): string {
+/** A run shorter than this [s] has tenths on its clock. */
+const TENTHS_BELOW = 60;
+
+/** `seconds` into a run of `duration` [s] as minutes and seconds, with tenths in a short run. */
+export function clock(seconds: number, duration: number): string {
+  const tenths = duration < TENTHS_BELOW;
   const shown = tenths ? Math.floor(seconds * 10 + 1e-6) / 10 : Math.floor(seconds + 1e-6);
   const minutes = Math.floor(shown / 60);
   const rest = (shown - minutes * 60).toFixed(tenths ? 1 : 0);

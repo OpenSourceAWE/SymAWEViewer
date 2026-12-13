@@ -86,7 +86,7 @@ describe("a press on a flying kite", () => {
   function pointerAt(type: string, place: THREE.Vector3): PointerEvent {
     const { camera, size } = store.getState();
     const { x, y } = place.clone().project(camera);
-    const native = new PointerEvent(type, { pointerId: 1 });
+    const native = new PointerEvent(type, { pointerId: 1, isPrimary: true });
     Object.defineProperties(native, {
       offsetX: { value: ((x + 1) / 2) * size.width },
       offsetY: { value: ((1 - y) / 2) * size.height },
@@ -113,6 +113,19 @@ describe("a press on a flying kite", () => {
       const { camera, size } = store.getState();
       const apart = drawnAt(names.indexOf(picked!.name)).project(camera).sub(place.project(camera));
       expect(Math.hypot(apart.x * size.width, apart.y * size.height) / 2).toBeLessThan(1);
+    }
+  });
+
+  it("keeps the selection through a pinch, whichever finger lifts first", () => {
+    const { domElement } = store.getState().gl;
+    const finger = (type: string, pointerId: number) =>
+      new PointerEvent(type, { pointerId, isPrimary: pointerId === 1 });
+    for (const first of [1, 2]) {
+      const kept = press(drawnAt([...kite][0]));
+      expect(kept).not.toBeNull();
+      for (const id of [1, 2]) domElement.dispatchEvent(finger("pointerdown", id));
+      for (const id of [first, 3 - first]) domElement.dispatchEvent(finger("pointerup", id));
+      expect(selected).toEqual(kept);
     }
   });
 

@@ -188,7 +188,7 @@ A run of more than one frame gets a scrubber and 2D panels under the 3D view, al
 
 A run of one frame, such as a steady state, has no timeline: the same quantities are listed under the 3D view as a table of name, value and unit.
 
-The panels open on the settings' `open_panels`, by default apparent wind, winch force, pumping power, height, tether length and steering, and the list above them adds every other number the run logs: each scalar column, and each element of a vector column. The KiteUtils `sysstate.yaml` columns and `height`, `mechanical_power` and `flight_phase` have names and units; any other column is listed under the `name` and `unit` its column metadata gives, else under its own name and unitless. A list holding a value per position slot, such as `point_drag`, belongs to the points instead. Angles are shown in degrees, and a panel of heading, course or another angle held within one turn spans -180° to 180°. A force, power, energy or torque is shown in k from a thousand of its unit and in M from a million, such as kN and kW, all lines of a panel alike; CSV keeps the unprefixed unit. Steering and depower are in %. A value is written with three significant figures of the largest the quantity reaches, always with as many decimals, so it neither jitters nor changes width while the run plays. The list leaves out a column holding only zeros or NaN, unless a default panel opens on it.
+The panels open on the settings' `open_panels`, by default apparent wind, winch force, pumping power, height, tether length and steering, and the list above them adds every other number the run logs: each scalar column, and each element of a vector column. The KiteUtils `sysstate.yaml` columns and `height`, `mechanical_power` and `flight_phase` have names and units; any other column is listed under the `name` and `unit` its column metadata gives, else under its own name and unitless. A list holding a value per position slot, such as `point_drag`, belongs to the points instead. Angles are shown in degrees, and a panel of heading, course or another angle held within one turn spans -180° to 180°. A force, power, energy or torque is shown in k from a thousand of its unit and in M from a million, such as kN and kW, all lines of a panel alike; Steering and depower are in %. CSV instead keeps the values and units the run logged, each column's unit in its header. A value is written with three significant figures of the largest the quantity reaches, always with as many decimals, so it neither jitters nor changes width while the run plays. The list leaves out a column holding only zeros or NaN, unless a default panel opens on it.
 
 Three kinds of quantity are computed rather than read:
 
@@ -224,7 +224,7 @@ Times are compared as they are: a reference recorded from another start time is 
 
 ## Inspecting a part
 
-Click a point, a segment, the anchor of a winch or a wing to open a box on it, in the scene's bottom-left corner or, in a viewer narrower than 720 px, under the scrubber; click empty space or × to close it. The part you press is the one picked, even where a playing flight carries it off the pointer before you let go, and a click reaches 5 px beside the thin segments and the points: it picks the point nearest the pointer there, or else the nearest segment, whichever of them lies in front. The part under the pointer and the selected one are drawn wider in both views, at the settings' `highlight_width`, in their own colour or in `theme.structure.selected`. The box gives the part's name and what the structure document says about it, such as a segment's role, rest length and tether, and its state at the time cursor, each with its unit:
+Click a point, a segment, the anchor of a winch or a wing to open a box on it, in the scene's top-left corner or, in a viewer narrower than 720 px, under the scrubber; click empty space or × to close it. The part you press is the one picked, even where a playing flight carries it off the pointer before you let go, and a click reaches 5 px beside the thin segments and the points: it picks the point nearest the pointer there, or else the nearest segment, whichever of them lies in front. The part under the pointer and the selected one are drawn wider in both views, at the settings' `highlight_width`, in their own colour or in `theme.structure.selected`. The box gives the part's name and what the structure document says about it, such as a segment's role, rest length and tether, and its state at the time cursor, each with its unit:
 
 - **Point**: position, velocity and speed, from its slot of `X`/`Y`/`Z` and `VX`/`VY`/`VZ`, and its drag, from its slot of `point_drag`, else the length of its slot of `drag_force_*`.
 - **Segment**: the `spring_force` row that indexes it, its length between its two points, its rest length, and its stretch beyond that in mm and as strain in %, as the line colours take it. A segment of a tether a winch reels rests at an even share of the tether length `l_tether` that winch has out, any other at the rest length the document gives it; the former also shows its winch's tether length, winch force and reel-out speed.
@@ -234,13 +234,13 @@ Click a point, a segment, the anchor of a winch or a wing to open a box on it, i
 
 ![The inspector on a clicked tether segment: its role, points, rest length and tether, and its force, length and strain at 2 s](https://opensourceawe.github.io/SymAWEViewer/images/v3_inspect.png)
 
-A part the document names beside the selected one, such as a segment's tether or a winch's winch point, is a link to that part. Selecting a part on a run of more than one frame puts its main quantities over the whole run first among the panels, until it is closed or another is selected: a point's height (position z) and drag, a segment's force and stretch, a tether's force at its start and stretch, a wing's height, and a winch's force and reel-out speed. **pin** keeps a quantity as a 2D panel, named after its part, and **CSV** above the panels saves every panel's quantities over time, one row per frame, the time first.
+A part the document names beside the selected one, such as a segment's tether or a winch's winch point, is a link to that part. Selecting a part on a run of more than one frame puts its main quantities over the whole run first among the panels, until it is closed or another is selected: a point's height (position z) and drag, a segment's force and stretch, a tether's force at its start and stretch, a wing's height, and a winch's force and reel-out speed. **pin** keeps a quantity as a 2D panel, named after its part, and **CSV** above the panels saves every panel's quantities over time, one row per frame, the time first, in the units the run logged; strain, which no run logs, is saved as a fraction.
 
 The same data is yours to draw in your own layout:
 
 | Export | What it gives |
 | --- | --- |
-| `runQuantities(run)` | every quantity above, each with its `values`, label and unit, which extend as the run grows |
+| `runQuantities(run)` | every quantity above, each with its `values`, label and unit, which extend as the run grows, and `logged`, the same as the run logged it |
 | `defaultPanels(quantities, openPanels)` | the panels a run opens on, as lists of quantity ids |
 | `runTimes(run)` | the time of each frame [s], or the frame numbers without a `time` column, as `.values` |
 | `nearestFrame(times, time)` | the frame nearest a time |
@@ -254,7 +254,7 @@ The same data is yours to draw in your own layout:
 | `inDisplayUnits(quantities)` | quantities of one panel in kN, kW and the like where they are large |
 | `partFacts(run, part)` | what the structure document says about a part |
 | `findQuantity(run, quantities, id)` | a quantity of the run or of a part, by its id |
-| `quantitiesCsv(times, header, quantities)` | quantities over time as CSV |
+| `quantitiesCsv(times, header, quantities)` | quantities over time as CSV, in the units the run logged |
 | `Inspector` | the side panel on one part |
 | `new LineGrades(run)`, `LINE_GRADES`, `gradeLabel(id)` | what a run's lines can be coloured by so far, every such grade, and its label |
 | `lineGrades.get(id)` | one grade of every segment in each frame, with its scale so far |

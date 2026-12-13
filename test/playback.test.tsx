@@ -151,7 +151,7 @@ describe("FlightReadout", () => {
         theme={resolveSettings({ theme: { text: { ink: "#505880" } } }).theme}
       />,
     );
-    expect(html).toContain("0:03");
+    expect(html).toContain("0:03.0");
     expect(html).toContain(`${valueOf("kite_speed", 60).toFixed(1)} m/s`);
     expect(html).toContain("color:#505880");
   });

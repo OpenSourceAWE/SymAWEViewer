@@ -134,7 +134,10 @@ function usePress(onMiss?: () => void) {
   miss.current = onMiss;
   useEffect(() => {
     const canvas = gl.domElement;
-    const record = (event: PointerEvent) => (down.current = event);
+    const record = (event: PointerEvent) => {
+      // A second finger down makes a pinch of the press.
+      down.current = event.isPrimary ? event : null;
+    };
     const release = (event: PointerEvent) => {
       const start = down.current;
       if (!start) return;

@@ -760,6 +760,28 @@ describe("the scene on a phone", () => {
     expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
   });
 
+  it("keeps the body view at its start through a change of its shape", async () => {
+    await show({ data: v3 });
+    await click(bodyFrameButton());
+    await act(async () => drawn.canvases[1].state!.setSize(300, 600));
+    await settle();
+    expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
+  });
+
+  it("offers no resetting of the body view where the settings switch it off", async () => {
+    await show({ data: v3, settings: { controls: { reset_view: false } } });
+    await click(bodyFrameButton());
+    expect(drawn.canvases).toHaveLength(2);
+    expect(find('[aria-label="reset body view"]')).toBeNull();
+  });
+
+  it("spaces its panels by half the settings' gap", async () => {
+    await show({ data: v3, settings: { theme: { surface: { gap: 20 } } } });
+    const grid = find("[data-series]")!.closest<HTMLElement>("[style*='grid-template-columns']")!;
+    expect(grid.style.gap).toBe("10px");
+    expect(grid.style.marginTop).toBe("10px");
+  });
+
   it("keeps the whole view until the body view is asked for", async () => {
     await show({ data: v3 });
     expect(drawn.canvases).toHaveLength(1);

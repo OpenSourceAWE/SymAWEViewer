@@ -44,11 +44,11 @@ describe("tickLabels", () => {
 });
 
 describe("clock", () => {
-  it("counts whole seconds, or tenths, into minutes", () => {
-    expect([0, 59.99, 60, 208.17].map((time) => clock(time))).toEqual([
+  it("counts whole seconds into minutes, and tenths in a run under a minute", () => {
+    expect([0, 59.99, 60, 208.17].map((time) => clock(time, 208.17))).toEqual([
       "0:00", "0:59", "1:00", "3:28",
     ]);
-    expect(clock(3.05, true)).toBe("0:03.0");
-    expect(clock(0.3, true)).toBe("0:00.3");
+    expect(clock(3.05, 3.1)).toBe("0:03.0");
+    expect(clock(0.3, 3.1)).toBe("0:00.3");
   });
 });

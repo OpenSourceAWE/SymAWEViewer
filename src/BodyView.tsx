@@ -105,9 +105,13 @@ function FrontCamera({ centre, span, reset, onMoved }: {
     const narrow = Math.max(1, 1 / aspect);
     return threePoint([-SPANS_AHEAD * span * narrow, 0, 0]).add(centre);
   }, [aspect, centre, span]);
-  useLayoutEffect(() => standAt(controls.current!, ahead, centre), [reset, ahead, centre]);
+  const start = useRef(ahead);
+  useLayoutEffect(() => {
+    start.current = ahead;
+    standAt(controls.current!, ahead, centre);
+  }, [reset, ahead, centre]);
   const tellMoved = () =>
-    onMoved(controls.current!.object.position.distanceTo(ahead) > span * MOVED_SHARE);
+    onMoved(controls.current!.object.position.distanceTo(start.current) > span * MOVED_SHARE);
   return <ViewControls ref={controls} onChange={tellMoved} />;
 }
 
@@ -121,6 +125,8 @@ export interface BodyViewProps {
   marks: StructureMarks;
   /** How the view's card is drawn. */
   card: CSSProperties;
+  /** Whether a button and a double-click put the camera back where it started. */
+  resettable: boolean;
   /** Drawn over the view, such as a legend. */
   children?: ReactNode;
 }
@@ -133,6 +139,7 @@ export function BodyView({
   theme,
   marks,
   card,
+  resettable,
   children,
 }: BodyViewProps) {
   const [reset, setReset] = useState(0);
@@ -148,7 +155,7 @@ export function BodyView({
       <Canvas
         flat
         camera={{ fov: 45, near: span / 100, far: span * 1000 }}
-        onDoubleClick={resetView}
+        onDoubleClick={resettable ? resetView : undefined}
       >
         <color attach="background" args={[theme.scene.sky]} />
         <Lights scene={theme.scene} />
@@ -163,15 +170,17 @@ export function BodyView({
       </Canvas>
       <div style={{ ...labelStyle(theme), ...titleStyle }}>body frame</div>
       {children}
-      <button
-        type="button"
-        aria-label="reset body view"
-        disabled={!moved}
-        style={{ ...buttonStyle(theme, false, moved), ...resetStyle }}
-        onClick={resetView}
-      >
-        reset view
-      </button>
+      {resettable && (
+        <button
+          type="button"
+          aria-label="reset body view"
+          disabled={!moved}
+          style={{ ...buttonStyle(theme, false, moved), ...resetStyle }}
+          onClick={resetView}
+        >
+          reset view
+        </button>
+      )}
     </div>
   );
 }

@@ -44,8 +44,6 @@ const DEFAULT_WIDTH = 400;
 /** The value axis [deg] of a panel of angles held within one turn, and its inner gridlines. */
 const ONE_TURN: [number, number] = [-180, 180];
 const QUARTER_TURNS = [-90, 0, 90];
-/** A run shorter than this [s] has tenths on its clock. */
-const TENTHS_BELOW = 60;
 
 /** The strip under the scene holding the scrubber and the panels, in `theme`. */
 export function stripStyle(theme: Theme): CSSProperties {
@@ -734,8 +732,7 @@ function panelReferences(panel: string[], references: ColouredReference[]): Pane
 /** The time of frame `cursor` since the first of `times`, of how long they last. */
 function playClock(times: Float64Array, cursor: number): string {
   const duration = times[times.length - 1] - times[0];
-  const tenths = duration < TENTHS_BELOW;
-  return `${clock(times[cursor] - times[0], tenths)} / ${clock(duration, tenths)}`;
+  return `${clock(times[cursor] - times[0], duration)} / ${clock(duration, duration)}`;
 }
 
 /** Hand the browser `text` to save as `filename`. */

@@ -95,7 +95,7 @@ definitions:
 
       surface:
         title: SurfaceTheme
-        description: The boxes and buttons over the scene, and the strip under it.
+        description: The boxes and buttons over the scene, and what lies behind the views and panels.
         type: object
         additionalProperties: false
         properties:
@@ -121,7 +121,7 @@ definitions:
             description: Corner radius of the views and the cards of 2D panels [px].
             $ref: "#/definitions/pixels"
           gap:
-            description: Space around and between the views and the cards of 2D panels [px], half of it on a narrow viewer.
+            description: Space between the views and the cards of 2D panels [px], half of it on a narrow viewer.
             $ref: "#/definitions/pixels"
 
       scene:

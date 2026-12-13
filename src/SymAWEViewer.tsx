@@ -1,4 +1,5 @@
 import {
+  Children,
   useCallback,
   useEffect,
   useMemo,
@@ -147,7 +148,13 @@ const fill: CSSProperties = {
   height: "100%",
 };
 
-const viewsStyle: CSSProperties = { display: "flex", flex: "1 1 0", minHeight: 0 };
+/** The views and panels of a run under each other. */
+const columnStyle: CSSProperties = { ...fill, display: "flex", flexDirection: "column" };
+
+const viewsStyle: CSSProperties = { display: "flex", flex: "1 1 0" };
+
+/** The least share of the viewer's height its views take, where it is not narrow. */
+const VIEWS_SHARE = "69%";
 
 const sceneStyle: CSSProperties = {
   position: "relative",
@@ -177,7 +184,14 @@ const headStyle: CSSProperties = {
   pointerEvents: "none",
 };
 
+/**
+ * Where the viewer is not narrow the title and the inspector under it float left and the
+ * controls right, so an inspector too wide to stand beside the controls drops below them.
+ */
+const floatingHeadStyle: CSSProperties = { ...headStyle, display: "block", bottom: "0.8rem" };
+
 const headControlsStyle: CSSProperties = {
+  float: "right",
   display: "flex",
   flexDirection: "column",
   alignItems: "flex-end",
@@ -197,16 +211,9 @@ const toolbarStyle: CSSProperties = {
 
 const infoPlace: CSSProperties = { position: "absolute", left: "1rem", bottom: "0.8rem" };
 
-/** The viewer's box in `theme`: its views and panels under each other, on its strip colour. */
-function columnStyle({ surface }: Theme): CSSProperties {
-  return {
-    ...fill,
-    display: "flex",
-    flexDirection: "column",
-    gap: surface.gap,
-    padding: surface.gap,
-    background: surface.strip,
-  };
+/** `theme` with half its gap. */
+function halfGap(theme: Theme): Theme {
+  return { ...theme, surface: { ...theme.surface, gap: theme.surface.gap / 2 } };
 }
 
 /** One of the host's `action`s as a button: its icon alone where `narrow`, else with its label. */
@@ -250,7 +257,7 @@ export function Toolbar({ actions, press, theme, narrow, children }: {
   narrow: boolean;
   children?: ReactNode;
 }) {
-  if (actions.length === 0 && !children) return null;
+  if (actions.length === 0 && Children.toArray(children).length === 0) return null;
   return (
     <div role="toolbar" style={{ ...toolbarStyle, ...(narrow ? spreadStyle : {}) }}>
       {actions.map((action) => (
@@ -480,7 +487,14 @@ function LoadedRun({
   referenceNames,
   references,
 }: LoadedRunProps) {
-  const { theme, controls } = settings;
+  const { controls } = settings;
+  const [viewsBox, viewsWidth] = useWidth();
+  const narrow = viewsWidth < NARROW;
+  const theme = useMemo(
+    () => (narrow ? halfGap(settings.theme) : settings.theme),
+    [narrow, settings.theme],
+  );
+  const { gap } = theme.surface;
   const derived = useMemo(() => derivedOf(run), [run, run.complete]);
   const informative = informativeQuantities(derived.candidates, controls.open_panels);
   const quantities = useMemo(() => informative, [derived, quantityIds(informative)]);
@@ -550,8 +564,6 @@ function LoadedRun({
     step: moving ? step : undefined,
     speed: controls.speed && moving ? faster : undefined,
   }, box);
-  const [viewsBox, viewsWidth] = useWidth();
-  const narrow = viewsWidth < NARROW;
   const [fine] = useState(finePointer);
   const body = useMemo(
     () => (controls.body_view ? bodyFrames(run) : undefined),
@@ -684,11 +696,16 @@ function LoadedRun({
     />
   );
   const card = { ...cardStyle(theme), cursor: hovered ? "pointer" : undefined };
-  const gap = narrow ? theme.surface.gap / 2 : theme.surface.gap;
+  const views: CSSProperties = {
+    ...viewsStyle,
+    gap,
+    flexDirection: narrow ? "column" : "row",
+    minHeight: narrow ? 0 : VIEWS_SHARE,
+  };
 
   return (
-    <div style={{ ...columnStyle(theme), gap, padding: gap }}>
-      <div ref={viewsBox} style={{ ...viewsStyle, gap, flexDirection: narrow ? "column" : "row" }}>
+    <div style={{ ...columnStyle, gap }}>
+      <div ref={viewsBox} style={views}>
         <div style={{ ...sceneStyle, ...card }}>
           <RunScene
             now={now}
@@ -704,8 +721,8 @@ function LoadedRun({
             references={shownReferences}
           />
           {!narrow && !body && legend(false)}
-          <div style={headStyle}>
-            <div style={{ marginRight: "auto" }}>
+          <div style={narrow ? headStyle : floatingHeadStyle}>
+            <div style={{ float: "left", marginRight: "auto" }}>
               <div style={labelStyle(theme)}>world frame</div>
               {controls.readout && !single && (
                 <FlightReadout
@@ -737,8 +754,8 @@ function LoadedRun({
               </Toolbar>
               {!narrow && forceControls}
             </div>
+            {!narrow && inspector}
           </div>
-          {!narrow && inspector}
           {controls.info && (
             <div style={infoPlace}>
               <RunInfo run={run} help={helpLines(controls, fine, moving)} theme={theme} />
@@ -753,6 +770,7 @@ function LoadedRun({
             theme={theme}
             marks={marks}
             card={card}
+            resettable={controls.reset_view}
           >
             {!narrow && legend(false)}
           </BodyView>

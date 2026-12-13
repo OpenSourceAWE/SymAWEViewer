@@ -347,23 +347,32 @@ describe("picking a part", () => {
 
 describe("quantitiesCsv", () => {
   const times = runTimes(run).values;
-  const pinned = ["winch_force", "segment:1_seg_6/force", "segment:1_seg_6/strain"].map(
-    (id) => findQuantity(run, quantities, id)!,
-  );
+  const pinned = [
+    "winch_force",
+    "segment:1_seg_6/force",
+    "segment:1_seg_6/strain",
+    "steering",
+    "heading",
+  ].map((id) => findQuantity(run, quantities, id)!);
 
-  it("writes a row per frame, the time first and each quantity with its unit", () => {
+  it("writes a row per frame, the time first and each quantity as the run logged it", () => {
     const lines = quantitiesCsv(times, "time [s]", pinned).trimEnd().split("\n");
     expect(lines).toHaveLength(62);
     expect(lines[0].split(",")).toEqual([
       "time [s]",
       "winch force [N]",
       "segment 1_seg_6 force [N]",
-      "segment 1_seg_6 strain [%]",
+      "segment 1_seg_6 strain [-]",
+      "steering [-]",
+      "heading [rad]",
     ]);
     const row = lines[1 + FRAME].split(",").map(Number);
     expect(row[0]).toBeCloseTo(1.5, 9);
     expect(row[1]).toBe(pinned[0].values[FRAME]);
     expect(row[2]).toBe(pinned[1].values[FRAME]);
+    expect(row[3]).toBeCloseTo(pinned[2].values[FRAME] / 100, 12);
+    expect(row[4]).toBe(logged("steering", 0));
+    expect(row[5]).toBe(logged("heading", 0));
   });
 
   it("quotes a header holding a comma, and leaves a value that is not finite empty", () => {

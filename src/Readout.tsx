@@ -57,7 +57,8 @@ export function FlightReadout({ quantities, times, timed, backwards = false, fra
   const { ink, muted } = theme.text;
   const lines = readoutValues(quantities, frame);
   if (timed) {
-    const value = `${backwards ? "◀ " : ""}${clock(times[frame] - times[0])}`;
+    const elapsed = clock(times[frame] - times[0], times[times.length - 1] - times[0]);
+    const value = `${backwards ? "◀ " : ""}${elapsed}`;
     lines.push({ label: "time", unit: "", value });
   }
   return (
