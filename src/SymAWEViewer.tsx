@@ -896,9 +896,10 @@ function useGrowth(run?: Run) {
 
 /**
  * Drop-in run viewer: give it a `src`, `data` or `run`. It fills a parent that has a height
- * and is as tall as its content in one that has none. Everything inside its box is its own: the scene, the panels, the controls and how they look, which
- * `settings` choose. A run of more than one frame plays on load, looping at real time once
- * it is whole and following its newest frames while it grows.
+ * and is as tall as its content in one that has none. Everything inside its box is its own:
+ * the scene, the panels, the controls and how they look, which `settings` choose. A run of
+ * more than one frame plays on load, looping at real time once it is whole and following its
+ * newest frames while it grows.
  */
 export function SymAWEViewer({
   src,
