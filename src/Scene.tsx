@@ -28,10 +28,13 @@ export function gridReach(scene: SceneTheme, span: number): number {
 /** The most grid lines drawn either side of the origin, each way. */
 const MOST_LINES = 5000;
 
+/** The most pieces a grid line is cut into. */
+const MOST_PIECES = 64;
+
 /**
  * Flat `[x, y, z, ...]` ends of the grid's lines on the ground, in three.js axes, out to
  * `reach` [m] from the origin or `MOST_LINES` lines: the fine lines every `cell_size` and the
- * bold lines every `section_size` apart.
+ * bold lines every `section_size` apart, each cut into pieces a section or more long.
  */
 export function gridLines(
   scene: SceneTheme,
@@ -42,12 +45,18 @@ export function gridLines(
   const sectionsOut = Math.ceil(Math.min(reach / section_size, MOST_LINES / cellsPerSection));
   const count = sectionsOut * cellsPerSection;
   const end = sectionsOut * section_size;
+  const pieces = Math.min(2 * sectionsOut, MOST_PIECES);
+  // A software renderer drops a line that runs on behind the camera, so each is cut up.
+  const cuts = Array.from({ length: pieces + 1 }, (_, i) => end * ((2 * i) / pieces - 1));
   const cells: number[] = [];
   const sections: number[] = [];
   for (let i = -count; i <= count; i++) {
     const at = i * cell_size;
     const lines = i % cellsPerSection === 0 ? sections : cells;
-    lines.push(at, 0, -end, at, 0, end, -end, 0, at, end, 0, at);
+    for (let piece = 0; piece < pieces; piece++) {
+      const [from, to] = [cuts[piece], cuts[piece + 1]];
+      lines.push(at, 0, from, at, 0, to, from, 0, at, to, 0, at);
+    }
   }
   return { cells: Float32Array.from(cells), sections: Float32Array.from(sections) };
 }

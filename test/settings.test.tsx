@@ -321,10 +321,9 @@ describe("the ground grid", () => {
   const { cells, sections } = gridLines(scene, 250);
   const lines = (ends: Float32Array) =>
     Array.from({ length: ends.length / 6 }, (_, i) => Array.from(ends.subarray(i * 6, i * 6 + 6)));
-  const acrossX = (ends: Float32Array) =>
-    lines(ends)
-      .filter(([x, , , x2]) => x === x2)
-      .map(([x]) => x);
+  const acrossX = (ends: Float32Array) => [
+    ...new Set(lines(ends).flatMap(([x, , , x2]) => (x === x2 ? [x] : []))),
+  ];
 
   it("draws bold lines every section and fine lines every cell between them", () => {
     expect(acrossX(sections)).toEqual([-300, -200, -100, 0, 100, 200, 300]);
@@ -332,10 +331,16 @@ describe("the ground grid", () => {
     expect(acrossX(cells)).not.toContain(100);
   });
 
-  it("lies on the ground, each line reaching across the whole grid", () => {
-    for (const [x, y, z, x2, y2, z2] of lines(cells).concat(lines(sections))) {
+  it("lies on the ground, each line reaching across the whole grid in pieces that join", () => {
+    for (const [, y, , , y2] of lines(cells).concat(lines(sections))) {
       expect([y, y2]).toEqual([0, 0]);
-      expect(Math.hypot(x2 - x, z2 - z)).toBe(600);
+    }
+    for (const [ends, at] of [[cells, 25], [sections, 100]] as const) {
+      const alongZ = lines(ends).filter(([x, , , x2]) => x === at && x2 === at);
+      const alongX = lines(ends).filter(([, , z, , , z2]) => z === at && z2 === at);
+      const joined = [-300, -200, -100, 0, 100, 200].map((from) => [from, from + 100]);
+      expect(alongZ.map(([, , z, , , z2]) => [z, z2])).toEqual(joined);
+      expect(alongX.map(([x, , , x2]) => [x, x2])).toEqual(joined);
     }
   });
 
