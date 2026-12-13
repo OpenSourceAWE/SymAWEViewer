@@ -30,7 +30,7 @@ A host that is not React needs none of this: see Hosts that are not React, below
 
 <!-- example: examples/react.tsx -->
 
-**Size the parent, not the viewer.** The viewer fills its parent and sets `height: 100%` inline, which a `className` cannot override: `<SymAWEViewer className="h-dvh" />` collapses to nothing. Give the parent a height, as above, or pass `style`, which does win. The viewer warns on the console when it lands in a box of zero height.
+**The parent decides how tall the viewer is.** In a parent with a height, as above, the viewer fills it, and panels that do not fit scroll inside the viewer. In a parent without one, the viewer is as tall as its content: the views take 60 % of the window's height, between 320 and 640 px, every panel stands under them, and only the page scrolls. The viewer sets its own height inline, which a `className` cannot override; `style` can.
 
 ## Loading a run
 

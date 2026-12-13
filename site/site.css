@@ -42,7 +42,6 @@ button {
 }
 
 .viewer {
-  height: min(85vh, 56rem);
   margin-top: 1rem;
 }
 

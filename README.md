@@ -25,7 +25,7 @@ import { SymAWEViewer } from "@symawe/viewer";
 </div>;
 ```
 
-Size the parent: the viewer fills it. [Using SymAWEViewer from your own
+The viewer fills a parent that has a height. In one without, it is as tall as its views and panels, so a page that scrolls has no second scroll bar inside it. [Using SymAWEViewer from your own
 software](https://opensourceawe.github.io/SymAWEViewer/guide.html) covers
 installing it, loading a run by URL, as bytes or behind a login, showing a run
 while a simulation still produces it, its callbacks, and hosts that are not React, such as a plain HTML page or a three.js app, with

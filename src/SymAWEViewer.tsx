@@ -151,7 +151,11 @@ const fill: CSSProperties = {
 /** The views and panels of a run under each other. */
 const columnStyle: CSSProperties = { ...fill, display: "flex", flexDirection: "column" };
 
-const viewsStyle: CSSProperties = { display: "flex", flex: "1 1 0" };
+/**
+ * Where the host sets the viewer's height, the views take what the panels leave of it, and
+ * give way before they do. Else they are this tall and the viewer grows to hold the panels.
+ */
+const viewsStyle: CSSProperties = { display: "flex", flex: "1 1000 clamp(320px, 60vh, 640px)" };
 
 /** The least share of the viewer's height its views take, where it is not narrow. */
 const VIEWS_SHARE = "69%";
@@ -164,12 +168,8 @@ const sceneStyle: CSSProperties = {
   overflow: "hidden",
 };
 
-const centred: CSSProperties = {
-  ...fill,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-};
+/** Holds the place of the views while there is no run to show. */
+const centred: CSSProperties = { ...viewsStyle, alignItems: "center", justifyContent: "center" };
 
 const headStyle: CSSProperties = {
   position: "absolute",
@@ -895,8 +895,8 @@ function useGrowth(run?: Run) {
 }
 
 /**
- * Drop-in run viewer: give it a `src`, `data` or `run` and size its parent. Everything inside
- * its box is its own: the scene, the panels, the controls and how they look, which
+ * Drop-in run viewer: give it a `src`, `data` or `run`. It fills a parent that has a height
+ * and is as tall as its content in one that has none. Everything inside its box is its own: the scene, the panels, the controls and how they look, which
  * `settings` choose. A run of more than one frame plays on load, looping at real time once
  * it is whole and following its newest frames while it grows.
  */
@@ -926,16 +926,6 @@ export function SymAWEViewer({
   );
 
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (box.current && box.current.clientHeight === 0) {
-      console.warn(
-        "SymAWEViewer rendered into a zero-height box. It fills its parent, " +
-          "so give the parent a height — a className on the viewer itself " +
-          "cannot override its inline height.",
-      );
-    }
-  });
-
   useEffect(() => {
     if (settingsError) latest.current.onError?.(settingsError);
   }, [settingsError]);
@@ -1002,10 +992,12 @@ export function SymAWEViewer({
 
   if (failure) {
     return (
-      <div ref={box} className={className} style={{ ...centred, ...outer, ...style }}>
-        <div style={{ maxWidth: "36rem", padding: "2rem" }}>
-          <p style={{ color: theme.text.warning, margin: 0 }}>failed to load {failure.what}</p>
-          <p style={{ color: theme.text.ink, marginTop: "0.75rem" }}>{failure.message}</p>
+      <div ref={box} className={className} style={{ ...columnStyle, ...outer, ...style }}>
+        <div style={centred}>
+          <div style={{ maxWidth: "36rem", padding: "2rem" }}>
+            <p style={{ color: theme.text.warning, margin: 0 }}>failed to load {failure.what}</p>
+            <p style={{ color: theme.text.ink, marginTop: "0.75rem" }}>{failure.message}</p>
+          </div>
         </div>
       </div>
     );
@@ -1013,8 +1005,10 @@ export function SymAWEViewer({
 
   if (!loaded || !settings || loaded.run.length === 0) {
     return (
-      <div ref={box} className={className} style={{ ...centred, ...outer, ...style }}>
-        <p style={{ margin: 0 }}>loading…</p>
+      <div ref={box} className={className} style={{ ...columnStyle, ...outer, ...style }}>
+        <div style={centred}>
+          <p style={{ margin: 0 }}>loading…</p>
+        </div>
       </div>
     );
   }

@@ -82,6 +82,17 @@ async function open(page, site, path, shows) {
   if (errors.length) throw new Error(`${path}: ${errors.join("; ")}`);
 }
 
+/** Throws if `page`, which gives its viewer no height, scrolls the panels inside the viewer. */
+async function checkUnscrolled(page) {
+  const scrolled = await page.locator('.viewer [aria-label="time"]').evaluateAll((scrubbers) =>
+    scrubbers.some((scrubber) => {
+      const strip = scrubber.parentElement.parentElement;
+      return strip.scrollHeight > strip.clientHeight;
+    }),
+  );
+  if (scrolled) throw new Error(`${page.url()}: the panels scroll inside the viewer`);
+}
+
 /** A page of `VIEWPORT`'s size, waiting long enough for software rendering on a busy machine. */
 async function openPage(browser, options = {}) {
   const page = await browser.newPage({ viewport: VIEWPORT, ...options });
@@ -104,6 +115,7 @@ try {
   for (const { file, run, view, shows } of SHOTS) {
     const query = new URLSearchParams({ run, view: JSON.stringify(view) });
     await open(page, site, `?${query}`, `.viewer >> ${shows}`);
+    await checkUnscrolled(page);
     await page.locator(".viewer").screenshot({ path: fileURLToPath(new URL(file, OUTPUT)) });
   }
 } finally {
