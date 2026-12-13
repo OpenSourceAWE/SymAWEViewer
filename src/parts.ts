@@ -112,7 +112,7 @@ export function anchorPoints(topology: Topology): number[] {
 }
 
 /** Each body's name to its row in the `bodies` block. */
-export function bodyRows(run: Run): Map<string, number> {
+function bodyRows(run: Run): Map<string, number> {
   return new Map(
     columnValues<string>(run.topology.bodies, "name").map((name, i) => [name, i]),
   );

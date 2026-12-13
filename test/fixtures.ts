@@ -15,7 +15,9 @@ import { decodeRun, openRun, type Run } from "../src/run";
 import {
   column,
   columnValues,
+  connectivitySha,
   type StructureDocument,
+  type Topology,
   type TopologyTable,
 } from "../src/topology";
 import type { Vec3 } from "../src/generated/structure";
@@ -86,6 +88,17 @@ export function runOf(
   return tableToIPC(table, "file");
 }
 
+/** `topology` with the rows of each of `blocks` taken out, and its hash to match. */
+export function withoutRows(
+  topology: Topology,
+  ...blocks: ("spanwise_stations" | "canopy_faces")[]
+): Topology {
+  const document = { ...topology };
+  for (const block of blocks) document[block] = { ...document[block], data: [] };
+  document.metadata = { ...document.metadata, connectivity_sha: connectivitySha(document) };
+  return document;
+}
+
 /** `table` with column `name` taken out of its headers, its units and every row. */
 export function withoutColumn(table: TopologyTable, name: string) {
   const index = column(table, name);
@@ -127,6 +140,20 @@ export function withLists(lists: Record<string, number[][]>): Run {
   const added = Object.entries(lists).map(([name, rows]) => [name, listColumn(rows)]);
   return withColumns(Object.fromEntries(added));
 }
+
+/** The V3 log one second a frame, reeling at `speed` [m/s] in each, its winch force kept. */
+export function reelingV3Log(speed: (frame: number) => number): Table {
+  const table = v3Table();
+  const frames = Array.from({ length: table.numRows }, (_, frame) => frame);
+  const columns = new Table({
+    time: vectorFromArray(Float64Array.from(frames)),
+    v_reelout: listColumn(frames.map((frame) => [speed(frame)])),
+  });
+  return table.assign(columns);
+}
+
+/** Reel-in at 3 m/s, then one complete cycle from frame 5 to 35 reeling out at 2 m/s. */
+export const oneCycle = (frame: number) => ((frame >= 5 && frame < 20) || frame >= 35 ? 2 : -3);
 
 /**
  * The V3 run with its winch reeling out: every frame stretched about the winch point by a

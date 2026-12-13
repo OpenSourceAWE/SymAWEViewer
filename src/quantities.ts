@@ -157,6 +157,11 @@ const COLUMNS: ColumnSpec[] = [
   plain("flight phase", "flight_phase", "-"),
 ];
 
+/** The entry of `COLUMNS` whose first name is `name`. */
+function specOf(name: string): ColumnSpec {
+  return COLUMNS.find(({ names }) => names[0] === name)!;
+}
+
 /** Columns read for the structure or the attitude rather than plotted as logged. */
 const STRUCTURE_COLUMNS = new Set(["time", "spring_force", "Qw", "Qx", "Qy", "Qz"]);
 
@@ -238,22 +243,25 @@ export function quantityLabel({ label, of }: Quantity): string {
 }
 
 /**
- * `quantities`, drawn on one axis, in a thousand or a million of their unit where their
- * largest magnitude so far reaches that, for a unit of force, power, energy or torque.
+ * What shows a quantity on the axis `quantities` share: one in the first one's unit in a
+ * thousand or a million of it where their largest magnitude so far reaches that, for a unit
+ * of force, power, energy or torque.
  */
-export function inDisplayUnits(quantities: Quantity[]): Quantity[] {
+export function displayUnit(quantities: Quantity[]): (quantity: Quantity) => Quantity {
+  const asIs = (quantity: Quantity) => quantity;
   const unit = quantities[0]?.unit;
-  if (!PREFIXED_UNITS.has(unit)) return quantities;
-  const peak = Math.max(0, ...quantities.flatMap(({ range }) => range?.map(Math.abs) ?? []));
+  if (!PREFIXED_UNITS.has(unit)) return asIs;
+  const alike = quantities.filter((quantity) => quantity.unit === unit);
+  const peak = Math.max(0, ...alike.flatMap(({ range }) => range?.map(Math.abs) ?? []));
   const step = PREFIXES.find(({ size }) => peak >= size);
-  if (!step) return quantities;
-  return quantities.map((quantity) => quantity.prefixed(step.prefix, step.size));
+  if (!step) return asIs;
+  return (quantity) =>
+    quantity.unit === unit ? quantity.prefixed(step.prefix, step.size) : quantity;
 }
 
-/** The series of column `name`: one for a number, one per element for a list. */
-function columnSeries(run: Run, name: string): Series[] {
-  const width = run.column(name)?.width ?? 0;
-  return Array.from({ length: width }, (_, slot) => slotSeries(run, name, slot)!);
+/** `quantities`, drawn on one axis, each as `displayUnit` shows it. */
+export function inDisplayUnits(quantities: Quantity[]): Quantity[] {
+  return quantities.map(displayUnit(quantities));
 }
 
 /**
@@ -266,21 +274,38 @@ function unitScale(declared: string | undefined, spec: ColumnSpec): number | und
   return undefined;
 }
 
-function fromColumn(run: Run, spec: ColumnSpec): Quantity[] {
-  const name = spec.names.find((candidate) => run.column(candidate));
-  if (!name) return [];
-  const column = run.column(name)!;
-  const scale = unitScale(column.unit, spec);
-  if (scale === undefined) {
-    const unit = column.unit;
-    console.warn(`SymAWEViewer leaves out column ${name}, whose unit ${unit} it cannot read`);
-    return [];
-  }
+/** The column `spec` names, by the first of its names `run` logs. */
+function specColumn(run: Run, { names }: ColumnSpec): RunColumn | undefined {
+  const name = names.find((candidate) => run.column(candidate));
+  return name === undefined ? undefined : run.column(name);
+}
+
+/**
+ * The elements of the column `spec` names, each a series in the spec's unit; none where
+ * `run` lacks the column or logs it in a unit that cannot be read.
+ */
+function specSeries(run: Run, spec: ColumnSpec): Series[] {
+  const column = specColumn(run, spec);
+  const scale = column && unitScale(column.unit, spec);
+  if (!column || scale === undefined) return [];
   const convert = spec.periodic
     ? (value: number) => withinTurn(value * scale)
     : (value: number) => value * scale;
-  return Array.from({ length: column.width }, (_, element) => {
-    const suffix = column.width > 1 ? (spec.elements?.[element] ?? `${element + 1}`) : "";
+  return Array.from(
+    { length: column.width },
+    (_, element) => new Series(run, (frame) => convert(column.at(frame, element))),
+  );
+}
+
+function fromColumn(run: Run, spec: ColumnSpec): Quantity[] {
+  const column = specColumn(run, spec);
+  const elements = specSeries(run, spec);
+  if (column && column.width > 0 && elements.length === 0) {
+    const { name, unit } = column;
+    console.warn(`SymAWEViewer leaves out column ${name}, whose unit ${unit} it cannot read`);
+  }
+  return elements.map((series, element) => {
+    const suffix = elements.length > 1 ? (spec.elements?.[element] ?? `${element + 1}`) : "";
     const fields = {
       id: suffix ? `${spec.names[0]}/${suffix}` : spec.names[0],
       column: spec.names[0],
@@ -288,7 +313,7 @@ function fromColumn(run: Run, spec: ColumnSpec): Quantity[] {
       unit: spec.unit,
       periodic: spec.periodic,
     };
-    return new Quantity(fields, new Series(run, (frame) => convert(column.at(frame, element))));
+    return new Quantity(fields, series);
   });
 }
 
@@ -522,8 +547,8 @@ export function pumpingCycles(
  * first winch's reel-out speed [m/s]; undefined where it logs no force and speed per winch.
  */
 function winchPower(run: Run): { power: Series; speed: Series } | undefined {
-  const force = columnSeries(run, "winch_force");
-  const speed = columnSeries(run, "v_reelout");
+  const force = specSeries(run, specOf("winch_force"));
+  const speed = specSeries(run, specOf("v_reelout"));
   if (force.length === 0 || force.length !== speed.length) return undefined;
   const power = new Series(run, (frame) =>
     force.reduce((total, winch, i) => total + winch.at(frame) * speed[i].at(frame), 0),
@@ -550,11 +575,12 @@ function powerQuantities(run: Run): Quantity[] {
   const winches = winchPower(run);
   if (!winches) return [];
   const power = new Quantity({ id: "power", label: "pumping power", unit: "W" }, winches.power);
-  if (!run.complete) return [power];
   const average = new Float64Array(run.length).fill(NaN);
-  for (const cycle of pumpingPower(run)!.cycles) average.fill(cycle.power, cycle.start, cycle.end);
+  const cycles = run.complete ? pumpingPower(run)!.cycles : [];
+  for (const cycle of cycles) average.fill(cycle.power, cycle.start, cycle.end);
   const label = "cycle average power";
-  return [power, new Quantity({ id: "cycle_power", label, unit: "W" }, Series.of(average))];
+  const series = new Series(run, (frame) => average[frame] ?? NaN);
+  return [power, new Quantity({ id: "cycle_power", label, unit: "W" }, series)];
 }
 
 /**
@@ -622,15 +648,23 @@ export function arrowEnds(
 
 /**
  * The panels a run opens on, each a list of the ids of `quantities` of one list of columns
- * of `openPanels`, sharing an axis; empty ones dropped.
+ * of `openPanels`, sharing an axis.
  */
 export function defaultPanels(
   quantities: Quantity[],
   openPanels: string[][] = OPEN_PANELS,
 ): string[][] {
-  return openPanels.map((columns) =>
-    quantities.filter(({ column }) => columns.includes(column)).map(({ id }) => id),
-  ).filter((panel) => panel.length > 0);
+  return distinctPanels(
+    openPanels.map((columns) =>
+      quantities.filter(({ column }) => columns.includes(column)).map(({ id }) => id),
+    ),
+  );
+}
+
+/** `panels`, each once, without the empty ones. */
+export function distinctPanels(panels: string[][]): string[][] {
+  const byIds = new Map(panels.map((panel) => [panel.join(), panel]));
+  return [...byIds.values()].filter((panel) => panel.length > 0);
 }
 
 /** The time of each frame [s], or the frame numbers for a run with no `time` column. */
@@ -639,7 +673,7 @@ export function runTimes(run: Run): Series {
   return new Series(run, (frame) => (time ? time.at(frame) : frame));
 }
 
-/** The frame whose time is nearest `time`, in ascending `times`. */
+/** The frame whose time is nearest `time`, in ascending `times`, the last of those sharing it. */
 export function nearestFrame(times: Float64Array, time: number): number {
   let low = 0;
   let high = times.length - 1;
@@ -648,7 +682,9 @@ export function nearestFrame(times: Float64Array, time: number): number {
     if (times[middle] <= time) low = middle;
     else high = middle;
   }
-  return time - times[low] <= times[high] - time ? low : high;
+  let nearest = time - times[low] <= times[high] - time ? low : high;
+  while (times[nearest + 1] === times[nearest]) nearest++;
+  return nearest;
 }
 
 /** Slot `slot` of column `name` in every frame, or undefined where its rows are shorter. */
@@ -737,15 +773,16 @@ function tetherMembers(run: Run): number[][] {
 
 /**
  * The unstretched length of segment `row` in frame `frame` [m]: an even share of the length
- * the winch reeling its tether has out, where that is logged, else its `rest_length`.
+ * the winch reeling its tether has out, where that is logged and not zero, else its
+ * `rest_length`.
  */
 export function segmentRestLengthAt(run: Run, row: number): (frame: number) => number {
   const rest = columnValues<number>(run.topology.segments, "rest_length")[row];
   const winch = reelingWinch(run, row);
-  const reeled = run.column("l_tether");
-  if (winch < 0 || !reeled || reeled.width <= winch) return () => rest;
+  const reeled = specSeries(run, specOf("l_tether"))[winch];
+  if (!reeled) return () => rest;
   const shared = tetherMembers(run).find((members) => members.includes(row))!.length;
-  return (frame) => reeled.at(frame, winch) / shared;
+  return (frame) => (reeled.at(frame) === 0 ? rest : reeled.at(frame) / shared);
 }
 
 /** The row of the winch reeling the tether that holds segment `row`, -1 for none. */
@@ -754,6 +791,11 @@ function reelingWinch(run: Run, row: number): number {
   const tether = tetherMembers(run).findIndex((members) => members.includes(row));
   const name = columnValues<string>(tethers, "name")[tether];
   return columnValues<NameList>(winches, "tethers").findIndex((reeled) => reeled.includes(name));
+}
+
+/** The strain [-] of a line `length` long that is `rest` long unstretched, both [m]. */
+export function strain(length: number, rest: number): number {
+  return (length - rest) / rest;
 }
 
 /** Length, rest length, stretch and strain from `length` and `rest` [m], with any force. */
@@ -775,7 +817,7 @@ function stretch(
       "strain",
       "strain",
       "%",
-      new Series(run, (frame) => (100 * stretched.at(frame)) / restLength.at(frame)),
+      new Series(run, (frame) => 100 * strain(length.at(frame), restLength.at(frame))),
     ),
   ];
 }
@@ -812,16 +854,16 @@ const WINCH_COLUMNS = [
 
 function winchColumns(run: Run, row: number, make: Make, names: string[]): Quantity[] {
   return names.flatMap((name) => {
-    const spec = COLUMNS.find(({ names }) => names[0] === name)!;
-    const series = slotSeries(run, name, row);
+    const spec = specOf(name);
+    const series = specSeries(run, spec)[row];
     return series ? [make(name, spec.label, spec.unit, series)] : [];
   });
 }
 
 function winchQuantities(run: Run, row: number, make: Make): Quantity[] {
   const quantities = winchColumns(run, row, make, WINCH_COLUMNS);
-  const force = slotSeries(run, "winch_force", row);
-  const speed = slotSeries(run, "v_reelout", row);
+  const force = specSeries(run, specOf("winch_force"))[row];
+  const speed = specSeries(run, specOf("v_reelout"))[row];
   if (!force || !speed) return quantities;
   const power = new Series(run, (frame) => force.at(frame) * speed.at(frame));
   return [...quantities, make("power", "power", "W", power)];

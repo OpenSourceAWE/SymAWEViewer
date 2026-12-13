@@ -9,6 +9,7 @@ import {
   type RecordBatch,
   type Schema,
   type Table,
+  type Vector,
 } from "apache-arrow";
 import { GrowingArray } from "./series";
 import {
@@ -202,7 +203,7 @@ export class Run {
     for (const [name, column] of this.columns) {
       const value = row[name];
       const fits = column.list
-        ? typeof value === "object" && value.length === column.width
+        ? typeof value === "object" && value?.length === column.width
         : typeof value === "number";
       if (!fits) {
         const shape = column.list ? `${column.width} numbers` : "a number";
@@ -226,6 +227,9 @@ export class Run {
   private declare(first: RunRow) {
     const columns = new Map<string, RunColumn>();
     for (const [name, value] of Object.entries(first)) {
+      if (value === undefined || value === null) {
+        throw new Error(`${this.source} frame 0 has no value in column "${name}"`);
+      }
       const field = this.schema?.fields.find((candidate) => candidate.name === name);
       const list = typeof value !== "number";
       const width = list ? value.length : 1;
@@ -238,9 +242,10 @@ export class Run {
       throw new Error(`${this.source} is missing X/Y/Z coordinate columns`);
     }
     const points = this.pointIndex.size;
-    if (x.width < points) {
+    const positions = Math.min(x.width, y.width, z.width);
+    if (positions < points) {
       throw new Error(
-        `${this.source} frames carry ${x.width} positions but its topology has ${points} points`,
+        `${this.source} frames carry ${positions} positions but its topology has ${points} points`,
       );
     }
     for (const [name, column] of columns) this.columns.set(name, column);
@@ -282,10 +287,17 @@ function arrowRow(batch: RecordBatch, row: number): RunRow {
   const values: RunRow = {};
   for (const [i, field] of batch.schema.fields.entries()) {
     const value = batch.getChildAt(i)!.get(row);
-    if (DataType.isList(field.type)) values[field.name] = value?.toArray();
+    if (DataType.isList(field.type)) values[field.name] = value && listNumbers(value);
     else values[field.name] = value === null ? NaN : Number(value);
   }
   return values;
+}
+
+/** The elements of `list` as numbers, NaN where null. */
+function listNumbers(list: Vector): ArrayLike<number> {
+  const wide = DataType.isInt(list.type) && list.type.bitWidth === 64;
+  if (list.nullCount === 0 && !wide) return list.toArray();
+  return Array.from(list, (value) => (value === null ? NaN : Number(value)));
 }
 
 /** Single precision where the Arrow type of `field`, or its list's elements, fits in it. */
@@ -308,6 +320,15 @@ export function wingOriginSlots(run: Run): number[] {
   const slots = run.column("X")?.width ?? 0;
   if (orientations < wings) return [];
   return Array.from({ length: wings }, (_, wing) => slots - orientations + wing);
+}
+
+/** What `source` is refused with where `codec`, if known, compressed it. */
+function compressedError(source: string, codec?: CompressionType): Error {
+  const how = codec === undefined ? "compressed" : `${CompressionType[codec]}-compressed`;
+  return new Error(
+    `${source} is ${how}, and this viewer reads uncompressed Arrow only. ` +
+      `Write the run again without compression.`,
+  );
 }
 
 const ARROW_FILE_MAGIC = "ARROW1";
@@ -363,12 +384,7 @@ function runProvenance(schema: Schema, source: string): RunProvenance | undefine
 export function decodeRun(bytes: ArrayBuffer | Uint8Array, source = "run"): Run {
   const ipc = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const compression = bodyCompression(ipc);
-  if (compression !== null) {
-    throw new Error(
-      `${source} is ${CompressionType[compression]}-compressed, and this viewer ` +
-        `reads uncompressed Arrow only. Write the run again without compression.`,
-    );
-  }
+  if (compression !== null) throw compressedError(source, compression);
   const table = tableFromIPC(ipc);
   const run = openRun(table.schema, source);
   run.append(table);
@@ -395,12 +411,31 @@ export async function loadRun(url: string, init?: RequestInit): Promise<Run> {
 export async function streamRun(url: string, init?: RequestInit): Promise<Run> {
   const response = await fetch(url, init);
   if (!response.ok) throw new Error(`could not fetch ${url}: ${response.status}`);
-  const reader = await RecordBatchReader.from(response);
-  await reader.open();
+  const reader = await openReader(response, url, init?.signal);
   const run = openRun(reader.schema, url);
   void appendAll(run, reader, init?.signal);
   return run;
 }
+
+/**
+ * A reader of the Arrow `response` from `url`, its schema read; throws the reason of `signal`
+ * where it aborted first.
+ */
+async function openReader(response: Response, url: string, signal?: AbortSignal | null) {
+  try {
+    const reader = await RecordBatchReader.from(response);
+    await reader.open();
+    if (!reader.schema) throw new Error("it holds no schema");
+    return reader;
+  } catch (error) {
+    signal?.throwIfAborted();
+    const why = error instanceof Error ? error.message : String(error);
+    throw new Error(`could not read ${url} as Arrow: ${why}`, { cause: error });
+  }
+}
+
+/** What apache-arrow throws at a compressed batch it has no codec for. */
+const NO_CODEC = "compressed but codec not found";
 
 /** Append each record batch `reader` gives to `run`, then end it: with why, if `signal` aborted. */
 async function appendAll(
@@ -411,7 +446,8 @@ async function appendAll(
   try {
     for await (const batch of reader) run.append(batch);
     run.end(signal?.aborted ? new Error(`${run.source}: ${signal.reason}`) : undefined);
-  } catch (error) {
-    run.end(error instanceof Error ? error : new Error(String(error)));
+  } catch (thrown) {
+    const error = thrown instanceof Error ? thrown : new Error(String(thrown));
+    run.end(error.message.includes(NO_CODEC) ? compressedError(run.source) : error);
   }
 }

@@ -84,7 +84,7 @@ controls:
   inspector: true # clicking a part opens the inspector on it
   info: true # button showing the run's size and note, how it was made and how to move the view
   legend: true # what each line colour of the structure is
-  readout: false # kite speed, height, winch force, pumping power and time over the scene
+  readout: false # kite speed, height, total winch force, pumping power and time over the scene
   body_view: true # second view of the kite in its own frame, where the run logs its orientation
   panels: open # open, collapsed or hidden
   open_panels: # each a list of column names on one axis; a column the run lacks is skipped

@@ -3,11 +3,12 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
-import { bodyFrame } from "../src/BodyView";
+import { bodyFrame, bodyFrames } from "../src/BodyView";
 import { kitePath, kitePoints } from "../src/parts";
 import { SymAWEViewer } from "../src/SymAWEViewer";
-import { framing } from "../src/Structure";
-import { decodeRun, Run } from "../src/run";
+import { DEFAULT_THEME } from "../src/settings";
+import { framing, pixelSize, segmentPickThreshold } from "../src/Structure";
+import { decodeRun, openRun, Run, RunColumn } from "../src/run";
 import { columnValues } from "../src/topology";
 import {
   fieldOfView,
@@ -17,7 +18,18 @@ import {
   type PartialView,
   type ViewerView,
 } from "../src/view";
-import { example, fixture, growingV3Run, growTo, runOf, V3_RUN } from "./fixtures";
+import {
+  example,
+  fixture,
+  growingV3Run,
+  growTo,
+  oneCycle,
+  reelingV3Log,
+  retimedV3,
+  runOf,
+  V3_RUN,
+  withoutRows,
+} from "./fixtures";
 import { mountedViewer, stubScreen } from "./mounted";
 import { drawn, type StubCanvas } from "./stubCanvas";
 
@@ -182,6 +194,10 @@ describe("the viewer's view", () => {
       plot.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 44 })),
     );
     expect(times.at(-1)).toBe(0);
+    await act(async () =>
+      plot.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 10_000 })),
+    );
+    expect(times.at(-1)).toBeCloseTo(3, 9);
   });
 
   it("drops with a warning what the run cannot show, keeping the rest", async () => {
@@ -191,7 +207,7 @@ describe("the viewer's view", () => {
       data: v3,
       initialView: {
         time: 1,
-        panels: [["v_app", "no_such_column"]],
+        panels: [["v_app", "no_such_column"], ["v_app"]],
         selection: { kind: "segment", name: "no such segment" },
         wobble: 3,
       } as never,
@@ -205,6 +221,44 @@ describe("the viewer's view", () => {
     );
     expect(dropped).toHaveLength(1);
     expect(dropped[0]).toMatch(/: panel no_such_column, selection, wobble$/);
+  });
+
+  it("takes a field given as undefined as left out, and drops one no view has", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const views: ViewerView[] = [];
+    const initialView = { time: undefined, selection: undefined, toString: 1 } as never;
+    await show({ data: v3, initialView, onViewChange: (view) => views.push(view) });
+    await scrubTo(20);
+    expect(Object.hasOwn(views.at(-1)!, "toString")).toBe(false);
+    const dropped = warn.mock.calls.map(String).filter((message) => message.includes("dropped"));
+    expect(dropped).toEqual([expect.stringMatching(/: toString$/)]);
+  });
+
+  it("opens free on a run with no kite for a view that follows one, and says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { topology } = decodeRun(v3);
+    const kiteless = runOf(withoutRows(topology, "spanwise_stations", "canopy_faces"));
+    await show({
+      data: kiteless,
+      initialView: { camera: { mode: "follow", position: [5, 0, 1], target: [0, 0, 0] } },
+    });
+    const { centre } = framing(decodeRun(kiteless).frames[0]);
+    expect(target().distanceTo(centre)).toBeLessThan(1e-3);
+    expect(warn.mock.calls.map(String)).toContainEqual(expect.stringMatching(/dropped .*: camera/));
+  });
+
+  it("reads nothing of the log again as a host that sets the view moves the cursor", async () => {
+    const run = growingV3Run(61, true);
+    const view: PartialView = {
+      selection: { kind: "segment", name: segmentNames[3] },
+      panels: [[`segment:${segmentNames[3]}/strain`]],
+    };
+    const copy = () => structuredClone(view);
+    await show({ run, view: { ...copy(), time: 1 } });
+    const read = vi.spyOn(RunColumn.prototype, "at");
+    await show({ run, view: { ...copy(), time: 2 } });
+    expect(scrubberFrame()).toBe(40);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("puts the segments back in their role colours when the lines go back to role", async () => {
@@ -321,6 +375,22 @@ describe("the viewer's view", () => {
       expect(lensView().position.distanceTo(opening.position)).toBeLessThan(1e-3);
       expect(lensView().target.distanceTo(opening.target)).toBeLessThan(1e-3);
     }
+  });
+
+  it("offers a host that sets the view the camera the run opened with", async () => {
+    const views: ViewerView[] = [];
+    const onViewChange = (view: ViewerView) => views.push(view);
+    await show({ data: v3, view: {}, onViewChange });
+    const opening = lensView();
+    const moved: PartialView = {
+      camera: { mode: "free", position: [50, 0, 10], target: [0, 0, 0] },
+    };
+    await show({ data: v3, view: moved, onViewChange });
+    expect(button("reset view").disabled).toBe(false);
+    await click(button("reset view"));
+    await show({ data: v3, view: views.at(-1)!, onViewChange });
+    expect(lensView().position.distanceTo(opening.position)).toBeLessThan(1e-3);
+    expect(button("reset view").disabled).toBe(true);
   });
 
   async function doubleClick() {
@@ -489,6 +559,60 @@ describe("the viewer's playback keys and reverse play", () => {
   });
 });
 
+describe("the info box", () => {
+  it("tells of a click on a part only where one inspects", async () => {
+    await show({ data: v3 });
+    expect(container().textContent).toContain("to inspect it");
+    await show({ data: v3, settings: { controls: { inspector: false } } });
+    expect(container().textContent).toContain("to orbit");
+    expect(container().textContent).not.toContain("to inspect it");
+  });
+});
+
+describe("the scene of the V3 run", () => {
+  it("sizes its force arrows to the kite, not to the tether", async () => {
+    await show({ data: v3 });
+    const before = new Set<THREE.Object3D>();
+    drawn.scene!.traverse((object) => before.add(object));
+    await click(forceToggle("aero force arrows"));
+    const shafts: LineSegments2[] = [];
+    drawn.scene!.traverse((object) => {
+      if (object instanceof LineSegments2 && !before.has(object)) shafts.push(object);
+    });
+    expect(shafts).toHaveLength(1);
+    const ends = shafts[0].geometry.getAttribute("instanceStart") as THREE.InterleavedBufferAttribute;
+    const flat = ends.data.array;
+    const lengths = Array.from({ length: flat.length / 6 }, (_, i) =>
+      Math.hypot(...[0, 1, 2].map((axis) => flat[i * 6 + 3 + axis] - flat[i * 6 + axis])),
+    );
+    const run = decodeRun(v3);
+    const kite = framing(run.frames[0], kitePoints(run)).span;
+    expect(Math.max(...lengths)).toBeGreaterThan(0.1 * kite);
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(0.5 * kite);
+  });
+
+  it("reaches 5 px beside a segment and the run's farthest point for a click", async () => {
+    await show({ data: v3 });
+    const { raycaster, camera, size, advance } = drawn.state!;
+    const { line_width } = DEFAULT_THEME.scene;
+    advance(0);
+    const { centre, span } = framing(decodeRun(v3).frames[0]);
+    const pixel = pixelSize(camera, camera.position.distanceTo(centre) + span, size.height);
+    expect(raycaster.params.Points.threshold).toBeCloseTo(5 * pixel, 6);
+    expect(raycaster.params.Line2).toEqual({ threshold: segmentPickThreshold(line_width) });
+  });
+});
+
+describe("the viewer on a log that repeats a time", () => {
+  it("plays backwards through the frames that share it", async () => {
+    const tickAt = animationFrames();
+    const stalled = retimedV3((time) => (time > 0.97 && time < 1.07 ? 1 : time));
+    await show({ data: stalled, initialView: { time: 1.2, speed: -1, playing: true } });
+    for (let now = 50; now <= 600; now += 50) await tickAt(now);
+    expect(scrubberFrame()).toBe(12);
+  });
+});
+
 describe("the viewer on a one-frame structure", () => {
   const structure = runOf(example("v3_psm_structure"));
 
@@ -506,6 +630,7 @@ describe("the viewer on a one-frame structure", () => {
   it("has no body view, logging no orientation", async () => {
     await show({ data: structure });
     expect(drawn.canvases).toHaveLength(1);
+    expect(bodyFrames(decodeRun(structure))).toBeUndefined();
   });
 });
 
@@ -653,7 +778,7 @@ describe("the scene on a phone", () => {
   });
 });
 
-describe("the viewer on a run that is still growing", { timeout: 30_000 }, () => {
+describe("the viewer on a run that is still growing", () => {
   /** `run` grown to `frames` frames while the viewer shows it. */
   async function growWhileShown(run: Run, frames: number) {
     await act(async () => growTo(run, frames));
@@ -692,6 +817,40 @@ describe("the viewer on a run that is still growing", { timeout: 30_000 }, () =>
     expect(scrubberFrame()).toBe(19);
   });
 
+  it("plays on from where it was paused, though frames arrived since", async () => {
+    const tick = animationFrames();
+    const run = growingV3Run(10);
+    await show({ run, initialView: { playing: true } });
+    await tick(0);
+    await tick(1000);
+    expect(scrubberFrame()).toBe(9);
+    await click(find('[aria-label="pause"]'));
+    await growWhileShown(run, 61);
+    await click(find('[aria-label="play"]'));
+    await tick(1100);
+    expect(scrubberFrame()).toBe(11);
+  });
+
+  it("opens on what its initial view asks for once the frames it needs arrive", async () => {
+    const run = growingV3Run(1);
+    const views: ViewerView[] = [];
+    await show({
+      run,
+      initialView: { time: 2 },
+      onViewChange: (view) => views.push(view),
+    });
+    await growWhileShown(run, 21);
+    expect(scrubberFrame()).toBe(20);
+    await click(find('[aria-label="follow"], [aria-pressed="true"]'));
+    expect(views.at(-1)!.camera.mode).toBe("free");
+    await growWhileShown(run, 61);
+    expect(scrubberFrame()).toBe(40);
+    await scrubTo(5);
+    await act(async () => run.end());
+    await settle();
+    expect(scrubberFrame()).toBe(5);
+  });
+
   it("plays at real time behind the newest frame, holding there rather than looping", async () => {
     const tick = animationFrames();
     const run = growingV3Run(21);
@@ -703,6 +862,16 @@ describe("the viewer on a run that is still growing", { timeout: 30_000 }, () =>
     expect(scrubberFrame()).toBe(20);
   });
 
+  it("colours a line by its share of the peak so far, though the cursor stands still", async () => {
+    const run = growingV3Run(2);
+    await show({ run, initialView: { lines: "peak" } });
+    await growWhileShown(run, 61);
+    const grown = segmentColours();
+    await remount();
+    await show({ run, initialView: { lines: "peak" } });
+    expect(grown).toEqual(segmentColours());
+  });
+
   it("keeps the camera where it is as frames arrive", async () => {
     const views: ViewerView[] = [];
     const run = growingV3Run(1);
@@ -711,6 +880,46 @@ describe("the viewer on a run that is still growing", { timeout: 30_000 }, () =>
     await growWhileShown(run, 61);
     expect(target().distanceTo(before)).toBe(0);
     expect(views).toEqual([]);
+  });
+
+  it("draws and reads out the cycle average once a run watched from its start ends", async () => {
+    const log = reelingV3Log(oneCycle);
+    const run = openRun(log.schema, "growing");
+    run.append(log);
+    await show({
+      run,
+      settings: { controls: { readout: true, open_panels: [["cycle_power"]] } },
+      initialView: { time: 10 },
+    });
+    const averageDrawn = () =>
+      [...container().querySelectorAll('[data-series="cycle_power"] path')].some((path) =>
+        path.getAttribute("d"),
+      );
+    expect(averageDrawn()).toBe(false);
+    expect(find("dl")!.textContent).not.toContain("cycle average");
+    await act(async () => run.end());
+    await settle();
+    expect(averageDrawn()).toBe(true);
+    expect(find("dl")!.textContent).toContain("cycle average");
+  });
+
+  it("leaves a camera asked to stand free where it opened as frames arrive", async () => {
+    const run = growingV3Run(1);
+    await show({ run, initialView: { camera: { mode: "free" } } });
+    const opened = lensView();
+    await growWhileShown(run, 61);
+    expect(lensView()).toEqual(opened);
+    expect(button("reset view").disabled).toBe(true);
+  });
+
+  it("keeps the camera it opened with when the settings change after the run ends", async () => {
+    const run = growingV3Run(21);
+    await show({ run });
+    const opened = lensView();
+    await act(async () => run.end());
+    await show({ run, settings: { controls: { add_panel: false } } });
+    expect(lensView()).toEqual(opened);
+    expect(button("reset view").disabled).toBe(true);
   });
 
   it("opens following the kite, and frames what has arrived by whole flight", async () => {

@@ -44,6 +44,15 @@
 - A log written by SymbolicAWEModels is read: its frames carry panel corners and wing and body origins after the points, which were refused before.
 - A run whose structure document names its wing's points only through canopy faces, with no spanwise station and no point fixed to a body, now has a kite: the corners of its canopy faces count as the kite's points, so it gets the trail, "follow kite", the height and a camera that follows it. symawe.com's 200 s V3 figure-of-eight run is one.
 - A pan or orbit of the 3D view is kept when the cursor moves; any redraw used to put the camera's target back on the run's centre.
+- A panel no longer freezes the page on a value held constant but for rounding noise, labels its gridlines with their own values, and says "frame" rather than "t [s]" for a run with no time. `TimePanel` takes `timed`.
+- A reference is drawn in the same unit as the run on a panel in kilonewtons or kilowatts, where it lay a thousand times off, and playing with references shown no longer redraws their lines at every frame. Lines keep their precision on Unix times and long tethers, and lines of different units on one panel each show their own.
+- Playing backwards and the left arrow pass times a log repeats, where they stuck. Play after a pause at the newest frame of a growing run goes on from there rather than jumping to the end.
+- An `initialView` on a run still arriving is honoured once the frames it asks for are there, and a host that sets `view` no longer makes the viewer read the whole run again at every frame. A camera asked to follow a run with no kite, or in an unknown mode, is dropped as a whole, and a panel named twice opens once.
+- Line colours: one missing force no longer spoils a line's share of its own peak, that share keeps up with a run growing under a paused cursor, a run whose lines only push is coloured as compression, and a tether length logged as zero falls back to the rest length for strain.
+- A winch force or reel-out speed in a declared unit the viewer cannot read is left out of the power and the inspector too, and the readout's force sums the winches as its power does.
+- A log with lists of 64-bit integers is read, a missing number in a list is a gap rather than zero, and a compressed stream, an empty response, a missing list and an axis shorter than the others are refused by name.
+- `SweepView` leaves out a quantity no run has at its last frame, and a point without a swept parameter.
+- Settings: a refusal quotes the wrong entry of a list and names the file, a file of comments alone gives the defaults, a grid too fine to draw is refused, and switching to another settings file keeps the run where it stood.
 
 ### Changed
 

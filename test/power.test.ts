@@ -1,29 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { Table, vectorFromArray } from "apache-arrow";
 import { pumpingCycles, pumpingPower, runQuantities } from "../src/quantities";
 import { readoutValues } from "../src/Readout";
 import { decodeRun, openRun, type Run } from "../src/run";
-import { fixture, listColumn, runOfTable, V3_RUN, v3Table } from "./fixtures";
-
-/** The V3 log one second a frame, reeling at `speed` [m/s] in each, its winch force kept. */
-function reelingV3Log(speed: (frame: number) => number): Table {
-  const table = v3Table();
-  const frames = Array.from({ length: table.numRows }, (_, frame) => frame);
-  const columns = new Table({
-    time: vectorFromArray(Float64Array.from(frames)),
-    v_reelout: listColumn(frames.map((frame) => [speed(frame)])),
-  });
-  return table.assign(columns);
-}
+import { fixture, oneCycle, reelingV3Log, runOfTable, V3_RUN } from "./fixtures";
 
 /** The V3 run one second a frame, reeling at `speed` [m/s] in each, its winch force kept. */
 const reelingV3 = (speed: (frame: number) => number): Run => runOfTable(reelingV3Log(speed));
 
 /** Reel-out at 2 m/s for frames 0 to 19 and from 40, reel-in at 3 m/s between. */
 const pumping = (frame: number) => (frame < 20 || frame >= 40 ? 2 : -3);
-
-/** Reel-in at 3 m/s, then one complete cycle from frame 5 to 35 reeling out at 2 m/s. */
-const oneCycle = (frame: number) => ((frame >= 5 && frame < 20) || frame >= 35 ? 2 : -3);
 
 describe("pumping power", () => {
   it("averages a cycle of known force and speed to the hand-computed power", () => {

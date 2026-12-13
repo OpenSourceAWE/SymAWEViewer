@@ -1,4 +1,4 @@
-import { segmentLengthAt, segmentRestLengthAt, springColumn } from "./quantities";
+import { segmentLengthAt, segmentRestLengthAt, springColumn, strain } from "./quantities";
 import type { Run, RunColumn } from "./run";
 import { RunningQuantile, Series } from "./series";
 import type { Controls } from "./settings";
@@ -44,7 +44,9 @@ function peaks(run: Run, spring: RunColumn): () => Float64Array {
   const running = new Series(
     run,
     (frame) => {
-      spring.row(frame).forEach((force, i) => (peak[i] = Math.max(peak[i], force)));
+      spring.row(frame).forEach((force, i) => {
+        if (force > peak[i]) peak[i] = force;
+      });
       return peak;
     },
     spring.width,
@@ -100,7 +102,7 @@ const GRADES: Record<LineGradeId, GradeSpec> = {
       const rows = run.topology.segments.data.map((_, row) => row);
       const lengths = rows.map((row) => segmentLengthAt(run, row));
       const rests = rows.map((row) => segmentRestLengthAt(run, row));
-      return (frame) => Float64Array.from(lengths, (at, i) => at(frame) / rests[i](frame) - 1);
+      return (frame) => Float64Array.from(lengths, (at, i) => strain(at(frame), rests[i](frame)));
     },
   },
   peak: {
@@ -183,12 +185,16 @@ export class LineGrade {
     return Math.max(this.min, 0);
   }
 
-  /** The top of the colour scale: the value 98 % of the values so far stay under. */
+  /**
+   * The top of the colour scale: the value 98 % of the values so far stay under, or the
+   * largest magnitude where none is above zero.
+   */
   get high(): number {
     // Reading the maximum first brings the quantile up to the newest frame.
     const max = this.max;
     const top = this.span ? 0 : (this.top.value ?? 0);
-    return top > 0 ? top : max;
+    if (top > 0) return top;
+    return max > 0 ? max : Math.abs(this.min);
   }
 
   /** Whether a value so far is something other than zero and NaN. */

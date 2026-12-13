@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { mount } from "@symawe/viewer/standalone";
+import { mount, type SymAWEViewerProps } from "@symawe/viewer/standalone";
 
 // The host's own three.js scene, in the left half of the page.
 const scene = new THREE.Scene();
@@ -23,12 +23,13 @@ renderer.setAnimationLoop((time) => {
 });
 
 // The viewer in the right half: it brings its own canvas, camera and controls.
-const viewer = mount(document.getElementById("viewer")!, {
-  src: "../runs/v3_beam_structure.arrow",
+const propsFor = (run: string): SymAWEViewerProps => ({
+  src: `../runs/${run}.arrow`,
   settings: "dark",
   onError: (error) => console.error(error),
 });
+const viewer = mount(document.getElementById("viewer")!, propsFor("v3_beam_structure"));
 
 document.getElementById("other-run")!.addEventListener("click", () =>
-  viewer.update({ src: "../runs/v3_psm_structure.arrow", settings: "dark" }),
+  viewer.update(propsFor("v3_psm_structure")),
 );

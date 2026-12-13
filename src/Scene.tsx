@@ -25,27 +25,29 @@ export function gridReach(scene: SceneTheme, span: number): number {
   return scene.fog?.far ?? span * 3;
 }
 
+/** The most grid lines drawn either side of the origin, each way. */
+const MOST_LINES = 5000;
+
 /**
  * Flat `[x, y, z, ...]` ends of the grid's lines on the ground, in three.js axes, out to
- * `reach` [m] from the origin: the fine lines every `cell_size` and the bold lines every
- * `section_size` apart, each cut into `section_size` long pieces so fog reaches along it.
+ * `reach` [m] from the origin or `MOST_LINES` lines: the fine lines every `cell_size` and the
+ * bold lines every `section_size` apart.
  */
 export function gridLines(
   scene: SceneTheme,
   reach: number,
 ): { cells: Float32Array; sections: Float32Array } {
   const { cell_size, section_size } = scene.grid;
-  const end = Math.ceil(reach / section_size) * section_size;
+  const cellsPerSection = Math.round(section_size / cell_size);
+  const sectionsOut = Math.ceil(Math.min(reach / section_size, MOST_LINES / cellsPerSection));
+  const count = sectionsOut * cellsPerSection;
+  const end = sectionsOut * section_size;
   const cells: number[] = [];
   const sections: number[] = [];
-  for (let i = -Math.round(end / cell_size); i * cell_size <= end; i++) {
+  for (let i = -count; i <= count; i++) {
     const at = i * cell_size;
-    const bold = Math.abs(at / section_size - Math.round(at / section_size)) < 1e-6;
-    const lines = bold ? sections : cells;
-    for (let from = -end; from < end; from += section_size) {
-      const to = from + section_size;
-      lines.push(at, 0, from, at, 0, to, from, 0, at, to, 0, at);
-    }
+    const lines = i % cellsPerSection === 0 ? sections : cells;
+    lines.push(at, 0, -end, at, 0, end, -end, 0, at, end, 0, at);
   }
   return { cells: Float32Array.from(cells), sections: Float32Array.from(sections) };
 }

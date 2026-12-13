@@ -356,7 +356,7 @@ definitions:
         description: A legend of the structure's line colours, in the kite's own view where there is one.
         type: boolean
       readout:
-        description: Kite speed, height, winch force, pumping power and its cycle average, and time at the cursor, over the scene.
+        description: Kite speed, height, the force of all winches together, pumping power and its cycle average, and time at the cursor, over the scene.
         type: boolean
       body_view:
         description: A second view beside the scene, of the kite in its own frame seen from ahead, where the run logs the wing's orientation.

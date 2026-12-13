@@ -133,7 +133,8 @@ const [view, setView] = useState<PartialView>(() => JSON.parse(decodeURIComponen
 A view taken from one run opens on another. Its time goes to that run's nearest frame,
 and what the run cannot show is dropped with a warning on the console: an unknown field,
 a part the run does not name, a panel of a column it lacks, a force it does not carry, a
-reference the host does not give.
+reference the host does not give. On a run that is still arriving, `initialView` is read
+again as it grows, until the user changes that field.
 
 ## What it draws
 
@@ -284,7 +285,7 @@ A run opens on the whole flight: the camera stands still, framing the first fram
 
 Beside the scene a second view shows the kite in its own frame: the KA frame of its first wing, origin at the wing's origin, x from the leading edge back, y along the span and z from the bridle up. The kite stands still there while it flies, seen from ahead, so only its deformation moves and the bridle and canopy can be read through a figure eight. It shares the scene's highlight, selection and line colours, and has its own orbit and "reset view". On a screen narrower than 720 px it stacks under the scene only once "body frame", under the scrubber, asks for it, so a phone keeps its height for the scene. It needs the wing's orientation and origin in the log (`Qw`…`Qz` and the origin slots); the settings' `controls.body_view` turns it off.
 
-With the settings' `controls.readout` on, a readout in the corner gives kite speed [m/s], height [m], winch force [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the run's `height` column or else the kite's mean z, is also a quantity the panels can show.
+With the settings' `controls.readout` on, a readout in the corner gives kite speed [m/s], height [m], the force of all winches together [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the run's `height` column or else the kite's mean z, is also a quantity the panels can show.
 
 The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed` behind a toggle above the scrubber, or `hidden` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `hidden` leaves it out.
 
@@ -305,7 +306,7 @@ const points = await Promise.all(
 <SweepView points={points} onOpen={(point, i) => open(manifest[i].src)} />;
 ```
 
-It draws one panel per parameter that differs between points, plotting the chosen quantity at the last frame of each run against that parameter. Where more than one parameter varies, a panel draws one curve for each combination of the others' values, named in its legend: a grid of wind speeds and depower settings gives a curve per depower against wind speed, and a curve per wind speed against depower. The list above the panels offers every quantity of `runQuantities`, and a run without one leaves a gap. Hover a marker to read its parameters and value, and click it to have `onOpen` called with that point and its index.
+It draws one panel per parameter that differs between points, plotting the chosen quantity at the last frame of each run against that parameter. Where more than one parameter varies, a panel draws one curve for each combination of the others' values, named in its legend: a grid of wind speeds and depower settings gives a curve per depower against wind speed, and a curve per wind speed against depower. The list above the panels offers every quantity of `runQuantities` that some run has a value of at its last frame, and a run without one leaves a gap. A cycle's average power ends with its cycle, so it is not among them. Hover a marker to read its parameters and value, and click it to have `onOpen` called with that point and its index.
 
 | Export | What it gives |
 | --- | --- |

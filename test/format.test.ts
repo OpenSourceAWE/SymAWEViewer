@@ -35,6 +35,12 @@ describe("tickLabels", () => {
     expect(tickLabels([0, 0.02, 0.04])).toEqual(["0.00", "0.02", "0.04"]);
     expect(tickLabels([200])).toEqual(["200"]);
   });
+
+  it("writes a tick standing alone in full", () => {
+    expect(tickLabels([1.5])).toEqual(["1.5"]);
+    expect(tickLabels([12345])).toEqual(["12345"]);
+    expect(tickLabels([0.25000002])).toEqual(["0.25000002"]);
+  });
 });
 
 describe("clock", () => {

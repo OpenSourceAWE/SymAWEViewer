@@ -4,15 +4,18 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
+  MARGIN,
   niceTicks,
   RunPanels,
   seriesPath,
   TimePanel,
   timeAtX,
+  type PanelReference,
 } from "../src/TimePanel";
-import { defaultPanels, runQuantities, runTimes } from "../src/quantities";
+import { defaultPanels, Quantity, runQuantities, runTimes } from "../src/quantities";
 import { DEFAULT_SETTINGS, type Controls } from "../src/settings";
 import { decodeRun, type Run } from "../src/run";
+import { Series } from "../src/series";
 import {
   example,
   fixture,
@@ -62,13 +65,12 @@ describe("RunPanels", () => {
 
   it("moves the scrubber and every panel's cursor with the frame", () => {
     expect(render(30)).toContain('value="30"');
-    const panel = (frame: number) =>
-      renderToStaticMarkup(
-        <TimePanel quantities={[quantities[0]]} times={times} frame={frame} onSeek={() => {}} />,
-      );
-    const cursorAt = (html: string) => Number(html.match(/data-cursor="[^"]*" x1="([\d.]+)"/)![1]);
-    expect(cursorAt(panel(60))).toBeGreaterThan(cursorAt(panel(0)));
-    expect(panel(60)).toContain(">610</output>");
+    const cursors = (frame: number) =>
+      [...render(frame).matchAll(/data-cursor="[^"]*" x1="([\d.]+)"/g)].map(([, x]) => Number(x));
+    const [first, last] = [cursors(0), cursors(60)];
+    expect(last).toHaveLength(6);
+    last.forEach((x, panel) => expect(x).toBeGreaterThan(first[panel]));
+    expect(render(60)).toContain(">610</output>");
   });
 
   it("heads a panel with its label, unit and value, and marks the value on the curve", () => {
@@ -99,6 +101,7 @@ describe("RunPanels", () => {
     const html = renderPanels(untimed, 60);
     expect(html).toContain("frame 60 / 60");
     expect(html).not.toContain("0:03.0");
+    expect(html).toMatch(/data-axis="x"[^>]*>frame</);
   });
 
   it("holds the cursor at the last frame of a run shorter than the frame it is given", () => {
@@ -151,8 +154,8 @@ describe("a run of one frame", () => {
   });
 });
 
-describe("clicking a panel", () => {
-  it("seeks to the time under the pointer, clamped to the plot", () => {
+describe("timeAtX", () => {
+  it("is the time under the pointer, clamped to the plot", () => {
     const width = 400;
     const plotRight = width - 8;
     expect(timeAtX(44, width, 0, 3)).toBeCloseTo(0, 9);
@@ -227,6 +230,104 @@ describe("niceTicks", () => {
   it("lands on round numbers inside the range", () => {
     expect(niceTicks(472, 1000, 3)).toEqual([600, 800, 1000]);
     expect(niceTicks(0, 3, 4)).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe("a panel's value axis", () => {
+  /** The value labels of a panel of the fixed `values`, and their font size [px]. */
+  function valueLabels(...values: number[]) {
+    const line = new Quantity(
+      { id: "l_tether", label: "tether length", unit: "m" },
+      Series.of(values),
+    );
+    const steps = Float64Array.from(values.keys());
+    const html = renderToStaticMarkup(
+      <TimePanel quantities={[line]} times={steps} frame={0} onSeek={() => {}} />,
+    );
+    const labels = html.matchAll(/text-anchor="end" font-size="([\d.]+)"[^>]*>(-?[\d.]+)</g);
+    return [...labels].map(([, size, text]) => ({ size: Number(size), text }));
+  }
+
+  const valueTicks = (...values: number[]) => valueLabels(...values).map(({ text }) => text);
+
+  it("labels each gridline with the value it lies at, however narrow the range", () => {
+    expect(valueTicks(12341, 12349)).toEqual(["12345"]);
+  });
+
+  it("fits each label beside the plot, shrinking one of many digits", () => {
+    const monospaceAdvance = 0.6;
+    const long = valueLabels(Math.fround(0.25), Math.fround(0.25) + 3e-8);
+    expect(Math.max(...long.map(({ text }) => text.length))).toBeGreaterThan(9);
+    for (const { size, text } of long) {
+      expect(text.length * size * monospaceAdvance).toBeLessThanOrEqual(MARGIN.left - 4);
+    }
+    const [short] = valueLabels(1, 3);
+    expect(short.size).toBeGreaterThan(Math.min(...long.map(({ size }) => size)));
+  });
+
+  it("draws a value held but for rounding noise as held", () => {
+    expect(valueTicks(200, 200 + 2 ** -45)).toEqual(["190", "200", "210"]);
+  });
+});
+
+describe("a panel's lines", () => {
+  const steps = Float64Array.of(0, 1, 2);
+  const line = (id: string, unit: string, ...values: number[]) =>
+    new Quantity({ id, label: id, unit }, Series.of(values));
+
+  /** The panel of `lines` over `at`, beside `references`. */
+  const panelOf = (lines: Quantity[], at = steps, references?: PanelReference[]) =>
+    renderToStaticMarkup(
+      <TimePanel
+        quantities={lines}
+        times={at}
+        references={references}
+        frame={0}
+        onSeek={() => {}}
+      />,
+    );
+
+  /** Where each line of `html` lies [px], its path through its transform. */
+  const drawnAt = (html: string) =>
+    [...html.matchAll(/matrix\(([^)]+)\)"><path d="([^"]+)"/g)].map(([, matrix, path]) => {
+      const [sx, , , sy, left, top] = matrix.split(" ").map(Number);
+      return [...path.matchAll(/[ML](\S+) ([^ML]+)/g)].map(([, time, value]) => [
+        left + sx * Number(time),
+        top + sy * Number(value),
+      ]);
+    });
+
+  it("lays a reference holding the run's own values on the run's line, in kilonewtons too", () => {
+    const values = [5000, 5030, 5060];
+    const reference = {
+      name: "same",
+      colour: "#000000",
+      times: steps,
+      quantities: [line("force", "N", ...values)],
+    };
+    const html = panelOf([line("force", "N", ...values)], steps, [reference]);
+    expect(html).toMatch(/force <span[^>]*>\[kN\]</);
+    const [other, own] = drawnAt(html);
+    expect(own).toHaveLength(3);
+    expect(other).toEqual(own);
+  });
+
+  it("draws each frame at its own pixel, however large its time and value are", () => {
+    const start = 1765500000;
+    const at = steps.map((time) => start + time);
+    const [drawn] = drawnAt(panelOf([line("l", "m", 345.12341, 345.12345, 345.12349)], at));
+    const [left, middle, right] = drawn;
+    expect(middle[0] - left[0]).toBeCloseTo((right[0] - left[0]) / 2, 3);
+    expect(left[0]).toBeCloseTo(44, 3);
+    expect(right[0]).toBeCloseTo(392, 3);
+    expect(left[1] - middle[1]).toBeCloseTo((left[1] - right[1]) / 2, 2);
+    expect(left[1] - right[1]).toBeGreaterThan(50);
+  });
+
+  it("reads each line in its own unit where they differ", () => {
+    const html = panelOf([line("force", "N", 5000, 1, 1), line("speed", "m/s", 2, 2, 2)]);
+    expect(html).toMatch(/force <span[^>]*>\[kN\]<\/span><\/span><output[^>]*>5.00</);
+    expect(html).toMatch(/speed <span[^>]*>\[m\/s\]<\/span><\/span><output[^>]*>2.00</);
   });
 });
 

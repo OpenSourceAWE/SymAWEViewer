@@ -53,12 +53,12 @@ interface SchemaError {
 /** The schema's check, which leaves what it refused in `errors`. */
 const validate = validateSchema as ((settings: unknown) => boolean) & { errors?: SchemaError[] };
 
-/** The value at a JSON pointer `path` into `settings`. */
+/** The value at a JSON pointer `path` into `settings`, which holds it. */
 function valueAt(settings: unknown, path: string): unknown {
   return path
     .split("/")
     .slice(1)
-    .reduce((value: unknown, key) => (isRecord(value) ? value[key] : undefined), settings);
+    .reduce((value, key) => (value as Record<string, unknown>)[key], settings);
 }
 
 /** One line on what is wrong with the field an `error` of the schema points at. */
@@ -84,6 +84,9 @@ export function settingsProblems(settings: unknown): string[] {
   return relationProblems(merged(DEFAULT_SETTINGS, settings));
 }
 
+/** The most grid cells along a section. */
+const MOST_CELLS = 1000;
+
 /** A line per field that the schema allows alone but that contradicts another field. */
 function relationProblems({ theme: { scene } }: ViewerSettings): string[] {
   const problems: string[] = [];
@@ -92,9 +95,13 @@ function relationProblems({ theme: { scene } }: ViewerSettings): string[] {
   }
   const { cell_size, section_size } = scene.grid;
   const cells = section_size / cell_size;
-  if (Math.abs(cells - Math.round(cells)) > 1e-6) {
+  if (Math.round(cells) < 1 || Math.abs(cells - Math.round(cells)) > 1e-6) {
     problems.push(
       `theme.scene.grid.section_size is ${section_size}, but must be a multiple of cell_size, ${cell_size}`,
+    );
+  } else if (cells > MOST_CELLS) {
+    problems.push(
+      `theme.scene.grid.cell_size is ${cell_size}, but must fit at most ${MOST_CELLS} times in section_size, ${section_size}`,
     );
   }
   return problems;
@@ -124,7 +131,7 @@ export function isSettingsUrl(source: string): boolean {
 
 /** The built-in settings `name`, resolved. */
 export function builtInSettings(name: string): ViewerSettings {
-  if (!(name in BUILT_IN_FILES)) {
+  if (!Object.hasOwn(BUILT_IN_FILES, name)) {
     throw new Error(
       `no built-in settings are named "${name}"; there are ${BUILT_IN_SETTINGS.join(", ")}`,
     );
@@ -140,5 +147,9 @@ export async function loadSettings(source: SettingsSource): Promise<ViewerSettin
   if (!response.ok) {
     throw new Error(`settings ${source}: ${response.status} ${response.statusText}`);
   }
-  return resolveSettings(parse(await response.text()));
+  try {
+    return resolveSettings(parse(await response.text()) ?? {});
+  } catch (error) {
+    throw new Error(`settings ${source}: ${(error as Error).message}`, { cause: error });
+  }
 }

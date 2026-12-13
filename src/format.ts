@@ -37,10 +37,15 @@ export function valueFormat(range: [number, number] = [0, 0], figures: number): 
   };
 }
 
-/** `ticks` as text, with the decimals their spacing needs: 1, 2 or 5 times a power of ten. */
+/** The decimals `value` has when written in full. */
+function decimalsOf(value: number): number {
+  const [digits, exponent] = value.toExponential().split("e");
+  return Math.max(0, (digits.split(".")[1]?.length ?? 0) - Number(exponent));
+}
+
+/** `ticks` as text in full, all with the decimals of the one that has most. */
 export function tickLabels(ticks: number[]): string[] {
-  const step = ticks.length > 1 ? Math.abs(ticks[1] - ticks[0]) : Math.abs(ticks[0] ?? 1) || 1;
-  const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  const decimals = Math.max(0, ...ticks.map(decimalsOf));
   return ticks.map((tick) => fixed(tick, decimals));
 }
 
