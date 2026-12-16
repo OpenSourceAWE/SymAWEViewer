@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { boxStyle, buttonStyle, selectStyle, themeBorder, themeFont } from "./chrome";
+import { boxStyle, buttonStyle, labelStyle, selectStyle, themeBorder, themeFont } from "./chrome";
 import { gradeLabel, type LineGrade, type LineGradeId } from "./lines";
 import type { ForceArrows } from "./quantities";
 import { DEFAULT_THEME, type ForceColours, type Theme } from "./settings";
@@ -29,19 +29,29 @@ export interface ForceControlsProps {
   onChange: (shown: ForcesShown) => void;
 }
 
-const placeStyle: CSSProperties = {
-  position: "absolute",
-  left: "0.75rem",
-  bottom: "0.75rem",
-  maxWidth: "calc(100% - 1.5rem)",
+const choicesStyle: CSSProperties = {
+  display: "grid",
+  justifyItems: "end",
+  gap: "0.4rem",
+  pointerEvents: "auto",
 };
 
-const unfoldedStyle: CSSProperties = { marginTop: "0.4rem" };
+const unfoldedStyle: CSSProperties = {
+  position: "absolute",
+  right: 0,
+  zIndex: 1,
+  boxSizing: "border-box",
+  width: "max-content",
+  maxWidth: "100%",
+  marginTop: "0.4rem",
+};
 
-const scaleEndsStyle: CSSProperties = {
+const rowStyle: CSSProperties = {
   display: "flex",
-  justifyContent: "space-between",
-  gap: "0.75rem",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "flex-end",
+  gap: "0.3rem 0.6rem",
 };
 
 const newtons = (force: number) => `${Math.round(force)} N`;
@@ -52,23 +62,25 @@ const reading = (value: number, { scale }: LineGrade) => (value * scale).toFixed
 interface ToggleProps {
   label: string;
   checked: boolean;
+  theme: Theme;
   onChange: (checked: boolean) => void;
+  /** Drawn before the label while checked. */
   children?: ReactNode;
 }
 
-function Toggle({ label, checked, onChange, children }: ToggleProps) {
+function Toggle({ label, checked, theme, onChange, children }: ToggleProps) {
   return (
-    <div>
-      <label style={{ display: "block", cursor: "pointer" }}>
+    <div style={rowStyle}>
+      {checked && children}
+      <label style={{ ...rowStyle, ...labelStyle(theme), cursor: "pointer" }}>
+        {label}
         <input
           type="checkbox"
           checked={checked}
           onChange={(event) => onChange(event.target.checked)}
-          style={{ margin: "0 0.4rem 0 0", verticalAlign: "middle", accentColor: "currentColor" }}
+          style={{ margin: 0, accentColor: "currentColor" }}
         />
-        {label}
       </label>
-      {checked && children}
     </div>
   );
 }
@@ -91,18 +103,18 @@ function LineLegend({ grade, theme }: { grade: LineGrade; theme: Theme }) {
   const [bottom, top] = grade.ends ?? [reading(grade.low, grade), reading(grade.high, grade)];
   const unit = grade.ends ? "" : ` ${grade.unit}`;
   return (
-    <div style={{ margin: "0.2rem 0 0.3rem" }}>
-      <div
-        style={{
-          height: 8,
-          borderRadius: theme.surface.radius,
-          border: themeBorder(theme),
-          background: lineGradient(theme.forces, compressive),
-        }}
-      />
-      <div style={{ ...scaleEndsStyle, color: theme.text.ink }}>
-        {compressive && <span>-{top}</span>}
-        <span>{bottom}</span>
+    <>
+      <div style={{ ...rowStyle, color: theme.text.ink }}>
+        <span>{compressive ? `-${top}` : bottom}</span>
+        <div
+          style={{
+            width: "8rem",
+            height: 8,
+            borderRadius: theme.surface.radius,
+            border: themeBorder(theme),
+            background: lineGradient(theme.forces, compressive),
+          }}
+        />
         <span>
           {top}
           {unit}
@@ -114,7 +126,7 @@ function LineLegend({ grade, theme }: { grade: LineGrade; theme: Theme }) {
           {unit}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -126,15 +138,15 @@ function LineChoice({ grades, lines, theme, onLines }: {
   onLines: (grade: LineGradeId | null) => void;
 }) {
   return (
-    <div>
-      <label>
-        colour{" "}
+    <>
+      <label style={{ ...rowStyle, ...labelStyle(theme) }}>
+        colour lines by
         <select
           value={lines?.id ?? ""}
           onChange={(event) => onLines((event.target.value || null) as LineGradeId | null)}
           style={selectStyle(theme)}
         >
-          <option value="">by role</option>
+          <option value="">role</option>
           {grades.map((id) => (
             <option key={id} value={id}>
               {gradeLabel(id)}
@@ -143,13 +155,13 @@ function LineChoice({ grades, lines, theme, onLines }: {
         </select>
       </label>
       {lines && <LineLegend grade={lines} theme={theme} />}
-    </div>
+    </>
   );
 }
 
 /**
- * A choice of what colours the lines, and a toggle per force arrow `arrows` offers, in a box
- * over the scene's bottom-left corner, behind a "forces" button where `folded`.
+ * A choice of what colours the lines, and a toggle per force arrow `arrows` offers, under each
+ * other, or in a box behind a "forces" button where `folded`.
  */
 export function ForceControls({
   grades,
@@ -172,22 +184,24 @@ export function ForceControls({
           key={key}
           label={label}
           checked={shown[key]}
+          theme={theme}
           onChange={(checked) => onChange({ ...shown, [key]: checked })}
         >
-          <div>
+          <span>
             <span style={{ color: theme.forces[key] }}>━▶</span> longest {newtons(largest)}
-          </div>
+          </span>
         </Toggle>
       ))}
     </>
   );
-  if (!folded) return <div style={{ ...placeStyle, ...boxStyle(theme) }}>{choices}</div>;
+  const style = { ...choicesStyle, color: theme.text.muted, font: themeFont(theme) };
+  if (!folded) return <div style={style}>{choices}</div>;
   return (
-    <details style={{ ...placeStyle, font: themeFont(theme) }}>
+    <details style={{ pointerEvents: "auto" }}>
       <summary style={{ ...buttonStyle(theme), display: "inline-block", listStyle: "none" }}>
         forces
       </summary>
-      <div style={{ ...boxStyle(theme), ...unfoldedStyle }}>{choices}</div>
+      <div style={{ ...boxStyle(theme), ...style, ...unfoldedStyle }}>{choices}</div>
     </details>
   );
 }

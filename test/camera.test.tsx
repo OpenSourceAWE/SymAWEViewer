@@ -35,7 +35,7 @@ describe("the camera following the kite", () => {
 
   const scene = (camera: CameraView, kite: THREE.Vector3) => (
     <>
-      <CameraRig camera={camera} kite={kite} orbit onCamera={(moved) => reports.push(moved)} />
+      <CameraRig camera={camera} kite={kite} onCamera={(moved) => reports.push(moved)} />
       <Commit kite={kite} />
     </>
   );
@@ -103,5 +103,34 @@ describe("the camera following the kite", () => {
     await draw(BESIDE, 0);
     await act(async () => renderer.advanceFrames(30, 16));
     expect(offset(0).distanceTo(start)).toBeLessThan(1e-9);
+  });
+
+  it("turns under a finger, and stands as it did where the page scrolls instead", async () => {
+    const surface = state.gl.domElement;
+    Object.defineProperty(surface, "clientHeight", { value: 800 });
+    const touch = (type: string, pageX: number, pageY: number) =>
+      Object.defineProperties(new PointerEvent(type, { pointerType: "touch", isPrimary: true }), {
+        pageX: { value: pageX },
+        pageY: { value: pageY },
+      });
+    /** Puts a finger down at the middle and moves it by (x, y) px. */
+    const swipe = (x: number, y: number) =>
+      act(async () => {
+        surface.dispatchEvent(touch("pointerdown", 600, 400));
+        document.dispatchEvent(touch("pointermove", 600 + x, 400 + y));
+      });
+    const start = offset(0);
+    expect(surface.style.touchAction).toBe("pan-y");
+
+    await swipe(0, 60);
+    expect(offset(0).distanceTo(start)).toBeGreaterThan(0.1);
+    await act(async () => surface.dispatchEvent(touch("pointercancel", 600, 460)));
+    await act(async () => renderer.advanceFrames(30, 16));
+    expect(offset(0).distanceTo(start)).toBeLessThan(1e-9);
+
+    await swipe(60, 0);
+    await act(async () => document.dispatchEvent(touch("pointerup", 660, 400)));
+    await act(async () => renderer.advanceFrames(30, 16));
+    expect(offset(0).distanceTo(start)).toBeGreaterThan(1);
   });
 });

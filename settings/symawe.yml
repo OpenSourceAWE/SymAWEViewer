@@ -5,34 +5,39 @@ theme:
   font:
     family: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace' # CSS font-family list; the page loads any web font named
     size: 12 # [px] body text; small print scales with it
+    label_case: upper # upper: labels and buttons in capitals; normal: as written
+    label_spacing: 0.2 # [em] between the letters of a label; buttons take 0.6 of it
   text:
-    ink: "#353b5c" # names, values and controls
+    ink: "#505880" # names, values and controls
     muted: "#606a98" # labels, units, axes and hints
     accent: "#e06d2a" # time cursor and scrubber
     warning: "#a3361b" # a run that failed to load
   surface:
     fill: "#ecdfc0" # boxes and buttons over the scene
     opacity: 0.92 # [0-1] of a box's fill; buttons are opaque
-    strip: "#ecdfc0" # the strip under the scene holding the scrubber and panels
-    border: "#505880" # outline of boxes, buttons and panel cards
+    strip: "#ecdfc0" # behind the views, the scrubber and the panels
+    border: "#505880" # outline of boxes, buttons, views and panel cards
     border_width: 2 # [px] of that outline; 0 for none
-    radius: 8 # [px] corner radius of boxes, buttons and panel cards
+    radius: 8 # [px] corner radius of boxes, buttons and panel values
+    card_radius: 14 # [px] corner radius of the views and panel cards
+    gap: 12 # [px] between the views and panel cards; half of it on a narrow viewer
   scene:
     sky: "#d6d6e4" # behind the scene, and the fog's colour
     fog: # linear fog towards the sky, or null for none
       near: 700 # [m] from the camera where it starts
       far: 3200 # [m] from the camera where only sky is left
-    ground: "#ecdfc0" # flat ground at zero height, or null for none
+    ground: "#dad6c8" # flat ground at zero height, or null for none
     grid:
       cell_size: 25 # [m] spacing of the fine lines
-      cell_colour: "#e2d3aa" # fine lines
+      cell_colour: "#d6ccb0" # fine lines
       section_size: 100 # [m] spacing of the bold lines, a multiple of cell_size
       section_colour: "#8f95b8" # bold lines
       section_opacity: 0.45 # [0-1] of the bold lines
+      fade: 1600 # [m] from the camera where the lines have faded out, or null for no fade
     lighting: flat # flat: solids in their own colour; lit: shaded by a light from above
-    line_width: 1 # [px] of the structure's segments
-    highlight_width: 5 # [px] of the selected part's segments, drawn over them
-    point_size: 4 # [px] diameter of the structure's points; 0 hides them
+    line_width: 1.2 # [px] of the structure's segments
+    highlight_width: 5 # [px] of the segments of the part selected or under the pointer
+    point_size: 4.5 # [px] diameter of the structure's points, smaller on a distant kite; 0 hides them
     trail:
       colour: "#e06d2a" # the trail
       width: 2.5 # [px]
@@ -47,7 +52,8 @@ theme:
     canopy_opacity: 0.35 # [0-1]
     point: "#353b5c" # the structure's points
     anchor: "#a3361b" # the cone on each fixed point
-    highlight: "#e06d2a" # the selected part and the picked group of points
+    selected: null # the part selected or under the pointer; null: its own colour
+    highlight: "#e06d2a" # the picked group of points
   forces:
     unloaded: "#1f5e55" # a line at the bottom of its colour scale
     tension: ["#e8a628", "#a3361b"] # evenly spaced up to the top of the scale
@@ -70,21 +76,21 @@ controls:
   speed: true # list of playback speeds, and shift+arrows stepping through it
   follow: true # switches following the kite and showing the whole flight
   reset_view: true # button returning the camera to where it started, and double-click
-  forces: true # box colouring the lines and toggling the force arrows
+  forces: true # list colouring the lines and toggling the force arrows
   line_colours: [force, stress, strain, peak, slack, drag] # what the lines can be coloured by
   add_panel: true # list adding a quantity as a panel, and the × removing one
   pin: true # the inspector's pin, adding a part's quantity as a panel
   csv: true # button saving the panels' quantities as CSV
   inspector: true # clicking a part opens the inspector on it
-  info: true # button showing the run's note and how the run was made
-  legend: true # run name, counts and colour legend over the scene
-  readout: true # kite speed, height, total winch force, pumping power and time over the scene
+  info: true # button showing the run's size and note, how it was made and how to move the view
+  legend: true # what each line colour of the structure is
+  readout: false # kite speed, height, total winch force, pumping power and time over the scene
   body_view: true # second view of the kite in its own frame, where the run logs its orientation
   panels: open # open, collapsed or hidden
   open_panels: # each a list of column names on one axis; a column the run lacks is skipped
-    - [winch_force]
     - [v_app]
-    - [AoA]
-    - [heading, course]
+    - [winch_force]
+    - [power]
+    - [height]
     - [l_tether]
-    - [depower, steering]
+    - [steering]

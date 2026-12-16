@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { selectStyle } from "./chrome";
+import { formatValue } from "./format";
 import { runQuantities } from "./quantities";
 import {
   barStyle,
-  formatValue,
   gridStyle,
   MARGIN,
   niceTicks,
@@ -19,7 +19,11 @@ import {
 import { DEFAULT_THEME, type Theme } from "./settings";
 import type { Run } from "./run";
 
-const viewStyle = (theme: Theme) => ({ ...stripStyle(theme), maxHeight: undefined });
+const viewStyle = (theme: Theme) => ({
+  ...stripStyle(theme),
+  maxHeight: undefined,
+  padding: theme.surface.gap,
+});
 
 /** One run of a sweep, with the value of each parameter it was run at. */
 export interface SweepPoint {
@@ -130,7 +134,7 @@ function SweepPanel({ quantity, points, axis, onOpen, theme }: SweepPanelProps) 
       x,
       y,
       xTicks: niceTicks(left, right, 4),
-      valueTicks: niceTicks(min, max, 2),
+      valueTicks: niceTicks(min, max, 4),
       paths: curves.map(({ indices }) =>
         seriesPath(valuesOf(indices), along(indices), x, y, quantity.periodic),
       ),
@@ -229,7 +233,7 @@ export function SweepView({ points, onOpen, theme = DEFAULT_THEME }: SweepViewPr
           ))}
         </select>
       </div>
-      <div style={gridStyle}>
+      <div style={gridStyle(theme)}>
         {axes.map((axis) => (
           <SweepPanel
             key={axis}

@@ -18,7 +18,15 @@ import {
   runTimes,
   type Quantity,
 } from "./quantities";
-import { buttonStyle, plainButton, selectStyle, themeBorder, themeFont } from "./chrome";
+import {
+  buttonStyle,
+  cardStyle,
+  labelStyle,
+  plainButton,
+  selectStyle,
+  themeFont,
+} from "./chrome";
+import { clock, formatValue, PANEL_FIGURES, tickLabels, valueFormat } from "./format";
 import { framesWithin, type LoadedReference } from "./references";
 import { DEFAULT_SETTINGS, DEFAULT_THEME, type Controls, type Theme } from "./settings";
 import type { Run } from "./run";
@@ -30,7 +38,7 @@ export function seriesColor(theme: Theme, line: number): string {
   return series[line % series.length];
 }
 
-export const PLOT_HEIGHT = 96;
+export const PLOT_HEIGHT = 108;
 export const MARGIN = { left: 44, right: 8, top: 6, bottom: 18 };
 const DEFAULT_WIDTH = 400;
 /** The value axis [deg] of a panel of angles held within one turn, and its inner gridlines. */
@@ -43,27 +51,28 @@ export function stripStyle(theme: Theme): CSSProperties {
     flex: "0 1 auto",
     maxHeight: "45%",
     overflowY: "auto",
-    padding: "0.5rem 0.75rem",
     background: theme.surface.strip,
     color: theme.text.muted,
     font: themeFont(theme),
   };
 }
 
-export const gridStyle: CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
-  gap: "0.5rem 0.75rem",
-};
+/** The grid the panels lie in, in `theme`. */
+export function gridStyle(theme: Theme): CSSProperties {
+  return {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 330px), 1fr))",
+    gap: theme.surface.gap,
+  };
+}
 
 /** The card one panel is drawn on, in `theme`. */
 function panelStyle(theme: Theme): CSSProperties {
   if (!theme.plots.fill) return {};
   return {
+    ...cardStyle(theme),
     background: theme.plots.fill,
-    border: themeBorder(theme),
-    borderRadius: theme.surface.radius,
-    padding: "0.3rem 0.5rem",
+    padding: "0.5rem 0.75rem 0.3rem",
   };
 }
 
@@ -262,11 +271,6 @@ function PanelLines({
   });
 }
 
-/** `value` to four significant figures, or a dash where it is not finite. */
-export function formatValue(value: number): string {
-  return Number.isFinite(value) ? String(Number(value.toPrecision(4))) : "–";
-}
-
 /** The width of the element behind the returned ref, following it as it resizes. */
 export function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
@@ -285,40 +289,82 @@ export function useWidth() {
 
 const readoutStyle: CSSProperties = {
   display: "flex",
-  justifyContent: "space-between",
-  gap: "0.5rem",
+  alignItems: "flex-start",
+  gap: "0.3rem 0.75rem",
+  marginBottom: "0.3rem",
 };
 
-/** One line that cuts off what does not fit, so the panel keeps its height as values change. */
-const readoutLineStyle: CSSProperties = {
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
+const readoutLinesStyle: CSSProperties = {
+  display: "flex",
+  flex: 1,
+  flexWrap: "wrap",
+  gap: "0.3rem 1rem",
   minWidth: 0,
 };
 
-/** The labelled value of each line at frame `read`, the legend of a panel. */
+const readoutLineStyle: CSSProperties = {
+  display: "flex",
+  flex: "1 0 auto",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "0.5rem",
+  maxWidth: "100%",
+};
+
+/** A value on a fill of `color`, as wide whatever it reads. */
+function ValueBadge({ quantity, read, color, theme }: {
+  quantity: Quantity;
+  read: number;
+  color: string;
+  theme: Theme;
+}) {
+  const { write, width } = valueFormat(quantity.range, PANEL_FIGURES);
+  return (
+    <output
+      style={{
+        boxSizing: "content-box",
+        flex: "none",
+        minWidth: `${width}ch`,
+        padding: "0 0.5rem",
+        borderRadius: theme.surface.radius,
+        background: color,
+        color: theme.plots.fill ?? theme.surface.strip,
+        font: themeFont(theme, 1.15, 1.5),
+        fontWeight: 500,
+        fontVariantNumeric: "tabular-nums",
+        textAlign: "right",
+      }}
+    >
+      {write(quantity.values[read])}
+    </output>
+  );
+}
+
+/** The label, unit and value of each line at frame `read`, the legend of a panel. */
 function PanelReadout({ quantities, read, theme, onRemove }: {
   quantities: Quantity[];
   read: number;
   theme: Theme;
   onRemove?: () => void;
 }) {
-  const [{ unit }] = quantities;
-  const oneUnit = quantities.every((quantity) => quantity.unit === unit);
   return (
     <div style={readoutStyle}>
-      <span style={readoutLineStyle}>
+      <div style={readoutLinesStyle}>
         {quantities.map((quantity, line) => (
-          <span key={quantity.id} style={{ marginRight: "0.75rem", whiteSpace: "nowrap" }}>
-            {quantities.length > 1 && <span style={{ color: seriesColor(theme, line) }}>━ </span>}
-            <span style={{ color: theme.text.ink }}>{quantityLabel(quantity)}</span>{" "}
-            {formatValue(quantity.values[read])}
-            {!oneUnit && ` ${quantity.unit}`}
-          </span>
+          <div key={quantity.id} style={readoutLineStyle}>
+            <span style={{ ...labelStyle(theme), whiteSpace: "normal", minWidth: 0 }}>
+              {quantityLabel(quantity)}{" "}
+              <span style={{ letterSpacing: 0, textTransform: "none" }}>[{quantity.unit}]</span>
+            </span>
+            <ValueBadge
+              quantity={quantity}
+              read={read}
+              color={quantities.length > 1 ? seriesColor(theme, line) : theme.text.ink}
+              theme={theme}
+            />
+          </div>
         ))}
-        {oneUnit && <span>{unit}</span>}
-      </span>
+      </div>
       {onRemove && (
         <button
           type="button"
@@ -344,8 +390,8 @@ function fittingSize(label: string, size: number): number {
 }
 
 /**
- * Horizontal gridlines with their values, and the ticks of `x` along the bottom with
- * `xLabel`, what `x` is and its unit, in the corner below the values.
+ * The axes of a panel, gridlines at the ticks of both with their values, and `xLabel`, what
+ * `x` is and its unit, in the corner below the values.
  */
 export function PanelAxes({ valueTicks, xTicks, xLabel, x, y, right, theme }: {
   valueTicks: number[];
@@ -358,9 +404,18 @@ export function PanelAxes({ valueTicks, xTicks, xLabel, x, y, right, theme }: {
 }) {
   const { muted } = theme.text;
   const fontSize = theme.font.size * 0.85;
+  const bottom = PLOT_HEIGHT - MARGIN.bottom;
+  const values = tickLabels(valueTicks);
+  const along = tickLabels(xTicks);
   return (
     <>
-      {valueTicks.map((tick) => (
+      <path
+        data-axis="lines"
+        d={`M${MARGIN.left} ${MARGIN.top}V${bottom}H${right}`}
+        fill="none"
+        stroke={muted}
+      />
+      {valueTicks.map((tick, i) => (
         <g key={tick}>
           <line
             x1={MARGIN.left}
@@ -374,24 +429,33 @@ export function PanelAxes({ valueTicks, xTicks, xLabel, x, y, right, theme }: {
             x={MARGIN.left - LABEL_GAP}
             y={y(tick) + 3}
             textAnchor="end"
-            fontSize={fittingSize(String(tick), fontSize)}
+            fontSize={fittingSize(values[i], fontSize)}
             fill={muted}
           >
-            {tick}
+            {values[i]}
           </text>
         </g>
       ))}
-      {xTicks.map((tick) => (
-        <text
-          key={tick}
-          x={x(tick)}
-          y={PLOT_HEIGHT - 5}
-          textAnchor="middle"
-          fontSize={fontSize}
-          fill={muted}
-        >
-          {tick}
-        </text>
+      {xTicks.map((tick, i) => (
+        <g key={tick}>
+          <line
+            x1={x(tick)}
+            x2={x(tick)}
+            y1={MARGIN.top}
+            y2={bottom}
+            stroke={muted}
+            strokeOpacity={0.25}
+          />
+          <text
+            x={x(tick)}
+            y={PLOT_HEIGHT - 5}
+            textAnchor="middle"
+            fontSize={fontSize}
+            fill={muted}
+          >
+            {along[i]}
+          </text>
+        </g>
       ))}
       <text
         data-axis="x"
@@ -523,7 +587,7 @@ export function TimePanel({
         onPointerLeave={() => setHovered(null)}
       >
         <PanelAxes
-          valueTicks={turn ? QUARTER_TURNS : niceTicks(min, max, 2)}
+          valueTicks={turn ? QUARTER_TURNS : niceTicks(min, max, 4)}
           xTicks={niceTicks(start, end, 4)}
           xLabel={timed ? "t [s]" : "frame"}
           x={x}
@@ -584,6 +648,19 @@ export function TimePanel({
           stroke={accent}
           strokeWidth={2}
         />
+        {quantities.map(
+          ({ id, values }) =>
+            Number.isFinite(values[frame]) && (
+              <circle
+                key={id}
+                data-cursor={id}
+                cx={x(times[frame])}
+                cy={y(values[frame])}
+                r={4.5}
+                fill={accent}
+              />
+            ),
+        )}
       </svg>
       </div>
     </div>
@@ -617,6 +694,8 @@ export interface RunPanelsProps {
   /** Times [s] marked on every panel, such as where pumping cycles begin. */
   marks?: number[];
   frame: number;
+  /** Whether the run plays backwards, which marks the clock ◀. */
+  backwards?: boolean;
   onSeek: (frame: number) => void;
   /** The panels to draw, each a list of quantity ids sharing an axis. */
   panels: string[][];
@@ -627,8 +706,12 @@ export interface RunPanelsProps {
   open?: boolean;
   /** Called with whether the panels were unfolded or folded. */
   onOpenChange?: (open: boolean) => void;
-  /** Drawn before the scrubber, such as play and pause. */
+  /** Drawn before the clock and the scrubber, such as play and pause. */
   transport?: ReactNode;
+  /** Drawn after the scrubber, such as the speeds. */
+  afterScrubber?: ReactNode;
+  /** Drawn under the scrubber and over the panels, such as an inspector. */
+  children?: ReactNode;
   /** Whether the panels show, and which of their controls; the defaults where not given. */
   controls?: Controls;
   /** The default theme where not given. */
@@ -644,6 +727,12 @@ function panelReferences(panel: string[], references: ColouredReference[]): Pane
     const found = panel.flatMap((id) => findQuantity(run, quantities, id) ?? []);
     return found.length > 0 ? [{ name, colour, times, quantities: found }] : [];
   });
+}
+
+/** The time of frame `cursor` since the first of `times`, of how long they last. */
+function playClock(times: Float64Array, cursor: number): string {
+  const duration = times[times.length - 1] - times[0];
+  return `${clock(times[cursor] - times[0], duration)} / ${clock(duration, duration)}`;
 }
 
 /** Hand the browser `text` to save as `filename`. */
@@ -665,6 +754,7 @@ export function RunPanels({
   references = [],
   marks,
   frame,
+  backwards = false,
   onSeek,
   panels,
   partPanels = NO_PANELS,
@@ -672,6 +762,8 @@ export function RunPanels({
   open: given,
   onOpenChange,
   transport,
+  afterScrubber,
+  children,
   controls = DEFAULT_SETTINGS.controls,
   theme = DEFAULT_THEME,
 }: RunPanelsProps) {
@@ -713,11 +805,13 @@ export function RunPanels({
   );
 
   if (single) {
-    if (quantities.length === 0 || mode === "hidden") return null;
+    const listed = quantities.length > 0 && mode !== "hidden";
+    if (!listed && !children) return null;
     return (
       <div style={stripStyle(theme)}>
-        {mode === "collapsed" && toggle}
-        {open && (
+        {children}
+        {listed && mode === "collapsed" && toggle}
+        {listed && open && (
           <div style={{ columns: "18rem" }}>
             <FrameTable quantities={quantities} ink={theme.text.ink} />
           </div>
@@ -730,6 +824,13 @@ export function RunPanels({
     <div style={stripStyle(theme)}>
       <div style={barStyle}>
         {transport}
+        <span
+          data-clock
+          style={{ color: theme.text.ink, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}
+        >
+          {backwards && "◀ "}
+          {timed ? playClock(times, cursor) : `frame ${cursor} / ${times.length - 1}`}
+        </span>
         <input
           type="range"
           aria-label="time"
@@ -739,9 +840,7 @@ export function RunPanels({
           onChange={(event) => onSeek(Number(event.target.value))}
           style={{ flex: "1 1 8rem", minWidth: 0, accentColor: theme.text.accent }}
         />
-        <span style={{ color: theme.text.ink, whiteSpace: "nowrap" }}>
-          {timed ? `${times[cursor].toFixed(2)} s` : `frame ${cursor}`}
-        </span>
+        {afterScrubber}
         {toggle}
         {showPanels && controls.add_panel && (
             <select
@@ -774,8 +873,9 @@ export function RunPanels({
             </button>
         )}
       </div>
+      {children && <div style={{ marginTop: theme.surface.gap }}>{children}</div>}
       {showPanels && (
-        <div style={{ ...gridStyle, marginTop: "0.5rem" }}>
+        <div style={{ ...gridStyle(theme), marginTop: theme.surface.gap }}>
           {drawn.map(
             (panel, i) =>
               lines[i].length > 0 && (

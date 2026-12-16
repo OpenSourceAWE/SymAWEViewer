@@ -42,11 +42,7 @@ button {
 }
 
 .viewer {
-  height: min(85vh, 56rem);
   margin-top: 1rem;
-  border: 2px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
 }
 
 article {

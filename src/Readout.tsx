@@ -1,5 +1,6 @@
-import type { CSSProperties } from "react";
+import { Fragment, type CSSProperties } from "react";
 import { themeFont } from "./chrome";
+import { clock } from "./format";
 import type { Quantity } from "./quantities";
 import type { Theme } from "./settings";
 
@@ -32,18 +33,17 @@ export function readoutValues(quantities: Quantity[], frame: number) {
 }
 
 const readoutStyle: CSSProperties = {
-  position: "absolute",
-  bottom: "1rem",
-  right: "1.5rem",
-  margin: 0,
-  pointerEvents: "none",
-  textAlign: "right",
+  display: "grid",
+  gridTemplateColumns: "max-content max-content",
+  columnGap: "1rem",
+  margin: "0.4rem 0 0",
+  fontVariantNumeric: "tabular-nums",
 };
 
 /**
  * Kite speed, height, the force of all winches together, pumping power, the average power of
- * the cycle `frame` is in, and time at `frame`, those the run carries, the time marked ◀
- * while the run plays `backwards`.
+ * the cycle `frame` is in, and the time since the run's first frame at `frame`, those the run
+ * carries, the time marked ◀ while the run plays `backwards`.
  */
 export function FlightReadout({ quantities, times, timed, backwards = false, frame, theme }: {
   quantities: Quantity[];
@@ -57,18 +57,19 @@ export function FlightReadout({ quantities, times, timed, backwards = false, fra
   const { ink, muted } = theme.text;
   const lines = readoutValues(quantities, frame);
   if (timed) {
-    const value = `${backwards ? "◀ " : ""}${times[frame].toFixed(2)}`;
-    lines.push({ label: "time", unit: "s", value });
+    const elapsed = clock(times[frame] - times[0], times[times.length - 1] - times[0]);
+    const value = `${backwards ? "◀ " : ""}${elapsed}`;
+    lines.push({ label: "time", unit: "", value });
   }
   return (
     <dl style={{ ...readoutStyle, color: muted, font: themeFont(theme, 1, 1.7) }}>
       {lines.map(({ label, unit, value }) => (
-        <div key={label}>
-          <dt style={{ display: "inline" }}>{label} </dt>
-          <dd style={{ display: "inline", margin: 0, color: ink }}>
+        <Fragment key={label}>
+          <dt>{label}</dt>
+          <dd style={{ margin: 0, color: ink, textAlign: "right" }}>
             {value} {unit}
           </dd>
-        </div>
+        </Fragment>
       ))}
     </dl>
   );

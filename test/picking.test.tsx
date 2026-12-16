@@ -8,7 +8,7 @@ import TestRenderer from "@react-three/test-renderer";
 import { kitePath, kitePoints, type Part } from "../src/parts";
 import { decodeRun } from "../src/run";
 import { Structure } from "../src/Structure";
-import { columnValues } from "../src/topology";
+import { canopyPositions, columnValues } from "../src/topology";
 import { kiteAt, threePoint } from "../src/view";
 import { fixture, V3_RUN } from "./fixtures";
 
@@ -31,6 +31,7 @@ describe("a press on a flying kite", () => {
   let renderer: Awaited<ReturnType<typeof TestRenderer.create>>;
   let store: ReturnType<typeof useStore>;
   let selected: Part | null;
+  let hovered: (Part | null)[];
 
   function Store() {
     store = useStore();
@@ -45,12 +46,14 @@ describe("a press on a flying kite", () => {
         frame={carried(frame, metres)}
         onSelect={(part) => (selected = part)}
         onMiss={() => (selected = null)}
+        onHover={(part) => hovered.push(part)}
       />
     </>
   );
 
   beforeEach(async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    hovered = [];
     renderer = await TestRenderer.create(scene(0, 0));
     store.getState().setEvents(events(store));
     press(new THREE.Vector3());
@@ -79,15 +82,22 @@ describe("a press on a flying kite", () => {
     return threePoint([x[index], y[index], z[index]]);
   };
 
-  /** Clicks where `place` is seen, and gives the part selected. */
-  function press(place: THREE.Vector3): Part | null {
-    const { camera, size, gl } = store.getState();
+  /** A pointer event of `type` where `place` is seen. */
+  function pointerAt(type: string, place: THREE.Vector3): PointerEvent {
+    const { camera, size } = store.getState();
     const { x, y } = place.clone().project(camera);
-    const native = new PointerEvent("pointerdown", { pointerId: 1 });
+    const native = new PointerEvent(type, { pointerId: 1, isPrimary: true });
     Object.defineProperties(native, {
       offsetX: { value: ((x + 1) / 2) * size.width },
       offsetY: { value: ((1 - y) / 2) * size.height },
     });
+    return native;
+  }
+
+  /** Clicks where `place` is seen, and gives the part selected. */
+  function press(place: THREE.Vector3): Part | null {
+    const { gl } = store.getState();
+    const native = pointerAt("pointerdown", place);
     selected = null;
     gl.domElement.dispatchEvent(native);
     store.getState().events.handlers!.onPointerDown(native);
@@ -103,6 +113,19 @@ describe("a press on a flying kite", () => {
       const { camera, size } = store.getState();
       const apart = drawnAt(names.indexOf(picked!.name)).project(camera).sub(place.project(camera));
       expect(Math.hypot(apart.x * size.width, apart.y * size.height) / 2).toBeLessThan(1);
+    }
+  });
+
+  it("keeps the selection through a pinch, whichever finger lifts first", () => {
+    const { domElement } = store.getState().gl;
+    const finger = (type: string, pointerId: number) =>
+      new PointerEvent(type, { pointerId, isPrimary: pointerId === 1 });
+    for (const first of [1, 2]) {
+      const kept = press(drawnAt([...kite][0]));
+      expect(kept).not.toBeNull();
+      for (const id of [1, 2]) domElement.dispatchEvent(finger("pointerdown", id));
+      for (const id of [first, 3 - first]) domElement.dispatchEvent(finger("pointerup", id));
+      expect(selected).toEqual(kept);
     }
   });
 
@@ -124,5 +147,34 @@ describe("a press on a flying kite", () => {
     expect(clear.length).toBeGreaterThan(10);
     const picked = clear.map((row) => press(middles[row])?.name);
     expect(picked).toEqual(clear.map((row) => segments[row]));
+  });
+
+  /** Moves the pointer to where `place` is seen. */
+  const pointTo = (place: THREE.Vector3) =>
+    store.getState().events.handlers!.onPointerMove(pointerAt("pointermove", place));
+
+  it("names the part under the pointer as it comes to it, and none once it leaves", () => {
+    const index = [...kite][0];
+    pointTo(drawnAt(index));
+    expect(hovered.at(-1)).toEqual(press(drawnAt(index)));
+    pointTo(drawnAt(index));
+    expect(hovered).toHaveLength(1);
+    pointTo(drawnAt(index).add(new THREE.Vector3(0, 60, 0)));
+    expect(hovered.at(-1)).toBeNull();
+  });
+
+  it("selects the wing by its canopy, away from the points and lines that edge it", () => {
+    const corners = canopyPositions(run, carried(40, FLOWN));
+    const [a, b, c] = [0, 3, 6].map((at) =>
+      threePoint([corners[at], corners[at + 1], corners[at + 2]]),
+    );
+    const face = new THREE.Triangle(a, b, c);
+    const middle = face.getMidpoint(new THREE.Vector3());
+    const { camera } = store.getState();
+    camera.position.copy(middle).addScaledVector(face.getNormal(new THREE.Vector3()), 5);
+    camera.lookAt(middle);
+    camera.updateMatrixWorld();
+    const [wing] = columnValues<string>(run.topology.wings, "name");
+    expect(press(middle)).toEqual({ kind: "wing", name: wing });
   });
 });

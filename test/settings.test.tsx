@@ -14,9 +14,9 @@ import {
   settingsProblems,
 } from "../src/settings";
 import { defaultPanels, runQuantities } from "../src/quantities";
+import { Legend } from "../src/Legend";
 import { gridLines } from "../src/Scene";
 import {
-  RunOverlay,
   SymAWEViewer,
   Toolbar,
   type ViewerAction,
@@ -168,7 +168,6 @@ describe("the toolbar", () => {
       press={press}
       theme={theme}
       narrow={narrow}
-      besideInspector={false}
     />
   );
   const share: ViewerAction = { label: "share", icon: "M0 0h24v24H0z", onClick: () => {} };
@@ -200,52 +199,45 @@ describe("the toolbar", () => {
     await act(async () => root.unmount());
   });
 
-  it("is left out with no action and no info to show", () => {
-    expect(renderToStaticMarkup(toolbar([]))).toBe("");
+  it("is left out with no action and no button of the viewer's own", () => {
+    const none = (
+      <Toolbar actions={[]} press={() => {}} theme={theme} narrow={false}>
+        {false}
+        {false}
+      </Toolbar>
+    );
+    expect(renderToStaticMarkup(toolbar([])) + renderToStaticMarkup(none)).toBe("");
   });
 });
 
-describe("the legend over the scene", () => {
+describe("the legend", () => {
   const run = decodeRun(fixture(V3_RUN));
-  const legend = (narrow: boolean) =>
+  const legend = (band: boolean, graded = false) =>
     renderToStaticMarkup(
-      <RunOverlay
+      <Legend
         run={run}
         theme={DEFAULT_SETTINGS.theme}
         highlight={null}
-        forceColoured={false}
-        inspecting={false}
-        narrow={narrow}
+        graded={graded}
+        band={band}
+        references={[]}
+        hiddenReferences={[]}
+        onToggleReference={() => {}}
       />,
     );
 
-  it("leaves the scene free on a phone, keeping the run's name and colours", () => {
-    expect(legend(false)).toContain("segments");
-    expect(legend(false)).toContain("click a point");
-    expect(legend(true)).toContain(run.topology.metadata.name);
-    expect(legend(true)).toContain("tether, reeled by a winch");
-    expect(legend(true)).not.toContain("segments");
-    expect(legend(true)).not.toContain("click a point");
+  it("names the line colours alone, in a view's corner or as a band beside it", () => {
+    for (const band of [false, true]) {
+      expect(legend(band)).toContain("tether, reeled by a winch");
+      expect(legend(band)).not.toContain("segments");
+      expect(legend(band)).not.toContain("A short flight");
+    }
+    expect(legend(false)).toContain("position:absolute");
+    expect(legend(true)).not.toContain("position:absolute");
   });
 
-  it("asks for a click only where one inspects", () => {
-    const html = renderToStaticMarkup(
-      <RunOverlay
-        run={run}
-        theme={DEFAULT_SETTINGS.theme}
-        highlight={null}
-        forceColoured={false}
-        inspecting={false}
-        inspectable={false}
-        narrow={false}
-      />,
-    );
-    expect(html).not.toContain("click a point");
-  });
-
-  it("leaves the run's note to the info box, at any width", () => {
-    expect(legend(false)).not.toContain("A short flight");
-    expect(legend(true)).not.toContain("A short flight");
+  it("leaves the roles out where the lines are coloured by a grade", () => {
+    expect(legend(false, true)).not.toContain("tether");
   });
 });
 
@@ -329,10 +321,9 @@ describe("the ground grid", () => {
   const { cells, sections } = gridLines(scene, 250);
   const lines = (ends: Float32Array) =>
     Array.from({ length: ends.length / 6 }, (_, i) => Array.from(ends.subarray(i * 6, i * 6 + 6)));
-  const acrossX = (ends: Float32Array) =>
-    lines(ends)
-      .filter(([x, , , x2]) => x === x2)
-      .map(([x]) => x);
+  const acrossX = (ends: Float32Array) => [
+    ...new Set(lines(ends).flatMap(([x, , , x2]) => (x === x2 ? [x] : []))),
+  ];
 
   it("draws bold lines every section and fine lines every cell between them", () => {
     expect(acrossX(sections)).toEqual([-300, -200, -100, 0, 100, 200, 300]);
@@ -340,10 +331,16 @@ describe("the ground grid", () => {
     expect(acrossX(cells)).not.toContain(100);
   });
 
-  it("lies on the ground, each line reaching across the whole grid", () => {
-    for (const [x, y, z, x2, y2, z2] of lines(cells).concat(lines(sections))) {
+  it("lies on the ground, each line reaching across the whole grid in pieces that join", () => {
+    for (const [, y, , , y2] of lines(cells).concat(lines(sections))) {
       expect([y, y2]).toEqual([0, 0]);
-      expect(Math.hypot(x2 - x, z2 - z)).toBe(600);
+    }
+    for (const [ends, at] of [[cells, 25], [sections, 100]] as const) {
+      const alongZ = lines(ends).filter(([x, , , x2]) => x === at && x2 === at);
+      const alongX = lines(ends).filter(([, , z, , , z2]) => z === at && z2 === at);
+      const joined = [-300, -200, -100, 0, 100, 200].map((from) => [from, from + 100]);
+      expect(alongZ.map(([, , z, , , z2]) => [z, z2])).toEqual(joined);
+      expect(alongX.map(([x, , , x2]) => [x, x2])).toEqual(joined);
     }
   });
 

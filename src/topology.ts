@@ -189,6 +189,19 @@ export function canopyPositions(run: Run, frame: Frame): Float32Array {
   return pointPositions(frame, triangles);
 }
 
+/**
+ * The wing of each triangle `canopyPositions` gives, by name: the only wing where there is
+ * one, whatever its faces call it, as SymbolicAWEModels names it apart from the wing's row.
+ */
+export function canopyWings(run: Run): string[] {
+  const [only, ...others] = columnValues<string>(run.topology.wings, "name");
+  const named = columnValues<string>(run.topology.canopy_faces, "wing");
+  const wings = only !== undefined && others.length === 0 ? named.map(() => only) : named;
+  return columnValues<string[]>(run.topology.canopy_faces, "points").flatMap((corners, face) =>
+    corners.length > 3 ? [wings[face], wings[face]] : [wings[face]],
+  );
+}
+
 /** Flat `[x, y, z, ...]` positions in `frame` of the points at `indices`, or of all. */
 export function pointPositions(frame: Frame, indices?: number[]): Float32Array {
   const count = indices?.length ?? frame.x.length;

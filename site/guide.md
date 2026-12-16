@@ -30,7 +30,7 @@ A host that is not React needs none of this: see Hosts that are not React, below
 
 <!-- example: examples/react.tsx -->
 
-**Size the parent, not the viewer.** The viewer fills its parent and sets `height: 100%` inline, which a `className` cannot override: `<SymAWEViewer className="h-dvh" />` collapses to nothing. Give the parent a height, as above, or pass `style`, which does win. The viewer warns on the console when it lands in a box of zero height.
+**The parent decides how tall the viewer is.** In a parent with a height, as above, the viewer fills it, and panels that do not fit scroll inside the viewer. In a parent without one, the viewer is as tall as its content: the views take 60 % of the window's height, between 320 and 640 px, every panel stands under them, and only the page scrolls. The viewer sets its own height inline, which a `className` cannot override; `style` can.
 
 ## Loading a run
 
@@ -133,7 +133,7 @@ const optimum = { times: [0, 0.1, 0.2 /* … */], positions: [0, 0, 150, 1, 0, 1
 
 A reference is fetched or decoded once: handing the same `src`, `data` or `path` again draws it at once. Times are compared as given, so shift a reference that started at another time before handing it over. One that fails to load, has a path whose lengths do not match, or repeats a name goes to `onError`, and the others are drawn.
 
-A run logging `winch_force` and `v_reelout` also gets pumping power, the force times the reel-out speed summed over the winches, as a panel quantity and in the readout, with the average over each complete pumping cycle and a line on every panel where a cycle begins.
+A run logging `winch_force` and `v_reelout` also gets pumping power, the force times the reel-out speed summed over the winches, as a panel the run opens on and in the readout, with the average over each complete pumping cycle and a line on every panel where a cycle begins.
 
 ## Settings
 
@@ -179,6 +179,6 @@ The standalone build carries its own three.js, separate from yours. The two neve
 
 ## The boundary
 
-The viewer owns everything inside its box. It opens the camera on the whole flight, follows the kite, orbits, pans and zooms towards the pointer, returns to where it started, plays the run, inspects what is clicked and draws its own panels, overlay, legend and error. Of that state, what it shows is the view: `view` and `initialView` set it and `onViewChange` reports it. Nothing else reaches the host and no other prop sets it.
+The viewer owns everything inside its box. It opens the camera on the whole flight, follows the kite, orbits, pans and zooms towards the pointer, returns to where it started, plays the run, inspects what is clicked and draws its own panels, legend and error. Of that state, what it shows is the view: `view` and `initialView` set it and `onViewChange` reports it. Nothing else reaches the host and no other prop sets it.
 
 The host owns everything outside: where the box goes and how large it is, which run it shows and in which settings, and the page around it. A button of the host's goes into the viewer's toolbar through `actions`, drawn in the viewer's theme, rather than over the scene. Software that builds something other than a run viewer can put `Structure`, the kite alone as a `@react-three/fiber` object, into a `Canvas` of its own.

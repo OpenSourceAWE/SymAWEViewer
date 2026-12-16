@@ -6,9 +6,35 @@ export function themeFont(theme: Theme, scale = 1, lineHeight = 1.5): string {
   return `${theme.font.size * scale}px/${lineHeight} ${theme.font.family}`;
 }
 
+/** The share of a label's letter spacing a button takes. */
+const BUTTON_SPACING = 0.6;
+
+/** The theme's lettering of labels, spaced at `share` of its letter spacing. */
+function lettering({ font }: Theme, share = 1): CSSProperties {
+  return {
+    letterSpacing: `${font.label_spacing * share}em`,
+    textTransform: font.label_case === "upper" ? "uppercase" : "none",
+  };
+}
+
+/** The title of a view, a panel or a box, in the theme's lettering. */
+export function labelStyle(theme: Theme): CSSProperties {
+  return {
+    ...lettering(theme),
+    color: theme.text.ink,
+    font: themeFont(theme),
+    whiteSpace: "nowrap",
+  };
+}
+
 /** The theme's outline of boxes, buttons and panels, as a CSS `border`. */
 export function themeBorder(theme: Theme): string {
   return `${theme.surface.border_width}px solid ${theme.surface.border}`;
+}
+
+/** The outline and corners of a view or a panel's card. */
+export function cardStyle(theme: Theme): CSSProperties {
+  return { border: themeBorder(theme), borderRadius: theme.surface.card_radius };
 }
 
 /** A box over the scene: the theme's fill, outline and corners, around its muted text. */
@@ -36,17 +62,38 @@ export function buttonStyle(theme: Theme, on = false, enabled = true): CSSProper
     color: on ? fill : ink,
     border: themeBorder(theme),
     borderRadius: radius,
-    padding: "0.1rem 0.6rem",
+    padding: "0.3rem 0.7rem",
     cursor: enabled ? "pointer" : "default",
     opacity: enabled ? 1 : 0.5,
-    font: "inherit",
+    ...lettering(theme, BUTTON_SPACING),
+    font: themeFont(theme, 1, 1.4),
     whiteSpace: "nowrap",
   };
 }
 
-/** A drop-down list outlined as a button. */
+/** A round button `size` across in the theme's outline, filled in ink while `on`. */
+export function roundButtonStyle(theme: Theme, size: string, on = false): CSSProperties {
+  return {
+    ...buttonStyle(theme, on),
+    display: "grid",
+    placeItems: "center",
+    flex: "none",
+    boxSizing: "border-box",
+    width: size,
+    height: size,
+    padding: 0,
+    borderRadius: "50%",
+  };
+}
+
+/** A drop-down list outlined as a button, its choices as they are written. */
 export function selectStyle(theme: Theme): CSSProperties {
-  return { ...buttonStyle(theme), padding: "0.1rem 0.3rem" };
+  return {
+    ...buttonStyle(theme),
+    padding: "0.3rem 0.4rem",
+    letterSpacing: 0,
+    textTransform: "none",
+  };
 }
 
 /** A borderless button in the text colour around it, such as a close × or a link. */

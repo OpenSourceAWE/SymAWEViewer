@@ -93,8 +93,8 @@ describe("the state of a selected part of the V3 run", () => {
     expect(stateOf(part, "rest_length")).toEqual({ value: 25, unit: "m" });
     expect(stateOf(part, "stretch").value).toBeCloseTo((length - 25) * 1000, 6);
     expect(stateOf(part, "stretch").unit).toBe("mm");
-    expect(stateOf(part, "strain").value).toBeCloseTo((length - 25) / 25, 9);
-    expect(stateOf(part, "strain").unit).toBe("-");
+    expect(stateOf(part, "strain").value).toBeCloseTo((100 * (length - 25)) / 25, 9);
+    expect(stateOf(part, "strain").unit).toBe("%");
   });
 
   it("rests a reeled tether's segment at its share of the tether its winch has paid out", () => {
@@ -264,13 +264,13 @@ describe("Inspector", () => {
     expect(html).toContain("<span>segment 1_seg_6</span>");
     expect(html).toContain("tether, reeled by a winch");
     expect(html).toMatch(/force<\/td><td[^>]*>532.6<\/td><td[^>]*>N</);
-    expect(html).toMatch(/strain<\/td><td[^>]*>[\d.e-]+<\/td><td[^>]*>-</);
+    expect(html).toMatch(/strain<\/td><td[^>]*>[\d.e-]+<\/td><td[^>]*>%</);
   });
 
   it("shows the stretch in millimetres and the reeled tether's length and reel-out speed", () => {
     const html = render([]);
     expect(html).toMatch(/stretch<\/td><td[^>]*>[\d.-]+<\/td><td[^>]*>mm</);
-    expect(html).toMatch(/tether length<\/td><td[^>]*>150<\/td><td[^>]*>m</);
+    expect(html).toMatch(/tether length<\/td><td[^>]*>150.0<\/td><td[^>]*>m</);
     expect(html).toMatch(/reel-out speed<\/td><td[^>]*>0<\/td><td[^>]*>m\/s</);
   });
 
@@ -347,11 +347,15 @@ describe("picking a part", () => {
 
 describe("quantitiesCsv", () => {
   const times = runTimes(run).values;
-  const pinned = ["winch_force", "segment:1_seg_6/force", "segment:1_seg_6/strain"].map(
-    (id) => findQuantity(run, quantities, id)!,
-  );
+  const pinned = [
+    "winch_force",
+    "segment:1_seg_6/force",
+    "segment:1_seg_6/strain",
+    "steering",
+    "heading",
+  ].map((id) => findQuantity(run, quantities, id)!);
 
-  it("writes a row per frame, the time first and each quantity with its unit", () => {
+  it("writes a row per frame, the time first and each quantity as the run logged it", () => {
     const lines = quantitiesCsv(times, "time [s]", pinned).trimEnd().split("\n");
     expect(lines).toHaveLength(62);
     expect(lines[0].split(",")).toEqual([
@@ -359,11 +363,16 @@ describe("quantitiesCsv", () => {
       "winch force [N]",
       "segment 1_seg_6 force [N]",
       "segment 1_seg_6 strain [-]",
+      "steering [-]",
+      "heading [rad]",
     ]);
     const row = lines[1 + FRAME].split(",").map(Number);
     expect(row[0]).toBeCloseTo(1.5, 9);
     expect(row[1]).toBe(pinned[0].values[FRAME]);
     expect(row[2]).toBe(pinned[1].values[FRAME]);
+    expect(row[3]).toBeCloseTo(pinned[2].values[FRAME] / 100, 12);
+    expect(row[4]).toBe(logged("steering", 0));
+    expect(row[5]).toBe(logged("heading", 0));
   });
 
   it("quotes a header holding a comma, and leaves a value that is not finite empty", () => {

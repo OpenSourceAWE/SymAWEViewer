@@ -5,6 +5,8 @@ theme:
   font:
     family: ui-monospace, SFMono-Regular, Menlo, monospace
     size: 12
+    label_case: normal
+    label_spacing: 0
   text:
     ink: "#d7dae1"
     muted: "#9aa0ad"
@@ -17,6 +19,8 @@ theme:
     border: "#2b3348"
     border_width: 1
     radius: 4
+    card_radius: 4
+    gap: 8
   scene:
     sky: "#07070b"
     fog: null
@@ -27,6 +31,7 @@ theme:
       section_size: 50
       section_colour: "#2b3348"
       section_opacity: 1
+      fade: null
     lighting: lit
     line_width: 1
     highlight_width: 5
@@ -44,6 +49,7 @@ theme:
     canopy_opacity: 0.35
     point: "#9aa6bf"
     anchor: "#ff7a45"
+    selected: "#ff4fa3"
     highlight: "#ff4fa3"
   forces:
     unloaded: "#6b7080"

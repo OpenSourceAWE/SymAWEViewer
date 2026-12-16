@@ -1,9 +1,8 @@
 import { tableFromIPC, tableToIPC } from "apache-arrow";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { INSPECTOR_WIDTH } from "../src/Inspector";
 import { DEFAULT_THEME, resolveSettings } from "../src/settings";
-import { RunInfo, Toolbar } from "../src/SymAWEViewer";
+import { RunInfo } from "../src/RunInfo";
 import { decodeRun } from "../src/run";
 import { fixture, V3_RUN } from "./fixtures";
 
@@ -45,8 +44,11 @@ describe("a run's provenance", () => {
   });
 });
 
+/** The V3 run as produced by what `provenance` says. */
+const producedBy = (provenance: object) => decodeRun(withRunKey(JSON.stringify(provenance)));
+
 describe("RunInfo", () => {
-  const html = renderToStaticMarkup(<RunInfo provenance={PROVENANCE} />);
+  const html = renderToStaticMarkup(<RunInfo run={producedBy(PROVENANCE)} />);
   const row = (name: string, value: string) =>
     `>${name}</th><td style="color:${DEFAULT_THEME.text.ink};vertical-align:top">${value}<`;
 
@@ -73,61 +75,45 @@ describe("RunInfo", () => {
     expect(html).toContain(row("packages/SymbolicAWEModels", "0.9.1"));
   });
 
-  it("sits in the toolbar, left of an open inspector rather than over its header", () => {
-    const toolbar = (besideInspector: boolean) =>
-      renderToStaticMarkup(
-        <Toolbar
-          actions={[]}
-          press={() => {}}
-          provenance={PROVENANCE}
-          theme={DEFAULT_THEME}
-          narrow={false}
-          besideInspector={besideInspector}
-        />,
-      );
-    const right = (markup: string) =>
-      markup.match(/^<div role="toolbar" style="[^"]*right:([^;"]*)/)![1];
-    expect(toolbar(false)).toContain("about this run");
-    expect(right(toolbar(false))).toBe("0.75rem");
-    expect(right(toolbar(true))).toBe(`calc(${INSPECTOR_WIDTH} + 1.5rem)`);
+  it("gives the run's name and size, and how to move the view where told", () => {
+    const run = decodeRun(fixture(V3_RUN));
+    const told = renderToStaticMarkup(<RunInfo run={run} help={["drag to orbit"]} />);
+    const { metadata, points, segments } = run.topology;
+    expect(told).toContain(`>${metadata.name}<`);
+    expect(told).toContain(`${points.data.length} points · ${segments.data.length} segments`);
+    expect(told).toContain(`${run.length} frames · sha ${metadata.connectivity_sha.slice(0, 12)}`);
+    expect(told).toContain("<li>drag to orbit</li>");
   });
 
   it("shows only the kind of a run key that gives nothing else", () => {
-    const bare = renderToStaticMarkup(<RunInfo provenance={{ kind: "sim" }} />);
+    const bare = renderToStaticMarkup(<RunInfo run={producedBy({ kind: "sim" })} />);
     expect(bare).toContain(">sim</p>");
     expect(bare).not.toContain("<tbody");
   });
 });
 
 describe("RunInfo of a run's note", () => {
-  const note = "A short flight of the V3 kite.";
+  const { note } = decodeRun(fixture(V3_RUN)).topology.metadata;
 
   it("opens the note from the info button, above what made the run", () => {
-    const html = renderToStaticMarkup(<RunInfo note={note} provenance={PROVENANCE} />);
+    const html = renderToStaticMarkup(<RunInfo run={producedBy(PROVENANCE)} />);
     expect(html).toMatch(/^<details[^>]*><summary aria-label="about this run"/);
-    expect(html.indexOf(note)).toBeLessThan(html.indexOf(">steady</p>"));
+    expect(html.indexOf(note!)).toBeLessThan(html.indexOf(">steady</p>"));
   });
 
-  it("puts the info button in the toolbar for a run with a note and no run key", () => {
-    const toolbar = renderToStaticMarkup(
-      <Toolbar
-        actions={[]}
-        press={() => {}}
-        note={note}
-        theme={DEFAULT_THEME}
-        narrow={false}
-        besideInspector={false}
-      />,
-    );
-    expect(toolbar).toContain(note);
-    expect(toolbar).not.toContain("<tbody");
+  it("gives the note of a run with no run key", () => {
+    const html = renderToStaticMarkup(<RunInfo run={decodeRun(fixture(V3_RUN))} />);
+    expect(html).toContain(note);
+    expect(html).not.toContain("<tbody");
   });
 });
 
 describe("RunInfo in another theme", () => {
   it("writes its entries in the theme's ink", () => {
-    const { theme } = resolveSettings({ theme: { text: { ink: "#123456" } } });
-    const html = renderToStaticMarkup(<RunInfo provenance={PROVENANCE} theme={theme} />);
+    const { theme } = resolveSettings({
+      theme: { text: { ink: "#123456" }, surface: { border: "#654321" } },
+    });
+    const html = renderToStaticMarkup(<RunInfo run={producedBy(PROVENANCE)} theme={theme} />);
     expect(html).toContain('>kite</th><td style="color:#123456;vertical-align:top">v3<');
     expect(html).not.toContain(DEFAULT_THEME.text.ink);
   });

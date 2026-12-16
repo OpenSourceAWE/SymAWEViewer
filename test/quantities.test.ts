@@ -123,7 +123,7 @@ describe("runQuantities", () => {
 
   it("keeps a default panel's line for a run flown without that control", () => {
     const unsteered = runQuantities(withValues(["steering"], () => 0));
-    expect(defaultPanels(unsteered)).toContainEqual(["depower", "steering"]);
+    expect(defaultPanels(unsteered)).toContainEqual(["steering"]);
   });
 
   it("keeps a vector whole where only one of its elements is zero", () => {
@@ -304,14 +304,14 @@ describe("aerodynamic quantities", () => {
 });
 
 describe("defaultPanels", () => {
-  it("opens on winch force, v_app, AoA, heading/course, tether length, depower/steering", () => {
+  it("opens on v_app, winch force, power, height, tether length, steering", () => {
     expect(defaultPanels(quantities)).toEqual([
-      ["winch_force"],
       ["v_app"],
-      ["AoA"],
-      ["heading", "course"],
+      ["winch_force"],
+      ["power"],
+      ["height"],
       ["l_tether"],
-      ["depower", "steering"],
+      ["steering"],
     ]);
   });
 

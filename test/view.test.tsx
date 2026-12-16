@@ -1,12 +1,19 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, Children, type PropsWithChildren, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { bodyFrame, bodyFrames } from "../src/BodyView";
-import { kitePath, kitePoints } from "../src/parts";
+import { kitePath, kitePoints, pointPick } from "../src/parts";
 import { SymAWEViewer } from "../src/SymAWEViewer";
-import { framing, pixelSize, segmentPickThreshold } from "../src/Structure";
+import { DEFAULT_THEME } from "../src/settings";
+import {
+  framing,
+  pixelSize,
+  segmentPickThreshold,
+  Structure,
+  type StructureMarks,
+} from "../src/Structure";
 import { decodeRun, openRun, Run, RunColumn } from "../src/run";
 import { columnValues } from "../src/topology";
 import {
@@ -29,7 +36,7 @@ import {
   V3_RUN,
   withoutRows,
 } from "./fixtures";
-import { mountedViewer } from "./mounted";
+import { mountedViewer, stubScreen } from "./mounted";
 import { drawn, type StubCanvas } from "./stubCanvas";
 
 vi.mock("@react-three/fiber", async (original) =>
@@ -168,7 +175,7 @@ describe("the viewer's view", () => {
       },
     });
     expect(scrubberFrame()).toBe(40);
-    expect(container().textContent).toContain("2.00 s");
+    expect(container().textContent).toContain("0:02.0 / 0:03.0");
     expect(find("[data-inspector]")!.getAttribute("data-inspector")).toBe(`segment ${segment}`);
     expect(panelSeries()).toEqual([
       `segment:${segment}/force`,
@@ -470,10 +477,10 @@ describe("the viewer's playback keys and reverse play", () => {
     const down = new PointerEvent("pointerdown", { bubbles: true });
     await act(async () => target.dispatchEvent(down));
   }
-  const speedShown = () => {
-    const list = find<HTMLSelectElement>('[aria-label="speed"]')!;
-    return list.selectedOptions[0].textContent;
-  };
+  const speedShown = () =>
+    [...container().querySelectorAll('[aria-label="speed"] [aria-pressed="true"]')]
+      .map((button) => button.textContent)
+      .join(" ");
 
   it("steps a second either way with the arrows, stopping at the run's ends", async () => {
     await show({ data: v3 });
@@ -490,10 +497,21 @@ describe("the viewer's playback keys and reverse play", () => {
     for (let i = 0; i < 3; i++) await press("ArrowLeft", { shift: true });
     expect(views.at(-1)!.speed).toBe(-0.25);
     expect(speedShown()).toBe("◀ 0.25×");
-    expect(container().textContent).toContain("◀ 0.00 s");
+    expect(container().textContent).toContain("◀ 0:00.0");
     for (let i = 0; i < 9; i++) await press("ArrowRight", { shift: true });
     expect(views.at(-1)!.speed).toBe(4);
     expect(scrubberFrame()).toBe(0);
+  });
+
+  it("offers each speed as a button, and a switch playing backwards at it", async () => {
+    const views: ViewerView[] = [];
+    await show({ data: v3, onViewChange: (view) => views.push(view) });
+    await click(button("2×"));
+    await click(find('[aria-label="play backwards"]'));
+    expect(views.map(({ speed }) => speed)).toEqual([2, -2]);
+    await click(button("0.5×"));
+    await click(find('[aria-label="play backwards"]'));
+    expect(views.map(({ speed }) => speed)).toEqual([2, -2, -0.5, 0.5]);
   });
 
   it("leaves the keys to a form field outside the viewer", async () => {
@@ -547,6 +565,16 @@ describe("the viewer's playback keys and reverse play", () => {
   });
 });
 
+describe("the info box", () => {
+  it("tells of a click on a part only where one inspects", async () => {
+    await show({ data: v3 });
+    expect(container().textContent).toContain("to inspect it");
+    await show({ data: v3, settings: { controls: { inspector: false } } });
+    expect(container().textContent).toContain("to orbit");
+    expect(container().textContent).not.toContain("to inspect it");
+  });
+});
+
 describe("the scene of the V3 run", () => {
   it("sizes its force arrows to the kite, not to the tether", async () => {
     await show({ data: v3 });
@@ -572,11 +600,12 @@ describe("the scene of the V3 run", () => {
   it("reaches 5 px beside a segment and the run's farthest point for a click", async () => {
     await show({ data: v3 });
     const { raycaster, camera, size, advance } = drawn.state!;
+    const { line_width } = DEFAULT_THEME.scene;
     advance(0);
     const { centre, span } = framing(decodeRun(v3).frames[0]);
     const pixel = pixelSize(camera, camera.position.distanceTo(centre) + span, size.height);
     expect(raycaster.params.Points.threshold).toBeCloseTo(5 * pixel, 6);
-    expect(raycaster.params.Line2).toEqual({ threshold: segmentPickThreshold(1) });
+    expect(raycaster.params.Line2).toEqual({ threshold: segmentPickThreshold(line_width) });
   });
 });
 
@@ -587,22 +616,6 @@ describe("the viewer on a log that repeats a time", () => {
     await show({ data: stalled, initialView: { time: 1.2, speed: -1, playing: true } });
     for (let now = 50; now <= 600; now += 50) await tickAt(now);
     expect(scrubberFrame()).toBe(12);
-  });
-});
-
-describe("the legend on a phone", () => {
-  it("lies beside the scene rather than over the kite", async () => {
-    await show({ data: v3 });
-    const legend = [...container().querySelectorAll("p")].find((line) =>
-      line.textContent?.includes("tether, reeled by a winch"),
-    );
-    expect(legend).toBeDefined();
-    const overlaid: HTMLElement[] = [];
-    for (let element = legend!.parentElement; element && element !== container(); ) {
-      if (element.style.position === "absolute") overlaid.push(element);
-      element = element.parentElement;
-    }
-    expect(overlaid).toEqual([]);
   });
 });
 
@@ -693,7 +706,111 @@ describe("the body view", () => {
   });
 });
 
+describe("the selected part", () => {
+  const row = 3;
+  const selection = { kind: "segment", name: segmentNames[row] } as const;
+  /** Width and colour of the line drawn over the selected segment in each view. */
+  const marked = () =>
+    drawn.canvases.map(({ scene }) => {
+      const lines: LineSegments2[] = [];
+      scene!.traverse((object) => {
+        if (object.type === "LineSegments2") lines.push(object as LineSegments2);
+      });
+      const line = lines.find(({ geometry }) => geometry.instanceCount === 1)!;
+      const { data } = line.geometry.getAttribute("instanceColorStart") as
+        THREE.InterleavedBufferAttribute;
+      return { width: line.material.linewidth, colour: Array.from(data.array) };
+    });
+
+  it("is drawn wider in its own colour, the same in both views", async () => {
+    await show({ data: v3, initialView: { selection } });
+    await click(bodyFrameButton());
+    const colour = segmentColours().slice(row * 6, row * 6 + 6);
+    expect(marked()).toEqual([{ width: 5, colour }, { width: 5, colour }]);
+  });
+
+  it("drops the station a click on a point marked, once another part is clicked", async () => {
+    await show({ data: v3 });
+    /** The marks and clicks of the structure as the viewer last drew it. */
+    const structure = () => {
+      const { children } = (drawn.canvases[0].content as ReactElement<PropsWithChildren>).props;
+      const parts = Children.toArray(children) as ReactElement<StructureMarks>[];
+      return parts.find(({ type }) => type === Structure)!.props;
+    };
+    const run = decodeRun(v3);
+    const point = kitePoints(run)[0];
+    const names = columnValues<string>(run.topology.points, "name");
+    await act(async () => {
+      structure().onPick!(pointPick(run, point));
+      structure().onSelect!({ kind: "point", name: names[point] });
+    });
+    await settle();
+    expect(structure().highlight).not.toBeNull();
+    await act(async () => structure().onSelect!(selection));
+    await settle();
+    expect(structure().highlight).toBeNull();
+    expect(structure().selected).toEqual(selection);
+  });
+
+  it("takes the colour the settings give it", async () => {
+    const settings = { theme: { structure: { selected: "#ffffff" } } };
+    await show({ data: v3, settings, initialView: { selection } });
+    expect(marked()[0].colour).toEqual([1, 1, 1, 1, 1, 1]);
+  });
+});
+
 describe("the scene on a phone", () => {
+  /** Whether `element` lies over the scene rather than beside it. */
+  function overlaid(element: HTMLElement): boolean {
+    for (let each = element; each !== container(); each = each.parentElement!) {
+      if (each.style.position === "absolute") return true;
+    }
+    return false;
+  }
+
+  it("has the legend and the inspector beside it rather than over the kite", async () => {
+    await show({ data: v3, initialView: { selection: { kind: "segment", name: segmentNames[3] } } });
+    const legend = [...container().querySelectorAll("p")].find((line) =>
+      line.textContent?.includes("tether, reeled by a winch"),
+    );
+    expect(overlaid(legend!)).toBe(false);
+    expect(overlaid(find<HTMLElement>("[data-inspector]")!)).toBe(false);
+  });
+
+  it("turns under a finger in both views, and leaves vertical swipes to the page", async () => {
+    stubScreen("coarse");
+    await show({ data: v3 });
+    await click(bodyFrameButton());
+    expect(drawn.canvases).toHaveLength(2);
+    for (const { state } of drawn.canvases) {
+      const { domElement } = state!.controls as unknown as { domElement: HTMLElement };
+      expect(domElement.style.touchAction).toBe("pan-y");
+    }
+    expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
+  });
+
+  it("keeps the body view at its start through a change of its shape", async () => {
+    await show({ data: v3 });
+    await click(bodyFrameButton());
+    await act(async () => drawn.canvases[1].state!.setSize(300, 600));
+    await settle();
+    expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
+  });
+
+  it("offers no resetting of the body view where the settings switch it off", async () => {
+    await show({ data: v3, settings: { controls: { reset_view: false } } });
+    await click(bodyFrameButton());
+    expect(drawn.canvases).toHaveLength(2);
+    expect(find('[aria-label="reset body view"]')).toBeNull();
+  });
+
+  it("spaces its panels by half the settings' gap", async () => {
+    await show({ data: v3, settings: { theme: { surface: { gap: 20 } } } });
+    const grid = find("[data-series]")!.closest<HTMLElement>("[style*='grid-template-columns']")!;
+    expect(grid.style.gap).toBe("10px");
+    expect(grid.style.marginTop).toBe("10px");
+  });
+
   it("keeps the whole view until the body view is asked for", async () => {
     await show({ data: v3 });
     expect(drawn.canvases).toHaveLength(1);
@@ -822,7 +939,7 @@ describe("the viewer on a run that is still growing", () => {
     run.append(log);
     await show({
       run,
-      settings: { controls: { open_panels: [["cycle_power"]] } },
+      settings: { controls: { readout: true, open_panels: [["cycle_power"]] } },
       initialView: { time: 10 },
     });
     const averageDrawn = () =>

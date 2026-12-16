@@ -50,9 +50,9 @@ describe("RunPanels", () => {
   it("draws the six default panels of the V3 run, with a line per quantity", () => {
     const html = render(0);
     expect(html.match(/<svg/g)).toHaveLength(6);
-    expect(html.match(/data-series/g)).toHaveLength(8);
+    expect(html.match(/data-series/g)).toHaveLength(6);
     expect(html).toContain("winch force");
-    expect(html).toContain("AoA");
+    expect(html).toContain("steering");
   });
 
   it("offers what no panel shows, including attitude and the aero coefficients", () => {
@@ -70,17 +70,37 @@ describe("RunPanels", () => {
     const [first, last] = [cursors(0), cursors(60)];
     expect(last).toHaveLength(6);
     last.forEach((x, panel) => expect(x).toBeGreaterThan(first[panel]));
-    expect(render(60)).toContain("609.8");
+    expect(render(60)).toContain(">610</output>");
   });
 
-  it("reads the cursor in seconds, or as a frame number for a run with no time column", () => {
-    expect(render(60)).toContain("3.00 s");
+  it("heads a panel with its label, unit and value, and marks the value on the curve", () => {
+    const html = renderToStaticMarkup(
+      <TimePanel quantities={[quantities[0]]} times={times} frame={60} onSeek={() => {}} />,
+    );
+    expect(html).toMatch(/winch force <span[^>]*>\[N\]<\/span>/);
+    const dot = html.match(/<circle data-cursor="winch_force" cx="([\d.]+)" cy="([\d.]+)"/)!;
+    expect(dot[1]).toBe(html.match(/data-cursor="time" x1="([\d.]+)"/)![1]);
+    expect(Number(dot[2])).toBeGreaterThan(0);
+  });
+
+  it("keeps a value as wide whatever it reads", () => {
+    const widths = [0, 30, 60].map((frame) => {
+      const html = renderToStaticMarkup(
+        <TimePanel quantities={[quantities[0]]} times={times} frame={frame} onSeek={() => {}} />,
+      );
+      return html.match(/<output style="[^"]*min-width:(\d+)ch/)![1];
+    });
+    expect(new Set(widths).size).toBe(1);
+  });
+
+  it("reads the cursor as a clock, or as a frame number for a run with no time column", () => {
+    expect(render(60)).toContain("0:03.0 / 0:03.0");
     const table = v3Table();
     const columns = table.schema.fields.map(({ name }) => name);
     const untimed = runOfTable(table.select(columns.filter((name) => name !== "time")));
     const html = renderPanels(untimed, 60);
-    expect(html).toContain("frame 60");
-    expect(html).not.toContain("60.00 s");
+    expect(html).toContain("frame 60 / 60");
+    expect(html).not.toContain("0:03.0");
     expect(html).toMatch(/data-axis="x"[^>]*>frame</);
   });
 
@@ -177,8 +197,8 @@ describe("a heading/course panel of a looping flight", () => {
   );
 
   it("reads each angle within one turn", () => {
-    expect(panel).toContain("heading</span> -102<");
-    expect(panel).toContain("course</span> 106<");
+    const read = [...panel.matchAll(/>(-?[\d.]+)<\/output>/g)].map(([, value]) => value);
+    expect(read).toEqual(["-102", "106"]);
   });
 
   it("draws no line across the panel where an angle wraps", () => {
@@ -246,7 +266,7 @@ describe("a panel's value axis", () => {
   });
 
   it("draws a value held but for rounding noise as held", () => {
-    expect(valueTicks(200, 200 + 2 ** -45)).toEqual(["200"]);
+    expect(valueTicks(200, 200 + 2 ** -45)).toEqual(["190", "200", "210"]);
   });
 });
 
@@ -286,7 +306,7 @@ describe("a panel's lines", () => {
       quantities: [line("force", "N", ...values)],
     };
     const html = panelOf([line("force", "N", ...values)], steps, [reference]);
-    expect(html).toContain("<span>kN</span>");
+    expect(html).toMatch(/force <span[^>]*>\[kN\]</);
     const [other, own] = drawnAt(html);
     expect(own).toHaveLength(3);
     expect(other).toEqual(own);
@@ -306,8 +326,8 @@ describe("a panel's lines", () => {
 
   it("reads each line in its own unit where they differ", () => {
     const html = panelOf([line("force", "N", 5000, 1, 1), line("speed", "m/s", 2, 2, 2)]);
-    expect(html).toMatch(/force<\/span> 5 kN</);
-    expect(html).toMatch(/speed<\/span> 2 m\/s</);
+    expect(html).toMatch(/force <span[^>]*>\[kN\]<\/span><\/span><output[^>]*>5.00</);
+    expect(html).toMatch(/speed <span[^>]*>\[m\/s\]<\/span><\/span><output[^>]*>2.00</);
   });
 });
 

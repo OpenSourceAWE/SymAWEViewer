@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { Canvas, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { buttonStyle, themeFont } from "./chrome";
+import { buttonStyle, labelStyle } from "./chrome";
 import { kitePoints } from "./parts";
 import { quaternionAt, type Quaternion } from "./quantities";
-import { Lights } from "./Scene";
+import { Lights, standAt, ViewControls, type Controls } from "./Scene";
 import type { Theme } from "./settings";
 import { framing, MARKERS_PER_SPAN, Structure, type StructureMarks } from "./Structure";
 import type { Frame, Run } from "./run";
@@ -52,6 +58,9 @@ export function bodyFrames(run: Run): ((frame: number) => Frame) | undefined {
 /** How far ahead of the kite the camera stands, in kite spans, in a view as wide as tall. */
 const SPANS_AHEAD = 2;
 
+/** How far the camera stands from where it opened once moved, in kite spans. */
+const MOVED_SHARE = 1e-3;
+
 /** How far from the wing's origin a point is framed with the kite, in kite spans. */
 const BRIDLE_REACH = 1.5;
 
@@ -63,42 +72,47 @@ function kiteAndBridle(run: Run, frame: Frame): number[] {
   );
 }
 
-const boxStyle: CSSProperties = {
+const placeStyle: CSSProperties = {
   position: "relative",
   flex: "2 1 0",
   minWidth: 0,
   minHeight: 0,
+  overflow: "hidden",
 };
 
-const labelStyle: CSSProperties = {
+const titleStyle: CSSProperties = {
   position: "absolute",
-  top: "1rem",
+  top: "0.8rem",
   left: "1rem",
   pointerEvents: "none",
 };
 
-const resetStyle: CSSProperties = { position: "absolute", top: "0.75rem", right: "0.75rem" };
+const resetStyle: CSSProperties = { position: "absolute", top: "0.8rem", right: "1rem" };
 
-/** The camera ahead of the kite looking back at it, z up, placed again on each `reset`. */
-function FrontCamera({ centre, span, reset }: {
+/**
+ * The camera ahead of the kite looking back at it, z up, placed again on each `reset`, with
+ * the controls that move it; `onMoved` hears whether it stands anywhere else.
+ */
+function FrontCamera({ centre, span, reset, onMoved }: {
   centre: THREE.Vector3;
   span: number;
   reset: number;
+  onMoved: (moved: boolean) => void;
 }) {
-  const lens = useThree((state) => state.camera);
-  const controls = useThree((state) => state.controls) as unknown as {
-    target: THREE.Vector3;
-    update: () => boolean;
-  } | null;
+  const controls = useRef<Controls>(null);
   const aspect = useThree((state) => state.size.width / state.size.height);
-  useEffect(() => {
+  const ahead = useMemo(() => {
     const narrow = Math.max(1, 1 / aspect);
-    lens.position.copy(centre).add(threePoint([-SPANS_AHEAD * span * narrow, 0, 0]));
-    lens.lookAt(centre);
-    controls?.target.copy(centre);
-    controls?.update();
-  }, [reset, aspect, controls, lens, centre, span]);
-  return null;
+    return threePoint([-SPANS_AHEAD * span * narrow, 0, 0]).add(centre);
+  }, [aspect, centre, span]);
+  const start = useRef(ahead);
+  useLayoutEffect(() => {
+    start.current = ahead;
+    standAt(controls.current!, ahead, centre);
+  }, [reset, ahead, centre]);
+  const tellMoved = () =>
+    onMoved(controls.current!.object.position.distanceTo(start.current) > span * MOVED_SHARE);
+  return <ViewControls ref={controls} onChange={tellMoved} />;
 }
 
 /** What the body view draws of `run` at `frame`, and what a click on it does. */
@@ -108,25 +122,40 @@ export interface BodyViewProps {
   frames: (frame: number) => Frame;
   frame: number;
   theme: Theme;
-  /** Whether the camera may be orbited, which also offers its reset. */
-  orbit: boolean;
   marks: StructureMarks;
+  /** How the view's card is drawn. */
+  card: CSSProperties;
+  /** Whether a button and a double-click put the camera back where it started. */
+  resettable: boolean;
+  /** Drawn over the view, such as a legend. */
+  children?: ReactNode;
 }
 
 /** The kite at `frame` in its own frame, seen from ahead, where only its deformation moves. */
-export function BodyView({ run, frames, frame, theme, orbit, marks }: BodyViewProps) {
+export function BodyView({
+  run,
+  frames,
+  frame,
+  theme,
+  marks,
+  card,
+  resettable,
+  children,
+}: BodyViewProps) {
   const [reset, setReset] = useState(0);
+  const [moved, setMoved] = useState(false);
+  const resetView = () => setReset(reset + 1);
   const { centre, span } = useMemo(() => {
     const first = frames(0);
     return framing(first, kiteAndBridle(run, first));
   }, [run, frames]);
   const shown = useMemo(() => frames(frame), [frames, frame]);
   return (
-    <div style={boxStyle}>
+    <div style={{ ...placeStyle, ...card }}>
       <Canvas
         flat
         camera={{ fov: 45, near: span / 100, far: span * 1000 }}
-        style={orbit ? undefined : { touchAction: "pan-y" }}
+        onDoubleClick={resettable ? resetView : undefined}
       >
         <color attach="background" args={[theme.scene.sky]} />
         <Lights scene={theme.scene} />
@@ -137,18 +166,17 @@ export function BodyView({ run, frames, frame, theme, orbit, marks }: BodyViewPr
           markerHeight={span / MARKERS_PER_SPAN}
           {...marks}
         />
-        <FrontCamera centre={centre} span={span} reset={reset} />
-        {orbit && <OrbitControls makeDefault />}
+        <FrontCamera centre={centre} span={span} reset={reset} onMoved={setMoved} />
       </Canvas>
-      <div style={{ ...labelStyle, color: theme.text.muted, font: themeFont(theme) }}>
-        body frame
-      </div>
-      {orbit && (
+      <div style={{ ...labelStyle(theme), ...titleStyle }}>body frame</div>
+      {children}
+      {resettable && (
         <button
           type="button"
           aria-label="reset body view"
-          style={{ ...buttonStyle(theme), ...resetStyle, font: themeFont(theme) }}
-          onClick={() => setReset(reset + 1)}
+          disabled={!moved}
+          style={{ ...buttonStyle(theme, false, moved), ...resetStyle }}
+          onClick={resetView}
         >
           reset view
         </button>

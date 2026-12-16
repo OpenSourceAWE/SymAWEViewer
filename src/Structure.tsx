@@ -11,8 +11,10 @@ import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
+import { roundPoints, type PointLook } from "./materials";
 import {
   anchorPoints,
+  kitePoints,
   partPoints,
   partSegments,
   pointGroups,
@@ -27,6 +29,7 @@ import {
 import { DEFAULT_THEME, type ForceColours, type Theme } from "./settings";
 import {
   canopyPositions,
+  canopyWings,
   columnValues,
   optionalColumnValues,
   pointPositions,
@@ -50,13 +53,17 @@ export interface StructureProps {
   onPick?: (pick: PointPick) => void;
   /** Flat `[r, g, b, ...]` for each segment's two ends, in place of its role's color. */
   segmentColors?: Float32Array;
-  /** The part drawn in the highlight color. */
+  /** The part drawn wider, in the theme's colour for it or in its own. */
   selected?: Part | null;
+  /** The part under the pointer, drawn as `selected` is. */
+  hovered?: Part | null;
   /** Called with the point, segment, wing or winch under a click. */
   onSelect?: (part: Part) => void;
+  /** Called with the part a click would select as the pointer comes to it, null off every one. */
+  onHover?: (part: Part | null) => void;
   /** Called on a click that picks no part. */
   onMiss?: () => void;
-  /** Height of an anchor cone [m], a wing marker a third of it; by default from the span. */
+  /** Height of an anchor cone [m]; by default from the span. */
   markerHeight?: number;
 }
 
@@ -64,6 +71,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /** How many anchor cone heights a structure spans, where its caller sets no height. */
 export const MARKERS_PER_SPAN = 40;
+
+/** The largest share of the kite's span a point, or the marker of a bare wing, is drawn across. */
+const LARGEST_POINT = 1 / 60;
 
 /** The length of an arrow's head as a share of the kite's span. */
 const HEAD_LENGTH = 1 / 25;
@@ -124,7 +134,10 @@ function usePress(onMiss?: () => void) {
   miss.current = onMiss;
   useEffect(() => {
     const canvas = gl.domElement;
-    const record = (event: PointerEvent) => (down.current = event);
+    const record = (event: PointerEvent) => {
+      // A second finger down makes a pinch of the press.
+      down.current = event.isPrimary ? event : null;
+    };
     const release = (event: PointerEvent) => {
       const start = down.current;
       if (!start) return;
@@ -146,6 +159,44 @@ function usePress(onMiss?: () => void) {
     event.stopPropagation();
     pressed.current = { act, down: event.nativeEvent };
   };
+}
+
+/**
+ * `hover(part)` makes a drawn part's pointer handlers, which report the part `part` gives as
+ * the pointer moves over it, or it moves under a still pointer, and null once it leaves.
+ */
+function useHover(onHover?: (part: Part | null) => void) {
+  const gl = useThree((state) => state.gl);
+  const events = useThree((state) => state.events);
+  const inside = useRef(false);
+  const last = useRef<Part | null>(null);
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const enter = () => (inside.current = true);
+    const leave = () => (inside.current = false);
+    canvas.addEventListener("pointermove", enter);
+    canvas.addEventListener("pointerleave", leave);
+    return () => {
+      canvas.removeEventListener("pointermove", enter);
+      canvas.removeEventListener("pointerleave", leave);
+    };
+  }, [gl]);
+  useFrame(() => {
+    if (onHover && inside.current) events.update?.();
+  });
+  const report = (part: Part | null) => {
+    if (part?.kind === last.current?.kind && part?.name === last.current?.name) return;
+    last.current = part;
+    onHover?.(part);
+  };
+  return (part: () => Part | undefined) =>
+    onHover && {
+      onPointerMove: (event: ThreeEvent<PointerEvent>) => {
+        event.stopPropagation();
+        report(part() ?? null);
+      },
+      onPointerOut: () => report(null),
+    };
 }
 
 /** The matrix placing a unit shape along +y between `start` and `end`, `diameter` wide. */
@@ -253,10 +304,10 @@ function solidColors(ends: Float32Array, color: string): Float32Array {
   return Float32Array.from({ length: ends.length }, (_, i) => [r, g, b][i % 3]);
 }
 
-/** The ends of the segments in `rows`, out of the flat `ends` of every segment. */
-function segmentEnds(ends: Float32Array, rows: number[]): Float32Array {
+/** The two ends of each segment in `rows`, out of `flat`, three values for every end. */
+function segmentEnds(flat: Float32Array, rows: number[]): Float32Array {
   const out = new Float32Array(rows.length * 6);
-  rows.forEach((row, i) => out.set(ends.subarray(row * 6, row * 6 + 6), i * 6));
+  rows.forEach((row, i) => out.set(flat.subarray(row * 6, row * 6 + 6), i * 6));
   return out;
 }
 
@@ -288,45 +339,97 @@ function SolidMaterial({ color, theme }: { color: string; theme: Theme }) {
   return <meshStandardMaterial color={color} roughness={0.6} />;
 }
 
+/** What the pointer does to a drawn part. */
+interface PointerHandlers {
+  onPointerDown?: (event: ThreeEvent<PointerEvent>) => void;
+  onPointerMove?: (event: ThreeEvent<PointerEvent>) => void;
+  onPointerOut?: () => void;
+}
+
 /**
  * Segments `width` [px] wide between flat `ends`, each end in its colour of flat `colors`,
  * drawn after anything of a lower `renderOrder`.
  */
-function WideSegments({ ends, colors, width, renderOrder, drawn, onPointerDown }: {
+function WideSegments({ ends, colors, width, drawn, ...segments }: {
   ends: Float32Array;
   colors: Float32Array;
   width: number;
   renderOrder?: number;
   /** Set to the drawn lines, to cast a ray at. */
   drawn?: RefObject<LineSegments2 | null>;
-  onPointerDown?: (event: ThreeEvent<PointerEvent>) => void;
-}) {
-  const lines = useMemo(
-    () =>
-      new LineSegments2(new LineSegmentsGeometry(), new LineMaterial({ vertexColors: true })),
-    [],
-  );
+} & PointerHandlers) {
+  // three.js never draws more segments of a geometry than it held when first drawn.
+  const geometry = useMemo(() => new LineSegmentsGeometry(), [ends.length]);
+  const material = useMemo(() => new LineMaterial({ vertexColors: true }), []);
+  const lines = useMemo(() => new LineSegments2(geometry, material), [geometry, material]);
   useLayoutEffect(() => {
-    lines.geometry.setPositions(ends);
-    lines.geometry.setColors(colors);
-  }, [lines, ends, colors]);
+    geometry.setPositions(ends);
+    geometry.setColors(colors);
+  }, [geometry, ends, colors]);
   useLayoutEffect(() => {
-    lines.material.linewidth = width;
-  }, [lines, width]);
-  useEffect(
-    () => () => {
-      lines.geometry.dispose();
-      lines.material.dispose();
-    },
-    [lines],
-  );
+    material.linewidth = width;
+  }, [material, width]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => material.dispose(), [material]);
   return (
     <primitive
       ref={drawn}
       object={lines}
-      renderOrder={renderOrder}
-      onPointerDown={onPointerDown}
+      {...segments}
     />
+  );
+}
+
+interface PointsViewProps extends PointLook, PointerHandlers {
+  /** Flat `[x, y, z, ...]`. */
+  positions: Float32Array;
+  renderOrder?: number;
+  /** Set to the drawn points, to cast a ray at. */
+  drawn?: RefObject<THREE.Points | null>;
+}
+
+/** Round points at `positions`. */
+function PointsView({
+  positions,
+  color,
+  size,
+  largest,
+  hidden,
+  drawn,
+  ...points
+}: PointsViewProps) {
+  const material = useMemo(
+    () => roundPoints({ color, size, largest, hidden }),
+    [color, size, largest, hidden],
+  );
+  useEffect(() => () => material.dispose(), [material]);
+  return (
+    <points key={positions.length} ref={drawn} material={material} {...points}>
+      <PositionsGeometry positions={positions} />
+    </points>
+  );
+}
+
+/** See-through triangles between flat `positions`, such as a canopy's; nothing without one. */
+function Canopy({ positions, color, theme, drawn, ...faces }: {
+  positions: Float32Array;
+  color: string;
+  theme: Theme;
+  /** Set to the drawn triangles, to cast a ray at. */
+  drawn?: RefObject<THREE.Mesh | null>;
+} & PointerHandlers) {
+  if (positions.length === 0) return null;
+  return (
+    <mesh key={positions.length} ref={drawn} {...faces}>
+      <PositionsGeometry positions={positions} />
+      <meshBasicMaterial
+        color={color}
+        side={THREE.DoubleSide}
+        transparent
+        opacity={theme.structure.canopy_opacity}
+        depthWrite={false}
+      />
+    </mesh>
   );
 }
 
@@ -401,8 +504,8 @@ export function ForceArrowsView({ ends, color, width, span }: ForceArrowsViewPro
 /**
  * The structure, already rotated into three.js axes: segments colored by role or by
  * `segmentColors`, tubes, the canopy faces, points, a cone on each fixed point and a
- * marker on each wing origin, with `selected` in the highlight color. Render it
- * inside your own `Canvas` when you want custom chrome.
+ * marker at the origin of each wing without a canopy, with `selected` and `hovered` drawn
+ * wider. Render it inside your own `Canvas` when you want custom chrome.
  */
 export function Structure({
   run,
@@ -412,7 +515,9 @@ export function Structure({
   onPick,
   segmentColors,
   selected,
+  hovered,
   onSelect,
+  onHover,
   onMiss,
   markerHeight,
 }: StructureProps) {
@@ -433,7 +538,13 @@ export function Structure({
   const press = usePress(onMiss);
 
   const colors = theme.structure;
-  const { power, tether, pulley, bridle, highlight: highlightColor } = colors;
+  const { power, tether, pulley, bridle } = colors;
+  const { point_size, highlight_width, line_width } = theme.scene;
+  const largestPoint = useMemo(
+    () => framing(run.frames[0], kitePoints(run)).span * LARGEST_POINT,
+    [run],
+  );
+  const markedSize = Math.max(point_size, highlight_width) * 2;
 
   const segments = useMemo(() => segmentPositions(run, frame), [run, frame]);
   const roles = useMemo(() => segmentRoles(run.topology), [run]);
@@ -441,34 +552,42 @@ export function Structure({
     () => roleColors(roles, { power, tether, pulley, bridle }),
     [roles, power, tether, pulley, bridle],
   );
-  const selectedSegments = useMemo(
-    () => (selected ? partSegments(run, selected) : []),
-    [run, selected?.kind, selected?.name],
+  const drawnColors = segmentColors ?? byRole;
+  const marked = [hovered, selected].filter((part) => part != null);
+  const markedKey = marked.map(({ kind, name }) => `${kind} ${name}`).join();
+  const markedSegments = useMemo(
+    () => [...new Set(marked.flatMap((part) => partSegments(run, part)))],
+    [run, markedKey],
   );
-  const selectedEnds = useMemo(
-    () => segmentEnds(segments, selectedSegments),
-    [segments, selectedSegments],
+  const markedEnds = useMemo(
+    () => segmentEnds(segments, markedSegments),
+    [segments, markedSegments],
   );
-  const selectedColors = useMemo(
-    () => solidColors(selectedEnds, highlightColor),
-    [selectedEnds, highlightColor],
+  const markedColors = useMemo(
+    () =>
+      colors.selected
+        ? solidColors(markedEnds, colors.selected)
+        : segmentEnds(drawnColors, markedSegments),
+    [markedEnds, colors.selected, drawnColors, markedSegments],
   );
 
   const points = useMemo(() => pointPositions(frame), [frame]);
-  const selectedPoints = useMemo(
-    () => (selected ? partPoints(run, selected) : []),
-    [run, selected?.kind, selected?.name],
+  const markedPoints = useMemo(
+    () => marked.flatMap((part) => partPoints(run, part)),
+    [run, markedKey],
   );
-  const lit = useMemo(
-    () => [
-      ...(highlight ? pointGroups(run, highlight.block).get(highlight.name) ?? [] : []),
-      ...selectedPoints,
-    ],
-    [run, highlight?.block, highlight?.name, selectedPoints],
+  const markedPositions = useMemo(
+    () => pointPositions(frame, markedPoints),
+    [frame, markedPoints],
   );
-  const litPoints = useMemo(() => pointPositions(frame, lit), [frame, lit]);
+  const grouped = useMemo(
+    () => (highlight ? pointGroups(run, highlight.block).get(highlight.name) ?? [] : []),
+    [run, highlight?.block, highlight?.name],
+  );
+  const groupedPositions = useMemo(() => pointPositions(frame, grouped), [frame, grouped]);
 
   const canopy = useMemo(() => canopyPositions(run, frame), [run, frame]);
+  const faceWings = useMemo(() => canopyWings(run), [run]);
   const anchors = useMemo(() => anchorPoints(run.topology), [run]);
   const names = useMemo(
     () => ({
@@ -481,99 +600,116 @@ export function Structure({
 
   const pointsDrawn = useRef<THREE.Points>(null);
   const segmentsDrawn = useRef<LineSegments2>(null);
-  const pickNearest = picks ? press(() => {
+  const canopyDrawn = useRef<THREE.Mesh>(null);
+  /** The part the pointer is on, with the row of the point where it is one. */
+  const underPointer = (): { part: Part; index?: number } | undefined => {
     const { camera, size } = get();
     const drawn = [pointsDrawn.current!, segmentsDrawn.current!];
     const hit = nearestHit(raycaster.intersectObjects(drawn, false), camera, size.height);
     if (hit?.index !== undefined) {
-      const { index } = hit;
-      return () => {
-        onPick?.(pointPick(run, index));
-        onSelect?.({ kind: "point", name: names.points[index] });
-      };
+      return { part: { kind: "point", name: names.points[hit.index] }, index: hit.index };
     }
-    const row = hit?.faceIndex;
-    if (row == null || !onSelect) return undefined;
-    return () => onSelect({ kind: "segment", name: names.segments[row] });
-  }) : undefined;
-  const pick = (part: Part) => onSelect && press(() => () => onSelect(part));
+    if (hit?.faceIndex != null) {
+      return { part: { kind: "segment", name: names.segments[hit.faceIndex] } };
+    }
+    const face = canopyDrawn.current && raycaster.intersectObject(canopyDrawn.current)[0];
+    const name = face?.faceIndex != null ? faceWings[face.faceIndex] : undefined;
+    return name !== undefined && names.wings.includes(name)
+      ? { part: { kind: "wing", name } }
+      : undefined;
+  };
+  const pressed = press(() => {
+    const under = underPointer();
+    if (!under || (!onSelect && under.index === undefined)) return undefined;
+    return () => {
+      if (under.index !== undefined) onPick?.(pointPick(run, under.index));
+      onSelect?.(under.part);
+    };
+  });
+  const hover = useHover(onHover);
+  const pointed = {
+    onPointerDown: picks ? pressed : undefined,
+    ...hover(() => underPointer()?.part),
+  };
+  const solid = (part: Part) => ({
+    onPointerDown: onSelect && press(() => () => onSelect(part)),
+    ...hover(() => part),
+  });
 
-  const isSelected = (kind: Part["kind"], name: string) =>
-    selected?.kind === kind && selected.name === name;
+  const isMarked = (wing: string) =>
+    marked.some(({ kind, name }) => kind === "wing" && name === wing);
+  const markedCanopy = canopy.filter((_, i) => isMarked(faceWings[Math.floor(i / 9)]));
 
   return (
     <group rotation={Z_UP_TO_Y_UP}>
       <WideSegments
         ends={segments}
-        colors={segmentColors ?? byRole}
-        width={theme.scene.line_width}
+        colors={drawnColors}
+        width={line_width}
         drawn={segmentsDrawn}
-        onPointerDown={pickNearest}
+        {...pointed}
       />
       <WideSegments
-        ends={selectedEnds}
-        colors={selectedColors}
-        width={theme.scene.highlight_width}
+        ends={markedEnds}
+        colors={markedColors}
+        width={highlight_width}
         renderOrder={1}
       />
       <Tubes run={run} frame={frame} theme={theme} />
-      {canopy.length > 0 && (
-        <mesh key={canopy.length}>
-          <PositionsGeometry positions={canopy} />
-          <meshBasicMaterial
-            color={colors.canopy}
-            side={THREE.DoubleSide}
-            transparent
-            opacity={colors.canopy_opacity}
-            depthWrite={false}
-          />
-        </mesh>
-      )}
-      <points ref={pointsDrawn} onPointerDown={pickNearest}>
-        <PositionsGeometry positions={points} />
-        <pointsMaterial
-          color={colors.point}
-          size={theme.scene.point_size}
-          sizeAttenuation={false}
-          visible={theme.scene.point_size > 0}
-        />
-      </points>
-      <points key={litPoints.length} renderOrder={1}>
-        <PositionsGeometry positions={litPoints} />
-        <pointsMaterial
-          color={highlightColor}
-          size={Math.max(theme.scene.point_size, theme.scene.highlight_width) * 2}
-          sizeAttenuation={false}
-          depthTest={false}
-        />
-      </points>
+      <Canopy positions={canopy} color={colors.canopy} theme={theme} drawn={canopyDrawn} {...pointed} />
+      <Canopy positions={markedCanopy} color={colors.selected ?? colors.canopy} theme={theme} />
+      <PointsView
+        positions={points}
+        color={colors.point}
+        size={point_size}
+        largest={largestPoint}
+        drawn={pointsDrawn}
+        {...pointed}
+      />
+      <PointsView
+        positions={groupedPositions}
+        color={colors.highlight}
+        size={markedSize}
+        hidden={false}
+        renderOrder={1}
+      />
+      <PointsView
+        positions={markedPositions}
+        color={colors.selected ?? colors.point}
+        size={markedSize}
+        hidden={false}
+        renderOrder={2}
+      />
       {anchors.map((index) => (
         <mesh
           key={index}
           position={[frame.x[index], frame.y[index], frame.z[index] + anchorHeight / 2]}
           rotation={[Math.PI / 2, 0, 0]}
-          onPointerDown={pick(pointPart(run, index))}
+          {...solid(pointPart(run, index))}
         >
           <coneGeometry args={[anchorHeight / 2, anchorHeight, 24]} />
           <SolidMaterial
-            color={selectedPoints.includes(index) ? highlightColor : colors.anchor}
+            color={markedPoints.includes(index) ? colors.selected ?? colors.point : colors.anchor}
             theme={theme}
           />
         </mesh>
       ))}
-      {names.wings.slice(0, frame.wings.length / 3).map((name, wing) => (
-        <mesh
-          key={name}
-          position={new THREE.Vector3().fromArray(frame.wings, wing * 3)}
-          onPointerDown={pick({ kind: "wing", name })}
-        >
-          <octahedronGeometry args={[anchorHeight / 3]} />
-          <SolidMaterial
-            color={isSelected("wing", name) ? highlightColor : colors.canopy}
-            theme={theme}
-          />
-        </mesh>
-      ))}
+      {names.wings.slice(0, frame.wings.length / 3).map(
+        (name, wing) =>
+          !faceWings.includes(name) && (
+            <mesh
+              key={name}
+              position={new THREE.Vector3().fromArray(frame.wings, wing * 3)}
+              {...solid({ kind: "wing", name })}
+            >
+              <octahedronGeometry args={[largestPoint]} />
+              <SolidMaterial
+                color={isMarked(name) ? colors.selected ?? colors.point : colors.canopy}
+                theme={theme}
+              />
+            </mesh>
+          ),
+      )}
     </group>
   );
 }
