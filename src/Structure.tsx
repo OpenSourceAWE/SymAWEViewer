@@ -126,24 +126,33 @@ interface Target {
   index?: number;
 }
 
+/** Whether `a` and `b` are the same part, or both none. */
+function samePart(a: Part | null | undefined, b: Part | null | undefined): boolean {
+  return a?.kind === b?.kind && a?.name === b?.name;
+}
+
 /**
  * `pointer(target)` makes a drawn part's pointer handlers, where `target` gives what a click
  * there chooses, or undefined to leave it to what lies behind. `onHover` hears the part as
  * the pointer moves over it, or it moves under a still pointer, and null once it leaves. A
- * click on the canvas calls `onChoose` with what was hovered as it was pressed, else with what
- * the press landed on, else calls `onMiss`. A click moves at most `CLICK_SLOP`.
+ * click on the canvas calls `onChoose` with the part `drawn` as hovered as it was pressed,
+ * else with what the press landed on, else calls `onMiss`. Without `drawn`, the part last
+ * heard by `onHover` counts as drawn. A click moves at most `CLICK_SLOP`.
  */
-function usePointer(
-  onChoose: (target: Target) => void,
-  onHover?: (part: Part | null) => void,
-  onMiss?: () => void,
-) {
+function usePointer({ onChoose, onHover, onMiss, drawn }: {
+  onChoose: (target: Target) => void;
+  onHover?: (part: Part | null) => void;
+  onMiss?: () => void;
+  drawn?: Part | null;
+}) {
   const gl = useThree((state) => state.gl);
   const events = useThree((state) => state.events);
-  const callbacks = useRef({ onChoose, onMiss });
-  callbacks.current = { onChoose, onMiss };
+  const latest = useRef({ onChoose, onMiss, drawn });
+  latest.current = { onChoose, onMiss, drawn };
   const inside = useRef(false);
-  const hovered = useRef<{ target: Target; pointerId: number } | null>(null);
+  const heard = useRef<Part | null>(null);
+  /** The last part hovered here, and by which pointer. */
+  const reported = useRef<{ target: Target; pointerId: number } | null>(null);
   const down = useRef<PointerEvent | null>(null);
   const pressed = useRef<{ target: Target; down: Event } | null>(null);
   useEffect(() => {
@@ -153,16 +162,19 @@ function usePointer(
     const record = (event: PointerEvent) => {
       // A second finger down makes a pinch of the press.
       down.current = event.isPrimary ? event : null;
-      const shown = hovered.current;
-      pressed.current =
-        shown?.pointerId === event.pointerId ? { target: shown.target, down: event } : null;
+      const { drawn } = latest.current;
+      const shown = drawn === undefined ? heard.current : drawn;
+      const last = reported.current;
+      const hovered =
+        shown && last?.pointerId === event.pointerId && samePart(last.target.part, shown);
+      pressed.current = hovered ? { target: last.target, down: event } : null;
     };
     const release = (event: PointerEvent) => {
       const start = down.current;
       if (!start) return;
       if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > CLICK_SLOP)
         return;
-      const { onChoose, onMiss } = callbacks.current;
+      const { onChoose, onMiss } = latest.current;
       if (pressed.current?.down === start) onChoose(pressed.current.target);
       else onMiss?.();
     };
@@ -180,11 +192,11 @@ function usePointer(
   useFrame(() => {
     if (onHover && inside.current) events.update?.();
   });
-  const hover = (shown: { target: Target; pointerId: number } | null) => {
-    const before = hovered.current?.target.part;
-    hovered.current = shown;
+  const hear = (shown: { target: Target; pointerId: number } | null) => {
+    if (shown) reported.current = shown;
     const part = shown?.target.part ?? null;
-    if (part?.kind === before?.kind && part?.name === before?.name) return;
+    if (samePart(part, heard.current)) return;
+    heard.current = part;
     onHover?.(part);
   };
   return (target: () => Target | undefined) => ({
@@ -200,9 +212,9 @@ function usePointer(
       onPointerMove: (event: ThreeEvent<PointerEvent>) => {
         event.stopPropagation();
         const chosen = target();
-        hover(chosen ? { target: chosen, pointerId: event.pointerId } : null);
+        hear(chosen ? { target: chosen, pointerId: event.pointerId } : null);
       },
-      onPointerOut: () => hover(null),
+      onPointerOut: () => hear(null),
     }),
   });
 }
@@ -629,7 +641,7 @@ export function Structure({
     if (index !== undefined) onPick?.(pointPick(run, index));
     onSelect?.(part);
   };
-  const pointer = usePointer(choose, onHover, onMiss);
+  const pointer = usePointer({ onChoose: choose, onHover, onMiss, drawn: hovered });
   const pointed = picks
     ? pointer(() => {
         const under = underPointer();

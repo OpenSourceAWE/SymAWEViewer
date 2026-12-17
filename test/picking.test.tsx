@@ -38,7 +38,7 @@ describe("a press on a flying kite", () => {
     return null;
   }
 
-  const scene = (frame: number, metres: number) => (
+  const scene = (frame: number, metres: number, drawnHovered?: Part | null) => (
     <>
       <Store />
       <Structure
@@ -47,6 +47,7 @@ describe("a press on a flying kite", () => {
         onSelect={(part) => (selected = part)}
         onMiss={() => (selected = null)}
         onHover={(part) => hovered.push(part)}
+        hovered={drawnHovered}
       />
     </>
   );
@@ -171,6 +172,19 @@ describe("a press on a flying kite", () => {
     // The flight's next pose is committed, and is pressed before it is drawn.
     await renderer.update(scene(40, FLOWN + 2));
     expect(press(drawnAt(index))).toEqual(shown);
+  });
+
+  it("selects the part still drawn as hovered, though the pointer has left it since", async () => {
+    const index = [...kite][0];
+    const away = drawnAt(index).add(new THREE.Vector3(0, 60, 0));
+    pointTo(drawnAt(index));
+    const shown = hovered.at(-1)!;
+    await renderer.update(scene(40, FLOWN, shown));
+    pointTo(away);
+    expect(hovered.at(-1)).toBeNull();
+    expect(press(away)).toEqual(shown);
+    await renderer.update(scene(40, FLOWN, null));
+    expect(press(away)).toBeNull();
   });
 
   it("leaves a touch elsewhere to what it lands on, whatever the mouse is over", () => {
