@@ -52,7 +52,7 @@ Changing `src`, `data` or `run` loads the new run and opens it on `initialView`,
 The viewer shows a run while it is being produced, so a visitor watches the kite fly while the simulation computes. A finished file is the same thing with every frame there at once: there is one viewer and one way it draws a run. A run grows in one of three ways:
 
 - **From a URL**: `src` pointing at an Arrow IPC stream, such as one a server writes record batch by record batch as its simulation steps. The viewer opens once the schema has arrived and appends each batch as it lands. A file in the IPC file format arrives whole, as its footer comes last.
-- **From your own loop**: `run`, a `Run` of your structure document, to which you `append` frames. A frame is an object holding each column by name, a number or a list of numbers: `time`, then `X`, `Y` and `Z` with a position per point, and whichever log columns your simulation has, under the names of the [run format](https://github.com/OpenSourceAWE/SymAWEViewer#run-format). `end()` says no more will come.
+- **From your own loop**: `run`, a `Run` of your structure document, to which you `append` frames. A frame is an object holding each column by name, a number or a list of numbers: `time`, then `X`, `Y` and `Z` with a position per point, and whichever log columns your simulation has, under the names of the [run format](#run-format). `end()` says no more will come.
 - **From your own Arrow reader**: `openRun(reader.schema)` makes the run from the stream's schema, and `run.append(batch)` takes each record batch.
 
 [Run it live.](examples/stream.html)
@@ -75,10 +75,10 @@ A frame whose columns, or whose lists' lengths, differ from the first frame's is
 | `onError(error)` | Called when a run fails to load, decode or verify, or breaks off. |
 | `settings` | How the viewer looks and which of its controls show: a built-in's name, a settings file's URL, or the settings themselves. See below. |
 | `references` | Other runs or bare kite paths to compare against, drawn faded on the same time cursor: see Comparing runs, below. |
-| `actions` | Your own buttons, drawn in the viewer's toolbar in its theme. Each gets a `label`, an optional `icon` and an `onClick(view, run)` called with the view and the run: the React example's **mark** button is one. |
+| `actions` | Your own buttons, drawn in the viewer's toolbar in its theme. Each gets a `label`, an optional `icon` as SVG path data in a 24 × 24 box, and an `onClick(view, run)` called with the view and the run: the React example's **mark** button is one. In a viewer narrower than 720 px a button with an icon shows the icon alone, its label as its tooltip. |
 | `className`, `style` | On the viewer's outer box. |
 
-The `Run` that `onLoad` gives you is the run the viewer shows. `decodeRun` and `loadRun` give you the same, whole, without a viewer, `streamRun` as it downloads, `run.subscribe` tells you when it grows, and `runQuantities` the quantities its panels draw, for a host that wants a run's numbers. The [README](https://github.com/OpenSourceAWE/SymAWEViewer#readme) explains each prop and lists every export.
+The `Run` that `onLoad` gives you is the run the viewer shows. `decodeRun` and `loadRun` give you the same, whole, without a viewer, `streamRun` as it downloads, `run.subscribe` tells you when it grows, and `runQuantities` the quantities its panels draw, for a host that wants a run's numbers. [Exports](#exports), below, lists every export.
 
 ## The view
 
@@ -99,7 +99,7 @@ What the viewer shows is one object that survives JSON, so a host can keep it in
 }
 ```
 
-`time` is in seconds, or the frame number for a run with no `time` column. The camera's `position` and `target` are east, north and up in metres: measured from the kite while it follows the kite, from the origin when it stands free. `selection` is the part the inspector is open on, `panels` the panels under the scene as lists of quantity ids sharing an axis, `lines` what colours the lines, or `null` for their roles, `forces` the force arrow toggles, and `hiddenReferences` the references switched off.
+`time` is in seconds, or the frame number for a run with no `time` column. The camera's `position` and `target` are east, north and up in metres: measured from the kite while it follows the kite, from the origin when it stands free. `speed` is one of `SPEEDS`, negative playing backwards. `selection` is the part the inspector is open on, as `{ kind, name }` or `null`, `panels` the panels under the scene as lists of quantity ids sharing an axis, `lines` what colours the lines, or `null` for their roles, `forces` the force arrow toggles, and `hiddenReferences` the references switched off.
 
 The props work like those of a React input:
 
@@ -107,7 +107,7 @@ The props work like those of a React input:
 - **`view`** sets it. The viewer shows that view and no other, and the user's changes reach the host through `onViewChange` only, so a host that does not pass them back holds the viewer still.
 - **`onViewChange(view)`** hears the whole view at every change, but not when a run opens: a host keeping the view in its address keeps the one it opened on until the first change.
 
-Either takes part of a view: `{ time: 2.3 }` opens at 2.3 s and takes the rest from what the run opens with. A view taken from one run opens on another: its time goes to the nearest frame, and whatever that run cannot show, such as a panel of a column it lacks or a part it does not name, is dropped with a warning on the console rather than refused.
+Either takes part of a view: `{ time: 2.3 }` opens at 2.3 s and takes the rest from what the run opens with. A view taken from one run opens on another: its time goes to the nearest frame, and whatever that run cannot show, such as a panel of a column it lacks or a part it does not name, is dropped with a warning on the console rather than refused. On a run that is still growing, `initialView` is read again as it grows, until the user changes that field.
 
 ```tsx
 const [view, setView] = useState(() => JSON.parse(decodeURIComponent(location.hash.slice(1)) || "{}"));
@@ -131,15 +131,28 @@ const optimum = { times: [0, 0.1, 0.2 /* … */], positions: [0, 0, 150, 1, 0, 1
 />;
 ```
 
-A reference is fetched or decoded once: handing the same `src`, `data` or `path` again draws it at once. Times are compared as given, so shift a reference that started at another time before handing it over. One that fails to load, has a path whose lengths do not match, or repeats a name goes to `onError`, and the others are drawn.
+A `src` loads with the run's `fetchOptions`, and a `path` gives the kite's position as flat `[x, y, z, …]` east, north and up [m] at each of its ascending `times` [s]. The settings' `theme.references` sets their colours in order, their path width, how far a structure fades, and whether a run's structure is drawn at all. A reference is fetched or decoded once: handing the same `src`, `data` or `path` again draws it at once. Times are compared as given, so shift a reference that started at another time before handing it over. One that fails to load, has a path whose lengths do not match, or repeats a name goes to `onError`, and the others are drawn.
 
-A run logging `winch_force` and `v_reelout` also gets pumping power, the force times the reel-out speed summed over the winches, as a panel the run opens on and in the readout, with the average over each complete pumping cycle and a line on every panel where a cycle begins.
+## Comparing a sweep
+
+`SweepView` compares the runs of a sweep. Hand it the points, each the parameter values a run was made at and that run, already loaded: it reads no manifest and fetches nothing.
+
+```tsx
+import { loadRun, SweepView } from "@symawe/viewer";
+
+const points = await Promise.all(
+  manifest.map(async ({ parameters, src }) => ({ parameters, run: await loadRun(src) })),
+);
+<SweepView points={points} onOpen={(point, i) => open(manifest[i].src)} />;
+```
+
+It draws one panel per parameter that differs between points, plotting the chosen quantity at the last frame of each run against that parameter. Where more than one parameter varies, a panel draws one curve for each combination of the others' values, named in its legend: a grid of wind speeds and depower settings gives a curve per depower against wind speed, and a curve per wind speed against depower. The list above the panels offers every quantity of `runQuantities` that some run has a value of at its last frame, and a run without one leaves a gap. A cycle's average power ends with its cycle, so it is not among them. Hover a marker to read its parameters and value, and click it to have `onOpen` called with that point and its index. The functions it builds on are among the [exports](#sweeps).
 
 ## Settings
 
 Everything about the viewer's look, and which of its controls it shows, is one settings object, in YAML or JSON: the scene, ground, grid and fog, the line widths, the colours of the structure, the forces and the panels, the fonts, and switches for play, follow and whole flight, reset view, the line colours and force toggles, the inspector, the legend, the readout, the view of the kite in its own frame, CSV and the panels a run opens on. symawe.com's look is the default. `settings` takes one of three things:
 
-- **A built-in, by name**: `"symawe"`, the default, or `"dark"`. The three.js example below uses `"dark"` to sit beside a dark scene.
+- **A built-in, by name**: `"symawe"`, the default, with a paper ground under a pale sky, ink lines and flat colours, or `"dark"`, light lines lit from above over a near-black scene. The three.js example below uses `"dark"` to sit beside a dark scene.
 - **A file, by URL**: the plain page below loads this one, which widens the grid and hides the panels.
 - **The settings themselves**: the React example above passes `{ controls: { csv: false } }` to drop the CSV button.
 
@@ -155,7 +168,18 @@ A run is the `.arrow` log [SymbolicAWEModels](https://github.com/OpenSourceAWE/S
 save_log(logger, sys_struct, "flight"; path = "runs")   # writes runs/flight.arrow
 ```
 
-It is one uncompressed Arrow IPC file. Its columns hold one row per frame, with `X`, `Y` and `Z` the world-frame position of every point. Its schema metadata holds, under the key `topology`, the kite's structure as an [awesIO structure document](https://github.com/1-Bart-1/awesIO): its points, segments, tethers, winches, bodies, tubes and canopy, which is what the viewer draws the frames on. The viewer reads that document against the awesIO schema it vendors, and refuses a file whose structure does not hash to the connectivity hash it carries, or that is compressed. The [README](https://github.com/OpenSourceAWE/SymAWEViewer#run-format) gives the format in full.
+### Run format
+
+A run is one Arrow IPC file or stream, uncompressed. `streamRun`, which `src` uses, reads a stream batch by batch as it downloads, and `loadRun` resolves once it is whole; `decodeRun` takes the bytes of either whole. Both refuse a compressed one by name: arrow-js decodes only codecs the host registers, and this viewer registers none.
+
+- Schema metadata key `topology` holds the kite's structure, which the viewer draws the frames on, as an [awesIO structure document](https://github.com/1-Bart-1/awesIO) in JSON: its points, segments, tethers, winches, bodies, tubes and canopy, as `headers`/`units`/`data` blocks referencing each other by name.
+- Columns `X`, `Y`, `Z` hold one world-frame position list per row, one row per frame, starting with one position per row of the `points` block. Slots after those draw no point: panel corners, then one wing origin per orientation in `Qw`, the wings' first.
+- `spring_force` holds one force per row of the `segments` block, tension positive.
+- `aero_force_*` and `drag_force_*` hold one force per slot of `X`, `Y` and `Z`.
+- Any other numeric column feeds the panels, named as [Time and panels](index.html#time-and-panels) says. A `sysstate.yaml` angle is read in radians as KiteUtils logs it, or in degrees where its field metadata key `unit` says `deg` or `deg/s`; one declaring a unit the viewer cannot convert is left out of the panels with a console warning.
+- Schema metadata key `run`, optional, says how the run was made, as a JSON object: its `kind` of job, and whatever else the producer records, such as the SymbolicAWEModels job runner's kite, parameters, job key, runner version with its commits, and wall time. The viewer shows it under the "i" button: the run's `note` from its structure document first, then the kind, then each plain entry, then a titled group for each object, its nested entries named by their path.
+
+The document is read against `schema/structure_schema.yml`, vendored from 1-Bart-1/awesIO@99a36e2, awesIO 0.1.0. `decodeRun` refuses an unknown major `awesIO_version` and warns on an unknown minor, reads an absent optional block as an empty one and an absent optional column as absent, and refuses a document whose `connectivity_sha` its own blocks do not hash to.
 
 ## Hosts that are not React
 
@@ -182,3 +206,81 @@ The standalone build carries its own three.js, separate from yours. The two neve
 The viewer owns everything inside its box. It opens the camera on the whole flight, follows the kite, orbits, pans and zooms towards the pointer, returns to where it started, plays the run, inspects what is clicked and draws its own panels, legend and error. Of that state, what it shows is the view: `view` and `initialView` set it and `onViewChange` reports it. Nothing else reaches the host and no other prop sets it.
 
 The host owns everything outside: where the box goes and how large it is, which run it shows and in which settings, and the page around it. A button of the host's goes into the viewer's toolbar through `actions`, drawn in the viewer's theme, rather than over the scene. Software that builds something other than a run viewer can put `Structure`, the kite alone as a `@react-three/fiber` object, into a `Canvas` of its own.
+
+## Exports
+
+Each export that draws takes the `theme` of resolved settings, and draws in the default theme without one.
+
+### Resolving settings
+
+| Export | What it gives |
+| --- | --- |
+| `DEFAULT_SETTINGS`, `DEFAULT_THEME` | the default settings, and their theme |
+| `BUILT_IN_SETTINGS`, `builtInSettings(name)` | the built-ins' names, and one of them resolved |
+| `resolveSettings(settings)` | settings checked and completed from the default; throws naming each field refused |
+| `settingsProblems(settings)` | what is wrong with settings, a line per field, without throwing |
+| `loadSettings(source)` | the settings a name, URL or object gives |
+
+### A run's numbers and panels
+
+| Export | What it gives |
+| --- | --- |
+| `runQuantities(run)` | every quantity the panels offer, each with its `values`, label and unit, which extend as the run grows, and `logged`, the same as the run logged it |
+| `defaultPanels(quantities, openPanels)` | the panels a run opens on, as lists of quantity ids |
+| `panelsOfRun(choice, run, quantities, openPanels)` | the panels chosen on a run, or its defaults |
+| `runTimes(run)` | the time of each frame [s], or the frame numbers without a `time` column, as `.values` |
+| `nearestFrame(times, time)` | the frame nearest a time |
+| `kiteAttitude(w, x, y, z)` | roll, pitch and yaw [rad] of a quaternion |
+| `run.column(name)` | any column of the run, for one not listed: `at(frame, slot)` and `row(frame)` |
+| `run.provenance` | the run's `run` metadata key, decoded |
+| `pumpingPower(run)`, `pumpingCycles(times, speed, power)` | pumping power per frame and each complete cycle's first and last frame and average power, of a run or of any speed and power series |
+| `inDisplayUnits(quantities)` | quantities of one panel in kN, kW and the like where they are large |
+| `quantitiesCsv(times, header, quantities)` | quantities over time as CSV, in the units the run logged |
+| `RunPanels`, `TimePanel` | the scrubber and the panels you hand it, a selected part's first, or the table of a one-frame run, and one panel |
+
+### A part
+
+| Export | What it gives |
+| --- | --- |
+| `partQuantities(run, part)` | the state over time of a point, segment, wing, winch or tether |
+| `partPanels(part, quantities)` | the panels selecting a part opens, as lists of quantity ids |
+| `partFacts(run, part)` | what the structure document says about a part |
+| `findQuantity(run, quantities, id)` | a quantity of the run or of a part, by its id |
+| `Inspector` | the side panel on one part |
+
+### Line colours and forces
+
+| Export | What it gives |
+| --- | --- |
+| `new LineGrades(run)`, `LINE_GRADES`, `gradeLabel(id)` | what a run's lines can be coloured by so far, every such grade, and its label |
+| `lineGrades.get(id)` | one grade of every segment in each frame, with its scale so far |
+| `lineColors(values, scale, colours)` | one frame of a grade as segment colours, for `Structure`'s `segmentColors` |
+| `lineGradient(colours, compressive)` | a line colour scale as a CSS gradient |
+| `runForces(run)` | the force arrows a run's columns can draw |
+| `arrowScale(arrows, span)` | the metres per newton of a run's arrows, for `arrowEnds`, from the kite's `span` |
+| `arrowEnds(run, arrows, frame, scale)` | one frame's arrows, for `ForceArrowsView` |
+| `ForceArrowsView` | arrows between `ends` in `color`: shafts `width` px wide, heads sized to the kite's `span` |
+| `ForceControls`, `NO_FORCES_SHOWN` | the line colour choice and arrow toggles with their legends, and no arrows |
+
+### Playback
+
+| Export | What it gives |
+| --- | --- |
+| `kitePath(run)`, `kitePoints(run)` | the kite's mean position per frame, and the points it averages |
+| `advanceTime`, `trailStart`, `stepFrame`, `nextSpeed`, `SPEEDS`, `STEP_SECONDS` | the playback rules, for a host driving its own clock through the view's `time` |
+
+### Sweeps
+
+| Export | What it gives |
+| --- | --- |
+| `sweepQuantities(points)` | each quantity at the last frame of each run, one value per point |
+| `sweepAxes(points)` | the parameters that vary |
+| `axisCurves(points, axis)` | the curves along one parameter: the points of each, in its order, and the other parameters it holds |
+
+### The kite alone
+
+`Structure` draws the kite in a `Canvas` of your own, with `highlight` and `onPick` for the groups, `onSelect` for a clicked part, `onHover` for the part under the pointer, `onMiss` for a click on none, and `markerHeight` [m] to size its anchor markers. Without `onPick` or `onSelect` the pointer passes through its parts to whatever is behind.
+
+```tsx
+import { framing, loadRun, Structure } from "@symawe/viewer";
+```

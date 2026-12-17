@@ -1,39 +1,13 @@
 /// <reference types="vite/client" />
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { marked } from "marked";
 import { SymAWEViewer, type PartialView } from "../src";
-import readme from "../README.md?raw";
+import { renderMarkdown } from "./markdown";
+import viewer from "./viewer.md?raw";
 
 declare const RUN_NAMES: string[];
 
-/** The README sections titled `titles`, rendered as HTML. */
-function readmeSections(...titles: string[]): string {
-  const sections = readme.split(/^(?=## )/m);
-  const wanted = titles.map((title) => {
-    const section = sections.find((candidate) => candidate.startsWith(`## ${title}\n`));
-    if (!section) throw new Error(`README.md has no section titled "${title}"`);
-    return section;
-  });
-  return marked
-    .parse(wanted.join("\n"), { async: false })
-    .replace(/<h(\d)>(.*?)<\/h\1>/g, (_, level: string, title: string) => {
-      const id = title.toLowerCase().replaceAll(" ", "-");
-      return `<h${level} id="${id}">${title}</h${level}>`;
-    });
-}
-
-const DOCS = readmeSections(
-  "Use",
-  "Settings",
-  "The view",
-  "What it draws",
-  "Line colours and forces",
-  "Time and panels",
-  "Comparing runs",
-  "Inspecting a part",
-  "Playing a run",
-);
+const DOCS = renderMarkdown(viewer);
 
 function runFromLocation(): string {
   const asked = new URLSearchParams(location.search).get("run");

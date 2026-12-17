@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { marked } from "marked";
+import { renderMarkdown } from "./markdown";
 import guide from "./guide.md?raw";
 
 const EXAMPLES: Record<string, string> = import.meta.glob(
@@ -19,6 +19,4 @@ function withExamples(markdown: string): string {
   });
 }
 
-document.getElementById("guide")!.innerHTML = marked.parse(withExamples(guide), {
-  async: false,
-});
+document.getElementById("guide")!.innerHTML = renderMarkdown(withExamples(guide));
