@@ -133,8 +133,6 @@ const optimum = { times: [0, 0.1, 0.2 /* … */], positions: [0, 0, 150, 1, 0, 1
 
 A `src` loads with the run's `fetchOptions`, and a `path` gives the kite's position as flat `[x, y, z, …]` east, north and up [m] at each of its ascending `times` [s]. The settings' `theme.references` sets their colours in order, their path width, how far a structure fades, and whether a run's structure is drawn at all. A reference is fetched or decoded once: handing the same `src`, `data` or `path` again draws it at once. Times are compared as given, so shift a reference that started at another time before handing it over. One that fails to load, has a path whose lengths do not match, or repeats a name goes to `onError`, and the others are drawn.
 
-A run logging `winch_force` and `v_reelout` also gets pumping power, the force times the reel-out speed summed over the winches, as a panel the run opens on and in the readout, with the average over each complete pumping cycle and a line on every panel where a cycle begins.
-
 ## Comparing a sweep
 
 `SweepView` compares the runs of a sweep. Hand it the points, each the parameter values a run was made at and that run, already loaded: it reads no manifest and fetches nothing.
@@ -148,7 +146,7 @@ const points = await Promise.all(
 <SweepView points={points} onOpen={(point, i) => open(manifest[i].src)} />;
 ```
 
-It draws one panel per parameter that differs between points, plotting the chosen quantity at the last frame of each run against that parameter. Where more than one parameter varies, a panel draws one curve for each combination of the others' values, named in its legend: a grid of wind speeds and depower settings gives a curve per depower against wind speed, and a curve per wind speed against depower. The list above the panels offers every quantity of `runQuantities` that some run has a value of at its last frame, and a run without one leaves a gap. A cycle's average power ends with its cycle, so it is not among them. Hover a marker to read its parameters and value, and click it to have `onOpen` called with that point and its index.
+It draws one panel per parameter that differs between points, plotting the chosen quantity at the last frame of each run against that parameter. Where more than one parameter varies, a panel draws one curve for each combination of the others' values, named in its legend: a grid of wind speeds and depower settings gives a curve per depower against wind speed, and a curve per wind speed against depower. The list above the panels offers every quantity of `runQuantities` that some run has a value of at its last frame, and a run without one leaves a gap. A cycle's average power ends with its cycle, so it is not among them. Hover a marker to read its parameters and value, and click it to have `onOpen` called with that point and its index. The functions it builds on are among the [exports](#sweeps).
 
 ## Settings
 
@@ -170,17 +168,15 @@ A run is the `.arrow` log [SymbolicAWEModels](https://github.com/OpenSourceAWE/S
 save_log(logger, sys_struct, "flight"; path = "runs")   # writes runs/flight.arrow
 ```
 
-It is one uncompressed Arrow IPC file. Its columns hold one row per frame, with `X`, `Y` and `Z` the world-frame position of every point. Its schema metadata holds, under the key `topology`, the kite's structure as an [awesIO structure document](https://github.com/1-Bart-1/awesIO): its points, segments, tethers, winches, bodies, tubes and canopy, which is what the viewer draws the frames on.
-
 ### Run format
 
 A run is one Arrow IPC file or stream, uncompressed. `streamRun`, which `src` uses, reads a stream batch by batch as it downloads, and `loadRun` resolves once it is whole; `decodeRun` takes the bytes of either whole. Both refuse a compressed one by name: arrow-js decodes only codecs the host registers, and this viewer registers none.
 
-- Schema metadata key `topology` holds an awesIO structure document as JSON: `headers`/`units`/`data` blocks referencing each other by name.
+- Schema metadata key `topology` holds the kite's structure, which the viewer draws the frames on, as an [awesIO structure document](https://github.com/1-Bart-1/awesIO) in JSON: its points, segments, tethers, winches, bodies, tubes and canopy, as `headers`/`units`/`data` blocks referencing each other by name.
 - Columns `X`, `Y`, `Z` hold one world-frame position list per row, one row per frame, starting with one position per row of the `points` block. Slots after those draw no point: panel corners, then one wing origin per orientation in `Qw`, the wings' first.
 - `spring_force` holds one force per row of the `segments` block, tension positive.
 - `aero_force_*` and `drag_force_*` hold one force per slot of `X`, `Y` and `Z`.
-- Any other numeric column feeds the panels. The KiteUtils `sysstate.yaml` columns and `height`, `mechanical_power` and `flight_phase` have names and units; any other is listed under the `name` and `unit` its column metadata gives, else under its own name and unitless. A `sysstate.yaml` angle is read in radians as KiteUtils logs it, or in degrees where its field metadata key `unit` says `deg` or `deg/s`; one declaring a unit the viewer cannot convert is left out of the panels with a console warning.
+- Any other numeric column feeds the panels, named as [Time and panels](index.html#time-and-panels) says. A `sysstate.yaml` angle is read in radians as KiteUtils logs it, or in degrees where its field metadata key `unit` says `deg` or `deg/s`; one declaring a unit the viewer cannot convert is left out of the panels with a console warning.
 - Schema metadata key `run`, optional, says how the run was made, as a JSON object: its `kind` of job, and whatever else the producer records, such as the SymbolicAWEModels job runner's kite, parameters, job key, runner version with its commits, and wall time. The viewer shows it under the "i" button: the run's `note` from its structure document first, then the kind, then each plain entry, then a titled group for each object, its nested entries named by their path.
 
 The document is read against `schema/structure_schema.yml`, vendored from 1-Bart-1/awesIO@99a36e2, awesIO 0.1.0. `decodeRun` refuses an unknown major `awesIO_version` and warns on an unknown minor, reads an absent optional block as an empty one and an absent optional column as absent, and refuses a document whose `connectivity_sha` its own blocks do not hash to.
