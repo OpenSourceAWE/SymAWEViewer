@@ -165,9 +165,8 @@ function usePointer({ onChoose, onHover, onMiss, drawn }: {
       const { drawn } = latest.current;
       const shown = drawn === undefined ? heard.current : drawn;
       const last = reported.current;
-      const hovered =
-        shown && last?.pointerId === event.pointerId && samePart(last.target.part, shown);
-      pressed.current = hovered ? { target: last.target, down: event } : null;
+      if (shown && last?.pointerId === event.pointerId && samePart(last.target.part, shown))
+        pressed.current = { target: last.target, down: event };
     };
     const release = (event: PointerEvent) => {
       const start = down.current;

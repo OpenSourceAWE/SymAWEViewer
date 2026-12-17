@@ -95,13 +95,19 @@ describe("a press on a flying kite", () => {
     return native;
   }
 
-  /** Clicks with pointer `pointerId` where `place` is seen, and gives the part selected. */
-  function press(place: THREE.Vector3, pointerId = 1): Part | null {
-    const { gl } = store.getState();
+  /**
+   * Clicks with pointer `pointerId` where `place` is seen, and gives the part selected. The
+   * canvas hears the press before the scene does, or after it where `sceneFirst`.
+   */
+  function press(place: THREE.Vector3, pointerId = 1, sceneFirst = false): Part | null {
+    const { gl, events } = store.getState();
     const native = pointerAt("pointerdown", place, pointerId);
     selected = null;
-    gl.domElement.dispatchEvent(native);
-    store.getState().events.handlers!.onPointerDown(native);
+    const hearers = [
+      () => gl.domElement.dispatchEvent(native),
+      () => events.handlers!.onPointerDown(native),
+    ];
+    for (const hear of sceneFirst ? hearers.reverse() : hearers) hear();
     gl.domElement.dispatchEvent(new PointerEvent("pointerup", { pointerId }));
     return selected;
   }
@@ -185,6 +191,18 @@ describe("a press on a flying kite", () => {
     expect(press(away)).toEqual(shown);
     await renderer.update(scene(40, FLOWN, null));
     expect(press(away)).toBeNull();
+  });
+
+  it("selects one part whichever of the canvas and the scene hears a press first", async () => {
+    const index = [...kite][0];
+    const away = drawnAt(index).add(new THREE.Vector3(0, 60, 0));
+    const landed = press(drawnAt(index));
+    expect(landed).not.toBeNull();
+    expect(press(drawnAt(index), 1, true)).toEqual(landed);
+    pointTo(drawnAt(index));
+    await renderer.update(scene(40, FLOWN, landed));
+    pointTo(away);
+    expect(press(away, 1, true)).toEqual(landed);
   });
 
   it("leaves a touch elsewhere to what it lands on, whatever the mouse is over", () => {
