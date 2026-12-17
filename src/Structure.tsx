@@ -55,7 +55,7 @@ export interface StructureProps {
   segmentColors?: Float32Array;
   /** The part drawn wider, in the theme's colour for it or in its own. */
   selected?: Part | null;
-  /** The part under the pointer, drawn as `selected` is. */
+  /** The part under the pointer, as `onHover` gave it: drawn as `selected` is, and clicked. */
   hovered?: Part | null;
   /** Called with the point, segment, wing or winch under a click. */
   onSelect?: (part: Part) => void;

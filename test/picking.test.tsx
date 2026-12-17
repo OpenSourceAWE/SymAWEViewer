@@ -164,7 +164,7 @@ describe("a press on a flying kite", () => {
     expect(hovered.at(-1)).toBeNull();
   });
 
-  it("selects the part drawn under the pointer, though the flight moved it before the press", async () => {
+  it("selects the part drawn under the pointer, though the flight has moved it on", async () => {
     const index = [...kite][0];
     pointTo(drawnAt(index));
     const shown = hovered.at(-1);
