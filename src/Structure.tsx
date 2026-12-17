@@ -670,7 +670,13 @@ export function Structure({
         renderOrder={1}
       />
       <Tubes run={run} frame={frame} theme={theme} />
-      <Canopy positions={canopy} color={colors.canopy} theme={theme} drawn={canopyDrawn} {...pointed} />
+      <Canopy
+        positions={canopy}
+        color={colors.canopy}
+        theme={theme}
+        drawn={canopyDrawn}
+        {...pointed}
+      />
       <Canopy positions={markedCanopy} color={colors.selected ?? colors.canopy} theme={theme} />
       <PointsView
         positions={points}
