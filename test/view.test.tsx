@@ -357,8 +357,8 @@ describe("the viewer's view", () => {
 
   it("looks towards +x and +y over the whole flight, down on it", async () => {
     await show({ data: v3 });
-    const { position, target } = lensView();
-    const [x, y, z] = viewPoint(target.sub(position));
+    const opening = lensView();
+    const [x, y, z] = viewPoint(opening.target.sub(opening.position));
     expect(x).toBeGreaterThan(0);
     expect(y).toBeCloseTo(x, 2);
     expect(z).toBeLessThan(0);
