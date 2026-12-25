@@ -114,8 +114,8 @@ export function fieldOfView(aspect: number): number {
 
 /**
  * The camera `context`'s run opens with in `mode`: following, beside the kite and towards
- * the ground station so the tether leads into view; free, framing the whole flight so far,
- * the first frame and every place the kite flies through.
+ * the ground station so the tether leads into view; free, looking towards +x +y and down on
+ * the whole flight so far, the first frame and every place the kite flies through.
  */
 export function openingCamera(
   { run, path }: ViewContext,
@@ -143,7 +143,7 @@ export function openingCamera(
     flight.expandByPoint(threePoint(kiteAt(path, frame)));
   }
   const { centre, span } = boxFraming(flight);
-  const position = centre.clone().add(new THREE.Vector3(span, span * 0.4, span));
+  const position = centre.clone().add(new THREE.Vector3(-span, span * 0.4, span));
   return { mode, position: viewPoint(position), target: viewPoint(centre) };
 }
 

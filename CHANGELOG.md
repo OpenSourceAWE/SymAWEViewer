@@ -30,6 +30,7 @@
 ### Fixed
 
 - A click on a playing flight selects the part drawn wide under the pointer. Between two drawn frames the flight had already moved on, so a press could land beside a part the screen still showed under it and select nothing: at about 4 frames a second, 7 of 90 clicks on parts of a playing flight drawn wide under the pointer missed.
+- The view of the whole flight, which a run opens on and "whole flight" and "reset view" return to, looks towards +x +y in the simulation frame, where it looked towards -x +y.
 - Numbers no longer jitter while a flight plays: a panel writes every value of a quantity with the decimals that give its largest three significant figures, the inspector four, in digits and a field of one width, where each value used to be cut to its own four figures, so 11 stood beside 11.001. Axis labels share their decimals too.
 - The structure's points are round rather than square, and no longer swamp a distant kite.
 - The marker of a wing's origin no longer covers the kite: it was sized by the whole tether, tens of pixels wide where the bridle meets it. It is now drawn only for a wing without a canopy and sized by the kite.

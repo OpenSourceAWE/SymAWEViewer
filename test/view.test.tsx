@@ -21,6 +21,7 @@ import {
   FIELD_OF_VIEW,
   kiteAt,
   threePoint,
+  viewPoint,
   type PartialView,
   type ViewerView,
 } from "../src/view";
@@ -352,6 +353,15 @@ describe("the viewer's view", () => {
     expect(find('[aria-pressed="true"]')?.textContent).toBe("whole flight");
     expect(lensView().position.distanceTo(opening.position)).toBeLessThan(1e-3);
     expect(lensView().target.distanceTo(opening.target)).toBeLessThan(1e-3);
+  });
+
+  it("looks towards +x and +y over the whole flight, down on it", async () => {
+    await show({ data: v3 });
+    const { position, target } = lensView();
+    const [x, y, z] = viewPoint(target.sub(position));
+    expect(x).toBeGreaterThan(0);
+    expect(y).toBeCloseTo(x, 2);
+    expect(z).toBeLessThan(0);
   });
 
   it("follows the kite from beside it, and lets go of it where the camera stands", async () => {
