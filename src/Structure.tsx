@@ -63,14 +63,12 @@ export interface StructureProps {
   onHover?: (part: Part | null) => void;
   /** Called on a click that picks no part. */
   onMiss?: () => void;
-  /** Height of an anchor cone [m]; by default from the span. */
-  markerHeight?: number;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** How many anchor cone heights a structure spans, where its caller sets no height. */
-export const MARKERS_PER_SPAN = 40;
+/** How many anchor cone heights a structure spans. */
+const MARKERS_PER_SPAN = 40;
 
 /** The largest share of the kite's span a point, or the marker of a bare wing, is drawn across. */
 const LARGEST_POINT = 1 / 60;
@@ -538,10 +536,10 @@ export function Structure({
   onSelect,
   onHover,
   onMiss,
-  markerHeight,
 }: StructureProps) {
   const { centre, span } = framing(frame);
-  const anchorHeight = markerHeight ?? span / MARKERS_PER_SPAN;
+  const anchorHeight = span / MARKERS_PER_SPAN;
+  const root = useRef<THREE.Group>(null);
   const get = useThree((state) => state.get);
   const raycaster = useThree((state) => state.raycaster);
   const picks = Boolean(onPick || onSelect);
@@ -551,7 +549,8 @@ export function Structure({
   }, [raycaster, picks, theme.scene.line_width]);
   useFrame(({ camera, size }) => {
     if (!picks) return;
-    const farthest = camera.position.distanceTo(centre) + span;
+    const seen = root.current!.parent!.localToWorld(centre.clone());
+    const farthest = camera.position.distanceTo(seen) + span;
     raycaster.params.Points.threshold = PICK_PIXELS * pixelSize(camera, farthest, size.height);
   });
 
@@ -654,7 +653,7 @@ export function Structure({
   const markedCanopy = canopy.filter((_, i) => isMarked(faceWings[Math.floor(i / 9)]));
 
   return (
-    <group rotation={Z_UP_TO_Y_UP}>
+    <group ref={root} rotation={Z_UP_TO_Y_UP}>
       <WideSegments
         ends={segments}
         colors={drawnColors}

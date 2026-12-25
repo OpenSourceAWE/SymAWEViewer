@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-import { act, Children, type PropsWithChildren, type ReactElement } from "react";
+import { act, Children, type PropsWithChildren, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
-import { bodyFrame, bodyFrames } from "../src/BodyView";
+import { bodyPlaces } from "../src/BodyView";
 import { kitePath, kitePoints, pointPick } from "../src/parts";
+import { quaternionAt, runTimes } from "../src/quantities";
+import { referenceColour } from "../src/ReferenceView";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { DEFAULT_THEME } from "../src/settings";
 import {
@@ -597,15 +599,22 @@ describe("the scene of the V3 run", () => {
     expect(Math.max(...lengths)).toBeLessThanOrEqual(0.5 * kite);
   });
 
-  it("reaches 5 px beside a segment and the run's farthest point for a click", async () => {
+  it("reaches 5 px beside a segment and the run's farthest point for a click, in both views", async () => {
     await show({ data: v3 });
-    const { raycaster, camera, size, advance } = drawn.state!;
+    await click(bodyFrameButton());
+    const run = decodeRun(v3);
     const { line_width } = DEFAULT_THEME.scene;
-    advance(0);
-    const { centre, span } = framing(decodeRun(v3).frames[0]);
-    const pixel = pixelSize(camera, camera.position.distanceTo(centre) + span, size.height);
-    expect(raycaster.params.Points.threshold).toBeCloseTo(5 * pixel, 6);
-    expect(raycaster.params.Line2).toEqual({ threshold: segmentPickThreshold(line_width) });
+    const { centre, span } = framing(run.frames[0]);
+    const { position, quaternion } = bodyPlaces(run)!(0);
+    const centres = [centre, centre.clone().applyQuaternion(quaternion).add(position)];
+    drawn.canvases.forEach(({ state }, view) => {
+      const { raycaster, camera, size, advance } = state!;
+      advance(0);
+      const farthest = camera.position.distanceTo(centres[view]) + span;
+      const pixel = pixelSize(camera, farthest, size.height);
+      expect(raycaster.params.Points.threshold).toBeCloseTo(5 * pixel, 6);
+      expect(raycaster.params.Line2).toEqual({ threshold: segmentPickThreshold(line_width) });
+    });
   });
 });
 
@@ -636,7 +645,7 @@ describe("the viewer on a one-frame structure", () => {
   it("has no body view, logging no orientation", async () => {
     await show({ data: structure });
     expect(drawn.canvases).toHaveLength(1);
-    expect(bodyFrames(decodeRun(structure))).toBeUndefined();
+    expect(bodyPlaces(decodeRun(structure))).toBeUndefined();
   });
 });
 
@@ -658,31 +667,82 @@ function kiteDrawn(canvas: StubCanvas): THREE.Vector3[] {
   );
 }
 
+/** Every mesh, line and set of points `canvas` draws, placed where it is drawn. */
+function drawnObjects(canvas: StubCanvas): THREE.Mesh[] {
+  const objects: THREE.Mesh[] = [];
+  canvas.scene!.updateMatrixWorld(true);
+  canvas.scene!.traverse((object) => {
+    if ("geometry" in object) objects.push(object as THREE.Mesh);
+  });
+  return objects;
+}
+
+/** What `object` draws, wherever it is placed. */
+function look({ type, geometry, material }: THREE.Mesh) {
+  const place = geometry.getAttribute("instanceStart") ?? geometry.getAttribute("position");
+  const { array } =
+    place instanceof THREE.InterleavedBufferAttribute
+      ? place.data
+      : (place as THREE.BufferAttribute);
+  const { color } = material as THREE.MeshBasicMaterial;
+  return { type, points: Array.from(array), colour: color.getHexString() };
+}
+
 /** The farthest any of the kite's points moved between `from` and `to`. */
 const farthestMove = (from: THREE.Vector3[], to: THREE.Vector3[]) =>
   Math.max(...from.map((point, i) => point.distanceTo(to[i])));
 
 describe("the body view", () => {
   it("puts the wing's origin at zero and its KA axes along x, y and z", () => {
-    const quarterTurn = Math.SQRT1_2;
-    const frame = {
-      x: Float32Array.of(1, 1, 0),
-      y: Float32Array.of(3, 2, 2),
-      z: Float32Array.of(3, 3, 3),
-      wings: Float32Array.of(1, 2, 3),
-    };
-    const body = bodyFrame(frame, [quarterTurn, 0, 0, quarterTurn]);
-    expect(Array.from(body.wings)).toEqual([0, 0, 0]);
-    expect([body.x[0], body.y[0], body.z[0]]).toEqual([
-      expect.closeTo(1),
-      expect.closeTo(0),
-      expect.closeTo(0),
-    ]);
-    expect([body.x[2], body.y[2], body.z[2]]).toEqual([
-      expect.closeTo(0),
-      expect.closeTo(1),
-      expect.closeTo(0),
-    ]);
+    const run = decodeRun(v3);
+    const frame = 60;
+    const { position, quaternion } = bodyPlaces(run)!(frame);
+    const [w, x, y, z] = quaternionAt(run)!(frame);
+    const attitude = new THREE.Quaternion(x, y, z, w);
+    const origin = new THREE.Vector3().fromArray(run.frames[frame].wings);
+    for (const axis of [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]] as const) {
+      const place = new THREE.Vector3(...axis).applyQuaternion(attitude).add(origin);
+      const seen = threePoint([place.x, place.y, place.z]);
+      seen.applyQuaternion(quaternion).add(position);
+      expect(seen.distanceTo(threePoint([...axis]))).toBeLessThan(1e-3);
+    }
+  });
+
+  it("draws all the world view does, moved as one, force arrows and references too", async () => {
+    const run = decodeRun(v3);
+    const path = { times: runTimes(run).values, positions: kitePath(run)!.values };
+    await show({
+      data: v3,
+      references: [{ name: "path", path }],
+      initialView: { time: 1, forces: { aero: true, drag: true } },
+    });
+    await click(bodyFrameButton());
+    const [world, body] = drawn.canvases.map((canvas) => drawnObjects(canvas));
+    const { aero, drag } = DEFAULT_THEME.forces;
+    const colours = world.map((object) => `#${look(object).colour}`);
+    const reference = referenceColour(DEFAULT_THEME, 0);
+    expect(colours).toEqual(expect.arrayContaining([aero, drag, reference]));
+    expect(body.map(look)).toEqual(world.map(look));
+    const place = body[0].matrixWorld.clone().multiply(world[0].matrixWorld.clone().invert());
+    expect(place.equals(new THREE.Matrix4())).toBe(false);
+    world.forEach((object, i) => {
+      const moved = place.clone().multiply(object.matrixWorld).toArray();
+      body[i].matrixWorld.toArray().forEach((value, at) => expect(value).toBeCloseTo(moved[at], 3));
+    });
+  });
+
+  it("is under the pointer where it will be drawn, before it is drawn again", async () => {
+    await show({ data: v3 });
+    await click(bodyFrameButton());
+    await scrubTo(60);
+    const stale: number[] = [];
+    drawn.canvases[1].scene!.traverse((object) => {
+      if (!(object instanceof THREE.Points)) return;
+      const before = object.matrixWorld.clone();
+      object.updateWorldMatrix(true, false);
+      if (!before.equals(object.matrixWorld)) stale.push(object.id);
+    });
+    expect(stale).toEqual([]);
   });
 
   it("holds the kite still while it flies, seen from ahead", async () => {
@@ -733,9 +793,13 @@ describe("the selected part", () => {
     await show({ data: v3 });
     /** The marks and clicks of the structure as the viewer last drew it. */
     const structure = () => {
-      const { children } = (drawn.canvases[0].content as ReactElement<PropsWithChildren>).props;
-      const parts = Children.toArray(children) as ReactElement<StructureMarks>[];
-      return parts.find(({ type }) => type === Structure)!.props;
+      const find = (node: ReactNode): ReactElement<StructureMarks> | undefined => {
+        for (const part of Children.toArray(node) as ReactElement<PropsWithChildren>[]) {
+          const found = part.type === Structure ? part : find(part.props?.children);
+          if (found) return found as ReactElement<StructureMarks>;
+        }
+      };
+      return find(drawn.canvases[0].content)!.props;
     };
     const run = decodeRun(v3);
     const point = kitePoints(run)[0];
