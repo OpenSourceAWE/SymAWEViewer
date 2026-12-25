@@ -55,7 +55,7 @@ export interface StructureProps {
   segmentColors?: Float32Array;
   /** The part drawn wider, in the theme's colour for it or in its own. */
   selected?: Part | null;
-  /** The part under the pointer, drawn as `selected` is. */
+  /** The part under the pointer, as `onHover` gave it: drawn as `selected` is, and clicked. */
   hovered?: Part | null;
   /** Called with the point, segment, wing or winch under a click. */
   onSelect?: (part: Part) => void;
@@ -120,83 +120,102 @@ function nearestHit(
   return (point ?? offsets.find(({ onPoint }) => !onPoint))?.hit;
 }
 
+/** What a click on a drawn part chooses: `part`, and the point of row `index` where it is one. */
+interface Target {
+  part: Part;
+  index?: number;
+}
+
+/** Whether `a` and `b` are the same part, or both none. */
+function samePart(a: Part | null | undefined, b: Part | null | undefined): boolean {
+  return a?.kind === b?.kind && a?.name === b?.name;
+}
+
 /**
- * `press(pick)` makes a part's pointer-down handler, where `pick` gives what a click there
- * does, or undefined to leave the press to what lies behind. A click on the canvas then
- * does that, even where a playing flight has moved the part away by the release, or
- * `onMiss` where it pressed no part. A click moves at most `CLICK_SLOP`.
+ * `pointer(target)` makes a drawn part's pointer handlers, where `target` gives what a click
+ * there chooses, or undefined to leave it to what lies behind. `onHover` hears the part as
+ * the pointer moves over it, or it moves under a still pointer, and null once it leaves. A
+ * click on the canvas calls `onChoose` with the part `drawn` as hovered as it was pressed,
+ * else with what the press landed on, else calls `onMiss`. Without `drawn`, the part last
+ * heard by `onHover` counts as drawn. A click moves at most `CLICK_SLOP`.
  */
-function usePress(onMiss?: () => void) {
+function usePointer({ onChoose, onHover, onMiss, drawn }: {
+  onChoose: (target: Target) => void;
+  onHover?: (part: Part | null) => void;
+  onMiss?: () => void;
+  drawn?: Part | null;
+}) {
   const gl = useThree((state) => state.gl);
+  const events = useThree((state) => state.events);
+  const latest = useRef({ onChoose, onMiss, drawn });
+  latest.current = { onChoose, onMiss, drawn };
+  const inside = useRef(false);
+  const heard = useRef<Part | null>(null);
+  /** The last part hovered here, and by which pointer. */
+  const reported = useRef<{ target: Target; pointerId: number } | null>(null);
   const down = useRef<PointerEvent | null>(null);
-  const pressed = useRef<{ act: () => void; down: Event } | null>(null);
-  const miss = useRef(onMiss);
-  miss.current = onMiss;
+  const pressed = useRef<{ target: Target; down: Event } | null>(null);
   useEffect(() => {
     const canvas = gl.domElement;
+    const enter = () => (inside.current = true);
+    const leave = () => (inside.current = false);
     const record = (event: PointerEvent) => {
       // A second finger down makes a pinch of the press.
       down.current = event.isPrimary ? event : null;
+      const { drawn } = latest.current;
+      const shown = drawn === undefined ? heard.current : drawn;
+      const last = reported.current;
+      if (shown && last?.pointerId === event.pointerId && samePart(last.target.part, shown))
+        pressed.current = { target: last.target, down: event };
     };
     const release = (event: PointerEvent) => {
       const start = down.current;
       if (!start) return;
       if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > CLICK_SLOP)
         return;
-      if (pressed.current?.down === start) pressed.current.act();
-      else miss.current?.();
+      const { onChoose, onMiss } = latest.current;
+      if (pressed.current?.down === start) onChoose(pressed.current.target);
+      else onMiss?.();
     };
+    canvas.addEventListener("pointermove", enter);
+    canvas.addEventListener("pointerleave", leave);
     canvas.addEventListener("pointerdown", record);
     canvas.addEventListener("pointerup", release);
     return () => {
-      canvas.removeEventListener("pointerdown", record);
-      canvas.removeEventListener("pointerup", release);
-    };
-  }, [gl]);
-  return (pick: () => (() => void) | undefined) => (event: ThreeEvent<PointerEvent>) => {
-    const act = pick();
-    if (!act) return;
-    event.stopPropagation();
-    pressed.current = { act, down: event.nativeEvent };
-  };
-}
-
-/**
- * `hover(part)` makes a drawn part's pointer handlers, which report the part `part` gives as
- * the pointer moves over it, or it moves under a still pointer, and null once it leaves.
- */
-function useHover(onHover?: (part: Part | null) => void) {
-  const gl = useThree((state) => state.gl);
-  const events = useThree((state) => state.events);
-  const inside = useRef(false);
-  const last = useRef<Part | null>(null);
-  useEffect(() => {
-    const canvas = gl.domElement;
-    const enter = () => (inside.current = true);
-    const leave = () => (inside.current = false);
-    canvas.addEventListener("pointermove", enter);
-    canvas.addEventListener("pointerleave", leave);
-    return () => {
       canvas.removeEventListener("pointermove", enter);
       canvas.removeEventListener("pointerleave", leave);
+      canvas.removeEventListener("pointerdown", record);
+      canvas.removeEventListener("pointerup", release);
     };
   }, [gl]);
   useFrame(() => {
     if (onHover && inside.current) events.update?.();
   });
-  const report = (part: Part | null) => {
-    if (part?.kind === last.current?.kind && part?.name === last.current?.name) return;
-    last.current = part;
+  const hear = (shown: { target: Target; pointerId: number } | null) => {
+    if (shown) reported.current = shown;
+    const part = shown?.target.part ?? null;
+    if (samePart(part, heard.current)) return;
+    heard.current = part;
     onHover?.(part);
   };
-  return (part: () => Part | undefined) =>
-    onHover && {
+  return (target: () => Target | undefined) => ({
+    onPointerDown: (event: ThreeEvent<PointerEvent>) => {
+      if (pressed.current?.down !== event.nativeEvent) {
+        const chosen = target();
+        if (!chosen) return;
+        pressed.current = { target: chosen, down: event.nativeEvent };
+      }
+      event.stopPropagation();
+    },
+    ...(onHover && {
       onPointerMove: (event: ThreeEvent<PointerEvent>) => {
         event.stopPropagation();
-        report(part() ?? null);
+        const chosen = target();
+        hear(chosen ? { target: chosen, pointerId: event.pointerId } : null);
       },
-      onPointerOut: () => report(null),
-    };
+      onPointerOut: () => hear(null),
+    }),
+  });
 }
 
 /** The matrix placing a unit shape along +y between `start` and `end`, `diameter` wide. */
@@ -535,7 +554,6 @@ export function Structure({
     const farthest = camera.position.distanceTo(centre) + span;
     raycaster.params.Points.threshold = PICK_PIXELS * pixelSize(camera, farthest, size.height);
   });
-  const press = usePress(onMiss);
 
   const colors = theme.structure;
   const { power, tether, pulley, bridle } = colors;
@@ -602,7 +620,7 @@ export function Structure({
   const segmentsDrawn = useRef<LineSegments2>(null);
   const canopyDrawn = useRef<THREE.Mesh>(null);
   /** The part the pointer is on, with the row of the point where it is one. */
-  const underPointer = (): { part: Part; index?: number } | undefined => {
+  const underPointer = (): Target | undefined => {
     const { camera, size } = get();
     const drawn = [pointsDrawn.current!, segmentsDrawn.current!];
     const hit = nearestHit(raycaster.intersectObjects(drawn, false), camera, size.height);
@@ -618,23 +636,18 @@ export function Structure({
       ? { part: { kind: "wing", name } }
       : undefined;
   };
-  const pressed = press(() => {
-    const under = underPointer();
-    if (!under || (!onSelect && under.index === undefined)) return undefined;
-    return () => {
-      if (under.index !== undefined) onPick?.(pointPick(run, under.index));
-      onSelect?.(under.part);
-    };
-  });
-  const hover = useHover(onHover);
-  const pointed = {
-    onPointerDown: picks ? pressed : undefined,
-    ...hover(() => underPointer()?.part),
+  const choose = ({ part, index }: Target) => {
+    if (index !== undefined) onPick?.(pointPick(run, index));
+    onSelect?.(part);
   };
-  const solid = (part: Part) => ({
-    onPointerDown: onSelect && press(() => () => onSelect(part)),
-    ...hover(() => part),
-  });
+  const pointer = usePointer({ onChoose: choose, onHover, onMiss, drawn: hovered });
+  const pointed = picks
+    ? pointer(() => {
+        const under = underPointer();
+        return under && (onSelect || under.index !== undefined) ? under : undefined;
+      })
+    : {};
+  const solid = (part: Part) => (onSelect ? pointer(() => ({ part })) : {});
 
   const isMarked = (wing: string) =>
     marked.some(({ kind, name }) => kind === "wing" && name === wing);
@@ -656,7 +669,13 @@ export function Structure({
         renderOrder={1}
       />
       <Tubes run={run} frame={frame} theme={theme} />
-      <Canopy positions={canopy} color={colors.canopy} theme={theme} drawn={canopyDrawn} {...pointed} />
+      <Canopy
+        positions={canopy}
+        color={colors.canopy}
+        theme={theme}
+        drawn={canopyDrawn}
+        {...pointed}
+      />
       <Canopy positions={markedCanopy} color={colors.selected ?? colors.canopy} theme={theme} />
       <PointsView
         positions={points}
