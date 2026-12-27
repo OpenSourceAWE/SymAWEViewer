@@ -186,8 +186,10 @@ function usePointer({ onChoose, onHover, onMiss, drawn }: {
       canvas.removeEventListener("pointerup", release);
     };
   }, [gl]);
-  useFrame(() => {
-    if (onHover && inside.current) events.update?.();
+  useFrame(({ camera }) => {
+    if (!onHover || !inside.current) return;
+    camera.updateMatrixWorld();
+    events.update?.();
   });
   const hear = (shown: { target: Target; pointerId: number } | null) => {
     if (shown) reported.current = shown;

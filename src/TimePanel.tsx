@@ -555,7 +555,24 @@ export function TimePanel({
   const [min, max] = turn
     ? ONE_TURN
     : paddedRange([...quantities.map(({ range }) => range), ...overlaidRanges]);
-  const { x, y } = plotScales(width, [start, end], [min, max]);
+  const { x, y } = useMemo(
+    () => plotScales(width, [start, end], [min, max]),
+    [width, start, end, min, max],
+  );
+  const axes = useMemo(
+    () => (
+      <PanelAxes
+        valueTicks={turn ? QUARTER_TURNS : niceTicks(min, max, 4)}
+        xTicks={niceTicks(start, end, 4)}
+        xLabel={timed ? "t [s]" : "frame"}
+        x={x}
+        y={y}
+        right={width - MARGIN.right}
+        theme={theme}
+      />
+    ),
+    [x, y, turn, timed, theme],
+  );
 
   const frameUnder = (event: PointerEvent<SVGSVGElement>) => {
     const left = event.currentTarget.getBoundingClientRect().left;
@@ -586,15 +603,7 @@ export function TimePanel({
         }}
         onPointerLeave={() => setHovered(null)}
       >
-        <PanelAxes
-          valueTicks={turn ? QUARTER_TURNS : niceTicks(min, max, 4)}
-          xTicks={niceTicks(start, end, 4)}
-          xLabel={timed ? "t [s]" : "frame"}
-          x={x}
-          y={y}
-          right={width - MARGIN.right}
-          theme={theme}
-        />
+        {axes}
         {marks.map((time) => (
           <line
             key={time}
@@ -775,7 +784,18 @@ export function RunPanels({
     setOwnOpen(next);
     onOpenChange?.(next);
   };
-  const shown = new Set(panels.flat());
+  const shown = useMemo(() => new Set(panels.flat()), [panels]);
+  const addable = useMemo(
+    () =>
+      quantities
+        .filter(({ id }) => !shown.has(id))
+        .map(({ id, label, unit }) => (
+          <option key={id} value={id}>
+            {label} [{unit}]
+          </option>
+        )),
+    [quantities, shown],
+  );
   const picked = partPanels.filter((panel) => !panel.every((id) => shown.has(id)));
   const drawn = [...picked, ...panels];
   const lines = useMemo(
@@ -852,13 +872,7 @@ export function RunPanels({
               <option value="" disabled>
                 add a panel…
               </option>
-              {quantities
-                .filter(({ id }) => !shown.has(id))
-                .map(({ id, label, unit }) => (
-                  <option key={id} value={id}>
-                    {label} [{unit}]
-                  </option>
-                ))}
+              {addable}
             </select>
         )}
         {showPanels && controls.csv && (

@@ -57,6 +57,7 @@
 
 ### Changed
 
+- The viewer draws its 3D views only when something in them changes, and stands still while it is off the screen, so a paused viewer, or one scrolled out of sight, costs next to nothing. A view alone off the screen stands still too. Playback and `onViewChange` go on meanwhile, and what comes back on the screen shows the current frame. The panels repeat about half as much work on each frame of playback.
 - Steering, depower and strain are in % rather than as a fraction on the panels and in the inspector. The CSV keeps each column as the run logged it, in the unit it logged it in: steering and strain as fractions, and angles such as the heading, so far saved in degrees, in rad where the run logs rad. `Quantity.logged` gives the same.
 - BREAKING: the viewer opens in symawe.com's light look rather than the dark one, which is now `settings="dark"`. The `background`, `palette` and `showOverlay` props and the `children` slot are gone: settings set all of them, and the host's buttons are `actions`. `Palette`, `DEFAULT_PALETTE`, `resolvePalette`, `CHROME` and `SERIES_COLORS` give way to the settings' theme, which `Structure`, `RunPanels`, `TimePanel`, `Inspector`, `ForceControls` and `SweepView` take as `theme`.
 - The orbit camera frames the run's first frame and stays put while the cursor moves.

@@ -18,6 +18,7 @@ import { LineGrades, type LineGradeId } from "./lines";
 import { buttonStyle, cardStyle, labelStyle, themeFont } from "./chrome";
 import { Inspector } from "./Inspector";
 import { Legend } from "./Legend";
+import { useStillOffScreen } from "./onScreen";
 import { RunCanvas, type DrawnRun, type RunPicture } from "./RunCanvas";
 import { RunInfo } from "./RunInfo";
 import { PlayButton, SpeedButtons } from "./Transport";
@@ -602,8 +603,9 @@ function LoadedRun({
     minHeight: narrow ? 0 : VIEWS_SHARE,
   };
 
-  return (
-    <div style={{ ...columnStyle, gap }}>
+  const [column, still] = useStillOffScreen<HTMLDivElement>();
+  return still(
+    <div ref={column} style={{ ...columnStyle, gap }}>
       <div ref={viewsBox} style={views}>
         <div style={{ ...sceneStyle, ...card }}>
           <RunCanvas
@@ -634,7 +636,7 @@ function LoadedRun({
             <div style={narrow ? spreadStyle : headControlsStyle}>
               <Toolbar
                 actions={actions}
-                press={(action) => action.onClick(view, run)}
+                press={(action) => action.onClick(latest.current, run)}
                 theme={theme}
                 narrow={narrow}
               >
@@ -719,7 +721,7 @@ function LoadedRun({
       >
         {narrow && inspector}
       </RunPanels>
-    </div>
+    </div>,
   );
 }
 
