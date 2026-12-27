@@ -64,6 +64,18 @@ describe("the viewer's drawing", () => {
     for (const invalidate of asked) expect(invalidate).toHaveBeenCalled();
   });
 
+  it("puts the ground's grid behind the see-through canopy, never over it", async () => {
+    await show({ data: v3 });
+    const grids: THREE.Object3D[] = [];
+    drawn.scene!.traverse((object) => {
+      const { material } = object as THREE.LineSegments;
+      if (object.type === "LineSegments" && (material as THREE.Material).transparent)
+        grids.push(object.parent!);
+    });
+    expect(grids).not.toHaveLength(0);
+    for (const grid of grids) expect(grid.renderOrder).toBeLessThan(0);
+  });
+
   it("stands still in a view off the screen, which catches up once back on it", async () => {
     await show({ data: v3 });
     const before = poses();

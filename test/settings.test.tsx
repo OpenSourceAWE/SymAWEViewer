@@ -4,6 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as THREE from "three";
+import TestRenderer from "@react-three/test-renderer";
 import { parse } from "yaml";
 import {
   BUILT_IN_SETTINGS,
@@ -15,7 +17,7 @@ import {
 } from "../src/settings";
 import { defaultPanels, runQuantities } from "../src/quantities";
 import { Legend } from "../src/Legend";
-import { gridLines } from "../src/Scene";
+import { GridLines, gridLines, gridTiles } from "../src/Scene";
 import {
   SymAWEViewer,
   Toolbar,
@@ -347,5 +349,33 @@ describe("the ground grid", () => {
   it("stays drawable however fine it is set and however far it reaches", () => {
     const fine = gridLines({ ...scene, grid: { ...scene.grid, cell_size: 1, section_size: 1 } }, 1e6);
     expect(acrossX(fine.sections)).toHaveLength(10001);
+  });
+
+  it("is drawn whole by its tiles, each line in one of them", () => {
+    const tiled = gridTiles(cells).flatMap(lines);
+    expect(tiled.map(String).sort()).toEqual(lines(cells).map(String).sort());
+  });
+
+  it("draws every line within the fade of the camera, and skips tiles beyond it", async () => {
+    const fade = 150;
+    const grid = <GridLines ends={cells} color="#ffffff" opacity={1} fade={fade} />;
+    const renderer = await TestRenderer.create(grid, { camera: { position: [-300, 50, -300] } });
+    await renderer.advanceFrames(1, 16);
+    const camera = new THREE.Vector3(-300, 50, -300);
+    const nearest = ([x, y, z, x2, y2, z2]: number[]) =>
+      new THREE.Line3(new THREE.Vector3(x, y, z), new THREE.Vector3(x2, y2, z2))
+        .closestPointToPoint(camera, true, new THREE.Vector3())
+        .distanceTo(camera);
+    const tiles = renderer.scene.children[0].children.map(
+      ({ instance }) => instance as unknown as THREE.LineSegments,
+    );
+    const skipped = tiles.filter(({ visible }) => !visible);
+    expect(skipped.length).toBeGreaterThan(tiles.length / 2);
+    expect(skipped.length).toBeLessThan(tiles.length);
+    for (const { geometry } of skipped) {
+      const ends = geometry.getAttribute("position").array as Float32Array;
+      expect(Math.min(...lines(ends).map(nearest))).toBeGreaterThanOrEqual(fade);
+    }
+    await renderer.unmount();
   });
 });

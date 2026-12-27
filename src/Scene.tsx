@@ -6,13 +6,13 @@ import {
   type ComponentProps,
   type ComponentRef,
 } from "react";
-import { useThree } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { fadingLines } from "./materials";
 import { framePieces } from "./series";
 import type { SceneTheme } from "./settings";
-import { Z_UP_TO_Y_UP } from "./Structure";
+import { PositionsGeometry, Z_UP_TO_Y_UP } from "./Structure";
 import { fieldOfView, threePoint, viewPoint, type CameraView } from "./view";
 
 /** How far the scene reaches from the camera [m], for a system of size `span` [m]. */
@@ -61,21 +61,55 @@ export function gridLines(
   return { cells: Float32Array.from(cells), sections: Float32Array.from(sections) };
 }
 
-/** Lines between each pair of points in flat `ends`, faded out `fade` m from the camera. */
-function GridLines({ ends, color, opacity, fade }: {
+/** How many tiles the grid is drawn in along each side. */
+const TILES = 8;
+
+/** The flat `ends` of a grid's lines, those of each tile that holds any by themselves. */
+export function gridTiles(ends: Float32Array): Float32Array[] {
+  const reach = ends.reduce((most, along) => Math.max(most, Math.abs(along)), 0);
+  const tileAt = (along: number) =>
+    Math.min(Math.floor(((along / reach + 1) / 2) * TILES), TILES - 1);
+  const tiles = new Map<number, number[]>();
+  for (let i = 0; i < ends.length; i += 6) {
+    const line = ends.subarray(i, i + 6);
+    const [x, z] = [(line[0] + line[3]) / 2, (line[2] + line[5]) / 2];
+    const tile = tileAt(x) * TILES + tileAt(z);
+    if (!tiles.has(tile)) tiles.set(tile, []);
+    tiles.get(tile)!.push(...line);
+  }
+  return [...tiles.values()].map((lines) => Float32Array.from(lines));
+}
+
+/**
+ * Lines between each pair of points in flat `ends`, faded out `fade` m from the camera, drawn
+ * in tiles of which those out of its view or wholly faded out are skipped, and before anything
+ * see-through.
+ */
+export function GridLines({ ends, color, opacity, fade }: {
   ends: Float32Array;
   color: string;
   opacity: number;
   fade: number | null;
 }) {
+  const tiles = useMemo(() => gridTiles(ends), [ends]);
   const material = useMemo(() => fadingLines(color, opacity, fade), [color, opacity, fade]);
   useEffect(() => () => material.dispose(), [material]);
+  const group = useRef<THREE.Group>(null);
+  useFrame(({ camera }) => {
+    const bounds = new THREE.Sphere();
+    for (const tile of group.current!.children as THREE.LineSegments[]) {
+      bounds.copy(tile.geometry.boundingSphere!).applyMatrix4(tile.matrixWorld);
+      tile.visible = fade === null || bounds.distanceToPoint(camera.position) < fade;
+    }
+  });
   return (
-    <lineSegments material={material}>
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[ends, 3]} />
-      </bufferGeometry>
-    </lineSegments>
+    <group ref={group} renderOrder={-1}>
+      {tiles.map((lines, tile) => (
+        <lineSegments key={tile} material={material}>
+          <PositionsGeometry positions={lines} />
+        </lineSegments>
+      ))}
+    </group>
   );
 }
 

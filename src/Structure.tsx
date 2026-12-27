@@ -341,7 +341,7 @@ function pointPart(run: Run, index: number): Part {
 }
 
 /** A geometry at flat `positions`, its bounds moving with them. */
-function PositionsGeometry({ positions }: { positions: Float32Array }) {
+export function PositionsGeometry({ positions }: { positions: Float32Array }) {
   const geometry = useRef<THREE.BufferGeometry>(null);
   const attribute = useMemo(() => new THREE.BufferAttribute(positions, 3), [positions]);
   useLayoutEffect(() => geometry.current!.computeBoundingSphere(), [attribute]);
