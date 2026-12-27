@@ -70,7 +70,7 @@ describe("the viewer's drawing", () => {
     drawn.scene!.traverse((object) => {
       const { material } = object as THREE.LineSegments;
       if (object.type === "LineSegments" && (material as THREE.Material).transparent)
-        grids.push(object.parent!);
+        grids.push(object);
     });
     expect(grids).not.toHaveLength(0);
     for (const grid of grids) expect(grid.renderOrder).toBeLessThan(0);
