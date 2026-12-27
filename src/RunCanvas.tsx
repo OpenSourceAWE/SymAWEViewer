@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { Canvas } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { Canvas, useThree } from "@react-three/fiber";
 import type * as THREE from "three";
 import type { ForcesShown } from "./ForceControls";
+import { useStillOffScreen } from "./onScreen";
 import { trailStart } from "./playback";
 import { arrowEnds, type ForceArrows } from "./quantities";
 import { ReferenceGhost } from "./ReferenceView";
@@ -50,10 +51,23 @@ export interface Place {
   quaternion: THREE.Quaternion;
 }
 
-/** `children` moved by `place`, where the pointer finds them before they are next drawn. */
+/**
+ * `children` moved by `place`. Asks for a drawing after each commit and once a lost graphics
+ * context is restored; the pointer finds the parts where the last commit put them, drawn or not.
+ */
 function Placed({ place, children }: { place?: Place; children: ReactNode }) {
   const group = useRef<THREE.Group>(null);
-  useLayoutEffect(() => group.current!.updateMatrixWorld(), [place]);
+  const canvas = useThree((state) => state.gl.domElement);
+  const invalidate = useThree((state) => state.invalidate);
+  useLayoutEffect(() => {
+    group.current!.updateMatrixWorld();
+    invalidate();
+  });
+  useEffect(() => {
+    const redraw = () => invalidate();
+    canvas.addEventListener("webglcontextrestored", redraw);
+    return () => canvas.removeEventListener("webglcontextrestored", redraw);
+  }, [canvas, invalidate]);
   return (
     <group ref={group} {...place}>
       {children}
@@ -64,6 +78,7 @@ function Placed({ place, children }: { place?: Place; children: ReactNode }) {
 /**
  * The 3D picture of a run at one frame, moved by `place` where given: sky, ground, structure,
  * force arrows, trail and references. `children` stay unmoved, such as the camera's controls.
+ * It is drawn when it changes, and stands still while it is off the screen.
  */
 export function RunCanvas({ picture, place, onDoubleClick, children }: {
   picture: RunPicture;
@@ -78,9 +93,12 @@ export function RunCanvas({ picture, place, onDoubleClick, children }: {
   const { seconds } = scene.trail;
   const trailFrom = trailStart(times, cleared, frame, seconds, backwards);
   const trailUntil = seconds === null ? (backwards ? 0 : times.length - 1) : frame;
-  return (
+  const [canvas, still] = useStillOffScreen<HTMLCanvasElement>();
+  return still(
     <Canvas
+      ref={canvas}
       flat
+      frameloop="demand"
       camera={{ fov: FIELD_OF_VIEW, near: 0.1, far: sceneDepth(scene, span) }}
       onDoubleClick={onDoubleClick}
     >
@@ -123,6 +141,6 @@ export function RunCanvas({ picture, place, onDoubleClick, children }: {
         <Ground scene={scene} span={span} />
       </Placed>
       {children}
-    </Canvas>
+    </Canvas>,
   );
 }

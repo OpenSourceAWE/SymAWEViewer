@@ -1,14 +1,15 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import type * as THREE from "three";
 import type { RootState } from "@react-three/fiber";
 
 /**
- * A canvas the viewer rendered: what it holds, whether it is still mounted, and its scene
- * and three.js state once drawn.
+ * A canvas the viewer rendered: what it holds, when it draws, whether it is still mounted,
+ * and its scene and three.js state once drawn.
  */
 export interface StubCanvas {
   content: ReactNode;
   camera?: object;
+  frameloop?: string;
   mounted: boolean;
   scene?: THREE.Scene;
   state?: RootState;
@@ -35,12 +36,14 @@ export function stubFiber(fiber: typeof import("@react-three/fiber")) {
   }
 
   /** A canvas holding its content for the test renderer to draw, and taking double-clicks. */
-  function Canvas({ children, camera, onDoubleClick }: {
+  function Canvas({ ref, children, camera, frameloop, onDoubleClick }: {
+    ref?: Ref<HTMLDivElement>;
     children: ReactNode;
     camera?: object;
+    frameloop?: string;
     onDoubleClick?: () => void;
   }) {
-    const canvas = useRef<StubCanvas>({ content: null, camera, mounted: true });
+    const canvas = useRef<StubCanvas>({ content: null, camera, frameloop, mounted: true });
     canvas.current.content = (
       <>
         {children}
@@ -53,7 +56,7 @@ export function stubFiber(fiber: typeof import("@react-three/fiber")) {
         canvas.current.mounted = false;
       };
     }, []);
-    return <div data-canvas onDoubleClick={onDoubleClick} />;
+    return <div ref={ref} data-canvas onDoubleClick={onDoubleClick} />;
   }
   return { ...fiber, Canvas };
 }

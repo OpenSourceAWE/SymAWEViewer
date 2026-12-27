@@ -170,6 +170,17 @@ describe("a press on a flying kite", () => {
     expect(hovered.at(-1)).toBeNull();
   });
 
+  it("names the part a move of the camera puts under a still pointer, as it is drawn", async () => {
+    const place = drawnAt([...kite][0]);
+    const { camera, gl } = store.getState();
+    gl.domElement.dispatchEvent(new PointerEvent("pointermove"));
+    pointTo(place);
+    expect(hovered.at(-1)).not.toBeNull();
+    camera.position.y += 60;
+    await act(async () => renderer.advanceFrames(1, 16));
+    expect(hovered.at(-1)).toBeNull();
+  });
+
   it("selects the part drawn under the pointer, though the flight has moved it on", async () => {
     const index = [...kite][0];
     pointTo(drawnAt(index));

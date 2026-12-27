@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as THREE from "three";
 import { parse } from "yaml";
 import {
   BUILT_IN_SETTINGS,
@@ -15,7 +16,7 @@ import {
 } from "../src/settings";
 import { defaultPanels, runQuantities } from "../src/quantities";
 import { Legend } from "../src/Legend";
-import { gridLines } from "../src/Scene";
+import { gridLines, gridTiles, tilesInView } from "../src/Scene";
 import {
   SymAWEViewer,
   Toolbar,
@@ -347,5 +348,35 @@ describe("the ground grid", () => {
   it("stays drawable however fine it is set and however far it reaches", () => {
     const fine = gridLines({ ...scene, grid: { ...scene.grid, cell_size: 1, section_size: 1 } }, 1e6);
     expect(acrossX(fine.sections)).toHaveLength(10001);
+  });
+
+  it("is whole in its tiles, each line in one of them", () => {
+    const tiled = gridTiles(cells).flatMap(({ ends }) => lines(ends));
+    expect(tiled.map(String).sort()).toEqual(lines(cells).map(String).sort());
+  });
+
+  it("draws every line the camera can see before it fades out, and few it cannot", () => {
+    const fade = 200;
+    const place = new THREE.Matrix4().makeTranslation(40, 0, -70);
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 10_000);
+    camera.position.set(-200, 50, -200);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const tiles = gridTiles(cells);
+    const inView = tilesInView(tiles, place, camera, fade);
+    /** Whether an end or the middle of a line is seen. */
+    const isSeen = ([x, y, z, x2, y2, z2]: number[]) =>
+      [0, 0.5, 1].some((along) => {
+        const at = new THREE.Vector3(x, y, z).lerp(new THREE.Vector3(x2, y2, z2), along);
+        const near = at.applyMatrix4(place).distanceTo(camera.position) < fade;
+        const { x: across, y: up, z: depth } = at.project(camera);
+        return near && Math.max(Math.abs(across), Math.abs(up), Math.abs(depth)) < 1;
+      });
+    expect(inView.some(({ ends }) => lines(ends).some(isSeen))).toBe(true);
+    for (const tile of tiles) {
+      if (!inView.includes(tile)) expect(lines(tile.ends).filter(isSeen)).toEqual([]);
+    }
+    expect(inView.length).toBeLessThan(tiles.length / 2);
+    expect(tilesInView(tiles, place, camera, null).length).toBeGreaterThan(inView.length);
   });
 });

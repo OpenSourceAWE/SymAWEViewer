@@ -29,6 +29,7 @@
 
 ### Fixed
 
+- The ground's grid always lies behind the see-through canopy. From some camera positions its lines were drawn over the canopy.
 - A click on a playing flight selects the part drawn wide under the pointer. Between two drawn frames the flight had already moved on, so a press could land beside a part the screen still showed under it and select nothing: at about 4 frames a second, 7 of 90 clicks on parts of a playing flight drawn wide under the pointer missed.
 - The view of the whole flight, which a run opens on and "whole flight" and "reset view" return to, looks towards +x +y in the simulation frame, where it looked towards -x +y.
 - Numbers no longer jitter while a flight plays: a panel writes every value of a quantity with the decimals that give its largest three significant figures, the inspector four, in digits and a field of one width, where each value used to be cut to its own four figures, so 11 stood beside 11.001. Axis labels share their decimals too.
@@ -58,6 +59,7 @@
 
 ### Changed
 
+- The viewer draws its 3D views only when something in them changes, and stands still while it is off the screen, so a paused viewer, or one scrolled out of sight, costs next to nothing. A view alone off the screen stands still too. Playback and `onViewChange` go on meanwhile, and what comes back on the screen shows the current frame. The panels repeat about half as much work on each frame of playback, and the ground's grid is drawn only where the camera sees it, which without a graphics card makes a view about a third cheaper to draw.
 - Steering, depower and strain are in % rather than as a fraction on the panels and in the inspector. The CSV keeps each column as the run logged it, in the unit it logged it in: steering and strain as fractions, and angles such as the heading, so far saved in degrees, in rad where the run logs rad. `Quantity.logged` gives the same.
 - BREAKING: the viewer opens in symawe.com's light look rather than the dark one, which is now `settings="dark"`. The `background`, `palette` and `showOverlay` props and the `children` slot are gone: settings set all of them, and the host's buttons are `actions`. `Palette`, `DEFAULT_PALETTE`, `resolvePalette`, `CHROME` and `SERIES_COLORS` give way to the settings' theme, which `Structure`, `RunPanels`, `TimePanel`, `Inspector`, `ForceControls` and `SweepView` take as `theme`.
 - The orbit camera frames the run's first frame and stays put while the cursor moves.
