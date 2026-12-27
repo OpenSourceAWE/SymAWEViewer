@@ -10,37 +10,29 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Canvas } from "@react-three/fiber";
-import { BodyView, bodyFrames } from "./BodyView";
+import { BodyView, bodyPlaces } from "./BodyView";
 import { ButtonGroup, type GroupedButton } from "./ButtonGroup";
-import { ForceControls, type ForcesShown } from "./ForceControls";
-import {
-  ForceArrowsView,
-  framing,
-  lineColors,
-  Structure,
-  type StructureMarks,
-} from "./Structure";
+import { ForceControls } from "./ForceControls";
+import { framing, lineColors, type StructureMarks } from "./Structure";
 import { LineGrades, type LineGradeId } from "./lines";
 import { buttonStyle, cardStyle, labelStyle, themeFont } from "./chrome";
 import { Inspector } from "./Inspector";
 import { Legend } from "./Legend";
+import { RunCanvas, type DrawnRun, type RunPicture } from "./RunCanvas";
 import { RunInfo } from "./RunInfo";
 import { PlayButton, SpeedButtons } from "./Transport";
-import { RunPanels, useWidth, type ColouredReference } from "./TimePanel";
-import { ReferenceGhost, referenceColour } from "./ReferenceView";
+import { RunPanels, useWidth } from "./TimePanel";
+import { referenceColour } from "./ReferenceView";
 import { useReferences, type LoadedReference, type Reference } from "./references";
 import { FlightReadout } from "./Readout";
-import { CameraRig, Ground, Lights, sceneDepth, Trail } from "./Scene";
+import { CameraRig } from "./Scene";
 import {
   nextSpeed,
   stepFrame,
-  trailStart,
   usePlayback,
   useTransportKeys,
 } from "./playback";
 import {
-  arrowEnds,
   arrowScale,
   candidateQuantities,
   informativeQuantities,
@@ -50,7 +42,6 @@ import {
   partQuantities,
   runForces,
   runTimes,
-  type ForceArrows,
   type Quantity,
 } from "./quantities";
 import {
@@ -74,14 +65,12 @@ import {
 } from "./settings";
 import { decodeRun, streamRun, type Run } from "./run";
 import {
-  FIELD_OF_VIEW,
   kiteAt,
   letGo,
   openingCamera,
   openingView,
   resolveView,
   threePoint,
-  type CameraView,
   type PartialView,
   type ViewerView,
 } from "./view";
@@ -318,23 +307,13 @@ function cycleMarks(run: Run): number[] {
 }
 
 /** What drawing a run needs at one moment of its growth. */
-interface RunNow {
-  run: Run;
+interface RunNow extends DrawnRun {
   /** Whether the run is whole. */
   complete: boolean;
-  span: number;
-  kiteSpan: number;
-  /** The forces drawn as arrows of which one so far is not zero. */
-  arrows: ForceArrows[];
   /** What the lines can be coloured by so far. */
   grades: LineGradeId[];
-  metresPerNewton: number;
   /** The quantities worth a panel so far. */
   quantities: Quantity[];
-  /** The time of each frame so far. */
-  times: Float64Array;
-  /** The kite's position in each frame so far; none without a kite. */
-  path?: Float64Array;
   /** Where each complete pumping cycle begins and the last ends [s], once the run is whole. */
   cycleMarks: number[];
   /** The names of the references the host gives. */
@@ -362,100 +341,6 @@ function runNow(
     path: derived.path?.values,
     metresPerNewton: arrowScale(arrows, derived.kiteSpan),
   };
-}
-
-/** What a run's scene draws at `frame` beside the structure, and how. */
-interface RunSceneProps {
-  now: RunNow;
-  theme: Theme;
-  frame: number;
-  /** The frame the trail was last cleared at, by a seek. */
-  cleared: number;
-  /** Whether the run plays backwards, so the trail lies ahead of the cursor in time. */
-  backwards: boolean;
-  camera: CameraView;
-  onCamera: (camera: CameraView) => void;
-  /** Called on a double-click; none to ignore it. */
-  onDoubleClick?: () => void;
-  /** What the structure highlights and colours, and what a click on it does. */
-  marks: StructureMarks;
-  shownForces: ForcesShown;
-  /** The references drawn beside the run. */
-  references: ColouredReference[];
-}
-
-/** The 3D scene of `run` at `frame`: sky, ground, structure, force arrows, trail and camera. */
-function RunScene({
-  now,
-  theme,
-  frame,
-  cleared,
-  backwards,
-  camera,
-  onCamera,
-  onDoubleClick,
-  marks,
-  shownForces,
-  references,
-}: RunSceneProps) {
-  const { scene } = theme;
-  const { run, span, kiteSpan, metresPerNewton, times, path } = now;
-  const drawn = now.arrows.filter(({ key }) => shownForces[key]);
-  const arrows = drawn.map((force) => ({
-    key: force.key,
-    ends: arrowEnds(run, force, frame, metresPerNewton),
-  }));
-  const kiteNow = path && threePoint(kiteAt(path, frame));
-  const { seconds } = scene.trail;
-  const trailFrom = trailStart(times, cleared, frame, seconds, backwards);
-  const trailUntil = seconds === null ? (backwards ? 0 : times.length - 1) : frame;
-  return (
-    <Canvas
-      flat
-      camera={{
-        fov: FIELD_OF_VIEW,
-        near: 0.1,
-        far: sceneDepth(scene, span),
-      }}
-      onDoubleClick={onDoubleClick}
-    >
-      <color attach="background" args={[scene.sky]} />
-      {scene.fog && <fog attach="fog" args={[scene.sky, scene.fog.near, scene.fog.far]} />}
-      <Lights scene={scene} />
-      <Structure run={run} frame={run.frames[frame]} theme={theme} {...marks} />
-      {arrows.map(({ key, ends }) => (
-        <ForceArrowsView
-          key={key}
-          ends={ends}
-          color={theme.forces[key]}
-          width={theme.forces.arrow_width}
-          span={kiteSpan}
-        />
-      ))}
-      {path && (
-        <Trail
-          path={path}
-          from={trailFrom}
-          until={trailUntil}
-          to={frame}
-          color={scene.trail.colour}
-          width={scene.trail.width}
-        />
-      )}
-      {references.map(({ reference, colour }) => (
-        <ReferenceGhost
-          key={reference.name}
-          reference={reference}
-          colour={colour}
-          time={times[frame]}
-          theme={theme}
-          kiteSpan={kiteSpan}
-        />
-      ))}
-      <Ground scene={scene} span={span} />
-      <CameraRig camera={camera} kite={kiteNow ?? null} onCamera={onCamera} />
-    </Canvas>
-  );
 }
 
 type LoadedRunProps = Pick<
@@ -566,7 +451,7 @@ function LoadedRun({
   }, box);
   const [fine] = useState(finePointer);
   const body = useMemo(
-    () => (controls.body_view ? bodyFrames(run) : undefined),
+    () => (controls.body_view ? bodyPlaces(run) : undefined),
     [run, controls.body_view],
   );
   const [bodyAsked, setBodyAsked] = useState(false);
@@ -660,6 +545,16 @@ function LoadedRun({
     onHover: controls.inspector && fine ? setHovered : undefined,
     onMiss: () => selectAlone(null),
   };
+  const picture: RunPicture = {
+    now,
+    theme,
+    frame: current,
+    cleared,
+    backwards,
+    marks,
+    shownForces: view.forces,
+    references: shownReferences,
+  };
   const following = view.camera.mode === "follow";
   const cameraButtons: GroupedButton[] = [
     ...(controls.follow && path && moving
@@ -711,19 +606,16 @@ function LoadedRun({
     <div style={{ ...columnStyle, gap }}>
       <div ref={viewsBox} style={views}>
         <div style={{ ...sceneStyle, ...card }}>
-          <RunScene
-            now={now}
-            theme={theme}
-            frame={current}
-            cleared={cleared}
-            backwards={backwards}
-            camera={view.camera}
-            onCamera={(camera) => change({ camera })}
+          <RunCanvas
+            picture={picture}
             onDoubleClick={controls.reset_view ? resetCamera : undefined}
-            marks={marks}
-            shownForces={view.forces}
-            references={shownReferences}
-          />
+          >
+            <CameraRig
+              camera={view.camera}
+              kite={path ? threePoint(kiteAt(path, current)) : null}
+              onCamera={(camera) => change({ camera })}
+            />
+          </RunCanvas>
           {!narrow && !body && legend(false)}
           <div style={narrow ? headStyle : floatingHeadStyle}>
             <div style={{ float: "left", marginRight: "auto" }}>
@@ -768,11 +660,8 @@ function LoadedRun({
         </div>
         {body && bodyDrawn && (
           <BodyView
-            run={run}
-            frames={body}
-            frame={current}
-            theme={theme}
-            marks={marks}
+            picture={picture}
+            places={body}
             card={card}
             resettable={controls.reset_view}
           >
