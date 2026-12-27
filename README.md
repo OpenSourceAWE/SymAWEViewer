@@ -121,7 +121,9 @@ What the viewer shows is one plain object, `ViewerView`, which survives JSON:
 It works like a React input. `initialView` opens each run on it and leaves the viewer
 to change it; `view` sets it, so the viewer shows that view and nothing else until the
 host passes another; `onViewChange` hears the whole view at every change, from
-playback, a seek, the camera, a toggle or a panel, but not when a run opens. Either
+playback, a seek, the camera, a toggle or a panel, but not when a run opens. It hears
+them while the viewer is off the screen too, where what the viewer shows, such as the
+clock, stands still until it is back. Either
 takes part of a view, a `PartialView`: the fields left out are those the run opens with.
 A view in a URL is written with `encodeURIComponent`, since a browser escapes its quotes.
 

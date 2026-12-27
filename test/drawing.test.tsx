@@ -16,7 +16,7 @@ const { show, find, click, scrubTo, settle, container } = mountedViewer();
 
 const clock = () => find("[data-clock]")!.textContent;
 
-/** Where the kite of each canvas is drawn: its points, moved as the canvas moves them. */
+/** The kite's points in each canvas, as the scene holds them before its `place` moves them. */
 const poses = () =>
   drawn.canvases.map(({ scene }) => {
     const points = scene!.getObjectByProperty("type", "Points") as THREE.Points;
@@ -90,12 +90,19 @@ describe("the viewer's drawing", () => {
 
   it("stands still whole off the screen, while the host still hears the view", async () => {
     let heard: ViewerView | undefined;
-    await show({ data: v3, onViewChange: (view) => (heard = view) });
+    const share = vi.fn();
+    await show({
+      data: v3,
+      onViewChange: (view) => (heard = view),
+      actions: [{ label: "share", onClick: share }],
+    });
     const time = clock();
     await moveOnScreen(":not([data-canvas])", false);
     await scrubTo(30);
     expect(heard!.time).toBeGreaterThan(0);
     expect(clock()).toBe(time);
+    await click(find('[aria-label="share"]')!);
+    expect(share.mock.lastCall![0]).toEqual(heard);
     await moveOnScreen(":not([data-canvas])", true);
     expect(clock()).not.toBe(time);
   });

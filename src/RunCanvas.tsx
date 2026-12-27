@@ -51,7 +51,10 @@ export interface Place {
   quaternion: THREE.Quaternion;
 }
 
-/** `children` moved by `place`, drawn after each commit and found there by the pointer before. */
+/**
+ * `children` moved by `place`. Asks for a drawing after each commit and once a lost graphics
+ * context is restored; the pointer finds the parts where the last commit put them, drawn or not.
+ */
 function Placed({ place, children }: { place?: Place; children: ReactNode }) {
   const group = useRef<THREE.Group>(null);
   const canvas = useThree((state) => state.gl.domElement);
