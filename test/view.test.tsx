@@ -366,6 +366,24 @@ describe("the viewer's view", () => {
     expect(z).toBeLessThan(0);
   });
 
+  it("looks along +x at the kite over the whole flight where the settings say so", async () => {
+    const settings = { controls: { whole_flight: "along_x" } } as const;
+    const run = growingV3Run(1);
+    await show({ run, settings, initialView: { camera: { mode: "free" } } });
+    const opening = lensView();
+    const kite = threePoint(kiteAt(kitePath(run)!.values, 0));
+    expect(opening.target.distanceTo(kite)).toBeLessThan(1e-3);
+    const looks = opening.target.clone().sub(opening.position).normalize();
+    expect(looks.x).toBeCloseTo(1, 9);
+    expect(seesWholeFlight()).toBe(true);
+
+    await click(button("follow kite"));
+    await act(async () => growTo(run, 61));
+    await settle();
+    await click(button("whole flight"));
+    expect(seesWholeFlight()).toBe(true);
+  });
+
   it("follows the kite from beside it, and lets go of it where the camera stands", async () => {
     await show({ data: v3 });
     await scrubTo(40);
@@ -476,19 +494,21 @@ function animationFrames() {
   };
 }
 
+/** Presses `code` on `target`, with shift where `shift` says. */
+async function press(code: string, { shift = false, target = document.body as Element } = {}) {
+  await act(async () =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { code, shiftKey: shift, bubbles: true })),
+  );
+  await settle();
+}
+
+/** Presses the pointer down on `target`. */
+async function pressOn(target: Element) {
+  const down = new PointerEvent("pointerdown", { bubbles: true });
+  await act(async () => target.dispatchEvent(down));
+}
+
 describe("the viewer's playback keys and reverse play", () => {
-  /** Presses `code` on `target`, with shift where `shift` says. */
-  async function press(code: string, { shift = false, target = document.body as Element } = {}) {
-    await act(async () =>
-      target.dispatchEvent(new KeyboardEvent("keydown", { code, shiftKey: shift, bubbles: true })),
-    );
-    await settle();
-  }
-  /** Presses the pointer down on `target`. */
-  async function pressOn(target: Element) {
-    const down = new PointerEvent("pointerdown", { bubbles: true });
-    await act(async () => target.dispatchEvent(down));
-  }
   const speedShown = () =>
     [...container().querySelectorAll('[aria-label="speed"] [aria-pressed="true"]')]
       .map((button) => button.textContent)
@@ -940,6 +960,35 @@ describe("the viewer on a run that is still growing", () => {
     await growWhileShown(run, 30);
     await tick(48);
     expect(scrubberFrame()).toBe(19);
+  });
+
+  it("stays on the newest frame, with nothing to play or seek, without a timeline", async () => {
+    const views: ViewerView[] = [];
+    const run = growingV3Run(1);
+    const settings = { controls: { timeline: false } };
+    await show({ run, settings, onViewChange: (view) => views.push(view) });
+    await growWhileShown(run, 31);
+    const drawn = target().clone();
+    for (const control of ['[aria-label="pause"]', '[aria-label="play"]', '[aria-label="time"]']) {
+      expect(find(control)).toBeNull();
+    }
+    expect(find("[data-clock]")).toBeNull();
+    expect(find('[aria-label="speed"]')).toBeNull();
+    expect(panelSeries()).toContain("height");
+
+    await press("ArrowLeft");
+    const plot = find('[data-series="height"]')!.closest("svg")!;
+    plot.setPointerCapture = () => {};
+    await pressOn(plot);
+    await settle();
+    expect(target().distanceTo(drawn)).toBe(0);
+    expect(views).toEqual([]);
+
+    await act(async () => run.end());
+    await settle();
+    expect(target().distanceTo(drawn)).toBe(0);
+    await click(button("follow kite"));
+    expect(views.at(-1)!.time).toBe(runTimes(run).values.at(-1));
   });
 
   it("plays on from where it was paused, though frames arrived since", async () => {

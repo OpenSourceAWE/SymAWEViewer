@@ -265,7 +265,7 @@ export function Toolbar({ actions, press, theme, narrow, children }: {
 }
 
 /** What the pointer and the keys do in a viewer with `controls`, a line each. */
-function helpLines(controls: Controls, fine: boolean, moving: boolean): string[] {
+function helpLines(controls: Controls, fine: boolean, seekable: boolean): string[] {
   const offered: [boolean, string][] = [
     [fine, "drag to orbit, right-drag to pan"],
     [fine, "scroll to zoom at the pointer"],
@@ -273,9 +273,9 @@ function helpLines(controls: Controls, fine: boolean, moving: boolean): string[]
     [!fine, "drag sideways to orbit, pinch to zoom, drag two fingers to pan"],
     [!fine, "swipe up or down to scroll the page"],
     [controls.inspector, `${fine ? "click" : "tap"} a line, point, anchor or wing to inspect it`],
-    [moving && fine && controls.play, "space to play or pause"],
-    [moving && fine, "left and right arrows step 1 s"],
-    [moving && fine && controls.speed, "shift with an arrow plays slower or faster"],
+    [seekable && fine && controls.play, "space to play or pause"],
+    [seekable && fine, "left and right arrows step 1 s"],
+    [seekable && fine && controls.speed, "shift with an arrow plays slower or faster"],
   ];
   return offered.flatMap(([shown, line]) => (shown ? [line] : []));
 }
@@ -319,27 +319,30 @@ interface RunNow extends DrawnRun {
   cycleMarks: number[];
   /** The names of the references the host gives. */
   references: string[];
+  /** How the camera looks at the whole flight. */
+  wholeFlight: Controls["whole_flight"];
 }
 
 /**
- * What drawing `derived`'s run needs now, showing `quantities` beside `references` and
- * offering the line colours of `lineColours` the run has so far.
+ * What drawing `derived`'s run needs now under `controls`, showing `quantities` beside
+ * `references` and offering the line colours of the controls the run has so far.
  */
 function runNow(
   derived: ReturnType<typeof derivedOf>,
   quantities: Quantity[],
   references: string[],
-  lineColours: LineGradeId[],
+  controls: Controls,
 ): RunNow {
   const arrows = derived.forces.filter(({ largest }) => largest > 0);
   return {
     ...derived,
     arrows,
-    grades: derived.lines.offered.filter((id) => lineColours.includes(id)),
+    grades: derived.lines.offered.filter((id) => controls.line_colours.includes(id)),
     quantities,
     references,
     times: derived.times.values,
     path: derived.path?.values,
+    wholeFlight: controls.whole_flight,
     metresPerNewton: arrowScale(arrows, derived.kiteSpan),
   };
 }
@@ -384,7 +387,7 @@ function LoadedRun({
   const derived = useMemo(() => derivedOf(run), [run, run.complete]);
   const informative = informativeQuantities(derived.candidates, controls.open_panels);
   const quantities = useMemo(() => informative, [derived, quantityIds(informative)]);
-  const now = runNow(derived, quantities, referenceNames, controls.line_colours);
+  const now = runNow(derived, quantities, referenceNames, controls);
   const { arrows, grades, times, path } = now;
   const [openedOn] = useState(now);
   const opening = useMemo(() => openingView(openedOn, controls), [openedOn, controls]);
@@ -398,8 +401,10 @@ function LoadedRun({
   const initial = resolveView(opensOn, context, opening);
   const resolved = given === undefined ? initial : resolveView(given, context, opening);
   const asked = given === undefined ? { ...initial.view, ...changed } : resolved.view;
+  const seekable = moving && controls.timeline;
   const view: ViewerView = {
     ...asked,
+    ...(controls.timeline ? {} : { time: times[times.length - 1], playing: false, speed: 1 }),
     selection: useSame(asked.selection),
     panels: useSame(asked.panels),
     hiddenReferences: useSame(asked.hiddenReferences),
@@ -446,9 +451,9 @@ function LoadedRun({
   };
   const toggle = () => change({ playing: !latest.current.playing });
   useTransportKeys({
-    toggle: controls.play && moving ? toggle : undefined,
-    step: moving ? step : undefined,
-    speed: controls.speed && moving ? faster : undefined,
+    toggle: controls.play && seekable ? toggle : undefined,
+    step: seekable ? step : undefined,
+    speed: controls.speed && seekable ? faster : undefined,
   }, box);
   const [fine] = useState(finePointer);
   const body = useMemo(
@@ -656,7 +661,7 @@ function LoadedRun({
           </div>
           {controls.info && (
             <div style={infoPlace}>
-              <RunInfo run={run} help={helpLines(controls, fine, moving)} theme={theme} />
+              <RunInfo run={run} help={helpLines(controls, fine, seekable)} theme={theme} />
             </div>
           )}
         </div>
@@ -698,7 +703,7 @@ function LoadedRun({
         }
         afterScrubber={
           <>
-            {controls.speed && (
+            {controls.speed && controls.timeline && (
               <SpeedButtons
                 speed={view.speed}
                 onSpeed={(speed) => change({ speed })}

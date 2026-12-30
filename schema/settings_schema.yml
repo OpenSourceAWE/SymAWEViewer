@@ -314,6 +314,9 @@ definitions:
     type: object
     additionalProperties: false
     properties:
+      timeline:
+        description: The time cursor's clock and scrubber, the play and speed controls beside them, seeking on a panel and the playback keys; without it the cursor stays on the newest frame.
+        type: boolean
       play:
         description: The play/pause button, and Space toggling it; without it a run stands still.
         type: boolean
@@ -323,6 +326,9 @@ definitions:
       follow:
         description: The switches carrying the camera along with the kite and standing it over the whole flight.
         type: boolean
+      whole_flight:
+        description: "How the camera looks at the whole flight. corner: towards +x +y, down on its middle; along_x: along +x, at the middle of the kite's path."
+        enum: [corner, along_x]
       reset_view:
         description: The button returning the camera to where it started, greyed while it is there, and double-click doing the same.
         type: boolean

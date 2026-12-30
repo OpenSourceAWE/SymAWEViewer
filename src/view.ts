@@ -73,6 +73,8 @@ export interface ViewContext {
   path?: Float64Array;
   /** The names of the references the host gives. */
   references: string[];
+  /** How the camera looks at the whole flight. */
+  wholeFlight: Controls["whole_flight"];
 }
 
 const PART_KINDS: PartKind[] = ["point", "segment", "wing", "winch", "tether"];
@@ -112,13 +114,25 @@ export function fieldOfView(aspect: number): number {
   return THREE.MathUtils.radToDeg(2 * Math.atan(across));
 }
 
+/** The share of half the view [-] that reaches the far edge of a flight looked at along +x. */
+const FILLED = 0.92;
+
+/** From where a camera looking along +x at `target` sees all of `flight` [three.js axes]. */
+function standBehind(flight: THREE.Box3, target: THREE.Vector3): THREE.Vector3 {
+  const below = target.clone().sub(flight.min);
+  const above = flight.max.clone().sub(target);
+  const reach = Math.max(below.y, below.z, above.y, above.z);
+  const slope = FILLED * Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2));
+  return target.clone().setX(flight.min.x - Math.max(reach, 1) / slope);
+}
+
 /**
  * The camera `context`'s run opens with in `mode`: following, beside the kite and towards
- * the ground station so the tether leads into view; free, looking towards +x +y and down on
- * the whole flight so far, the first frame and every place the kite flies through.
+ * the ground station so the tether leads into view; free, on the whole flight so far, the
+ * first frame and every place the kite flies through, as `wholeFlight` says.
  */
 export function openingCamera(
-  { run, path }: ViewContext,
+  { run, path, wholeFlight }: ViewContext,
   mode: CameraView["mode"],
 ): CameraView {
   const [first] = run.frames;
@@ -138,9 +152,14 @@ export function openingCamera(
       target: [0, 0, 0],
     };
   }
-  const flight = frameBox(first);
+  const kite = new THREE.Box3();
   for (let frame = 0; path && frame * 3 < path.length; frame++) {
-    flight.expandByPoint(threePoint(kiteAt(path, frame)));
+    kite.expandByPoint(threePoint(kiteAt(path, frame)));
+  }
+  const flight = frameBox(first).union(kite);
+  if (wholeFlight === "along_x") {
+    const target = (path ? kite : flight).getCenter(new THREE.Vector3());
+    return { mode, position: viewPoint(standBehind(flight, target)), target: viewPoint(target) };
   }
   const { centre, span } = boxFraming(flight);
   const position = centre.clone().add(new THREE.Vector3(-span, span * 0.4, span));
