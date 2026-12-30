@@ -114,6 +114,15 @@ export function fieldOfView(aspect: number): number {
   return THREE.MathUtils.radToDeg(2 * Math.atan(across));
 }
 
+/**
+ * How many pixels an orthographic view of `size` [px] gives a metre to show as much as a
+ * perspective one does around what it looks at from `distance` [m], and the other way round.
+ */
+export function orthographicZoom(size: { width: number; height: number }, distance: number): number {
+  const slope = Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2));
+  return Math.min(size.width, size.height) / (2 * slope * distance);
+}
+
 /** The share of half the view [-] that reaches the far edge of a flight looked at along +x. */
 const FILLED = 0.92;
 

@@ -78,6 +78,8 @@ controls:
   speed: true # list of playback speeds, and shift+arrows stepping through it
   follow: true # switches following the kite and showing the whole flight
   whole_flight: corner # corner: towards +x +y, down on the flight's middle; along_x: along +x at the kite
+  projection: perspective # perspective, or orthographic: one scale at any distance
+  shortcuts: false # letters that work the camera and the force arrows from anywhere on the page, printed on the controls
   reset_view: true # button returning the camera to where it started, and double-click
   forces: true # list colouring the lines and toggling the force arrows
   line_colours: [force, stress, strain, peak, slack, drag] # what the lines can be coloured by

@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { buttonStyle } from "./chrome";
+import { KeyCap } from "./shortcuts";
 import type { Theme } from "./settings";
 
 /** One button of a group. */
@@ -10,6 +11,8 @@ export interface GroupedButton {
   /** Whether it is the choice made, or undefined for one that is no choice. */
   pressed?: boolean;
   disabled?: boolean;
+  /** The key that does the same, printed on it. */
+  shortcut?: string;
   onClick: () => void;
 }
 
@@ -36,7 +39,7 @@ export function ButtonGroup({ label, buttons, theme, compact = false }: {
 }) {
   return (
     <div role="group" aria-label={label} style={{ display: "flex", flex: "none" }}>
-      {buttons.map(({ label, title, pressed, disabled = false, onClick }, index) => (
+      {buttons.map(({ label, title, pressed, disabled = false, shortcut, onClick }, index) => (
         <button
           key={label}
           type="button"
@@ -52,6 +55,7 @@ export function ButtonGroup({ label, buttons, theme, compact = false }: {
           }}
         >
           {label}
+          <KeyCap name={shortcut} />
         </button>
       ))}
     </div>

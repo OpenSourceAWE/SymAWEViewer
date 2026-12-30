@@ -12,6 +12,7 @@ import { buttonStyle, labelStyle } from "./chrome";
 import { kitePoints } from "./parts";
 import { quaternionAt } from "./quantities";
 import { RunCanvas, type Place, type RunPicture } from "./RunCanvas";
+import { KeyCap, SHORTCUTS, useShortcuts } from "./shortcuts";
 import { standAt, ViewControls, type Controls } from "./Scene";
 import { boxFraming } from "./Structure";
 import type { Run } from "./run";
@@ -109,17 +110,22 @@ export interface BodyViewProps {
   card: CSSProperties;
   /** Whether a button and a double-click put the camera back where it started. */
   resettable: boolean;
+  /** Whether a key does the same. */
+  shortcuts: boolean;
+  /** Whether that key is printed on the button. */
+  keys: boolean;
   /** Drawn over the view, such as a legend. */
   children?: ReactNode;
 }
 
 /** The world view's `picture` with the kite held still in its own frame, seen from ahead. */
-export function BodyView({ picture, places, card, resettable, children }: BodyViewProps) {
+export function BodyView({ picture, places, card, resettable, shortcuts, keys, children }: BodyViewProps) {
   const { now, theme, frame } = picture;
   const { run } = now;
   const [reset, setReset] = useState(0);
   const [moved, setMoved] = useState(false);
   const resetView = () => setReset(reset + 1);
+  useShortcuts(shortcuts && resettable, { [SHORTCUTS.resetBody]: resetView });
   const { centre, span } = useMemo(() => kiteAndBridle(run, places(0)), [run, places]);
   const place = useMemo(() => places(frame), [places, frame]);
   return (
@@ -142,6 +148,7 @@ export function BodyView({ picture, places, card, resettable, children }: BodyVi
           onClick={resetView}
         >
           reset view
+          <KeyCap name={keys ? SHORTCUTS.resetBody : undefined} />
         </button>
       )}
     </div>

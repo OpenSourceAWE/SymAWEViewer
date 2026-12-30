@@ -353,6 +353,12 @@ definitions:
       whole_flight:
         description: "How the camera looks at the whole flight. corner: towards +x +y, down on its middle; along_x: along +x, at the middle of the kite's path."
         enum: [corner, along_x]
+      projection:
+        description: "How the scene is drawn. perspective: smaller the further away; orthographic: to one scale at any distance."
+        enum: [perspective, orthographic]
+      shortcuts:
+        description: Letters that work the camera's buttons, the force arrows and the list colouring the lines from anywhere on the page, each printed on its control where there is a mouse.
+        type: boolean
       reset_view:
         description: The button returning the camera to where it started, greyed while it is there, and double-click doing the same.
         type: boolean

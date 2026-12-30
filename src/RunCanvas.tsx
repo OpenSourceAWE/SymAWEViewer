@@ -12,6 +12,7 @@ import type { Theme } from "./settings";
 import { ForceArrowsView, framing, pixelSize, Structure, type StructureMarks } from "./Structure";
 import type { ColouredReference } from "./TimePanel";
 import type { Run } from "./run";
+import type { Controls } from "./settings";
 import { FIELD_OF_VIEW } from "./view";
 
 /** A run and what drawing it takes. */
@@ -115,9 +116,10 @@ export function RunArrows({ run, force, frame, span, theme }: {
  * force arrows, trail and references. `children` stay unmoved, such as the camera's controls.
  * It is drawn when it changes, and stands still while it is off the screen.
  */
-export function RunCanvas({ picture, place, onDoubleClick, children }: {
+export function RunCanvas({ picture, place, projection = "perspective", onDoubleClick, children }: {
   picture: RunPicture;
   place?: Place;
+  projection?: Controls["projection"];
   /** Called on a double-click; none to ignore it. */
   onDoubleClick?: () => void;
   children: ReactNode;
@@ -128,13 +130,17 @@ export function RunCanvas({ picture, place, onDoubleClick, children }: {
   const { seconds } = scene.trail;
   const trailFrom = trailStart(times, cleared, frame, seconds, backwards);
   const trailUntil = seconds === null ? (backwards ? 0 : times.length - 1) : frame;
+  const depth = sceneDepth(scene, span);
+  const orthographic = projection === "orthographic";
   const [canvas, still] = useStillOffScreen<HTMLCanvasElement>();
   return still(
     <Canvas
+      key={projection}
       ref={canvas}
       flat
       frameloop="demand"
-      camera={{ fov: FIELD_OF_VIEW, near: 0.1, far: sceneDepth(scene, span) }}
+      orthographic={orthographic}
+      camera={orthographic ? { near: -depth, far: depth } : { fov: FIELD_OF_VIEW, near: 0.1, far: depth }}
       onDoubleClick={onDoubleClick}
     >
       <color attach="background" args={[scene.sky]} />

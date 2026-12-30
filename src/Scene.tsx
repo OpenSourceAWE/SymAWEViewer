@@ -13,7 +13,7 @@ import { fadingLines } from "./materials";
 import { framePieces } from "./series";
 import type { SceneTheme } from "./settings";
 import { Z_UP_TO_Y_UP } from "./Structure";
-import { fieldOfView, threePoint, viewPoint, type CameraView } from "./view";
+import { fieldOfView, orthographicZoom, threePoint, viewPoint, type CameraView } from "./view";
 
 /** How far the scene reaches from the camera [m], for a system of size `span` [m]. */
 export function sceneDepth(scene: SceneTheme, span: number): number {
@@ -309,8 +309,9 @@ export function CameraRig({ camera, kite, onCamera }: {
   kite: THREE.Vector3 | null;
   onCamera: (camera: CameraView) => void;
 }) {
-  const lens = useThree((state) => state.camera) as THREE.PerspectiveCamera;
-  const aspect = useThree((state) => state.size.width / state.size.height);
+  const lens = useThree((state) => state.camera) as THREE.PerspectiveCamera | THREE.OrthographicCamera;
+  const { width, height } = useThree((state) => state.size);
+  const aspect = width / height;
   const controls = useRef<Controls>(null);
   /** None while the lens is on its way to a new place, whose steps are not reported. */
   const placed = useRef<Placement | null>(null);
@@ -320,10 +321,18 @@ export function CameraRig({ camera, kite, onCamera }: {
   tell.current = onCamera;
   const asked = JSON.stringify(camera);
 
+  /** The size of the view the lens was last fitted to. */
+  const fitted = useRef({ width, height });
+
   useLayoutEffect(() => {
-    lens.fov = fieldOfView(aspect);
+    if (lens instanceof THREE.PerspectiveCamera) lens.fov = fieldOfView(aspect);
+    else {
+      const { width: before, height: high } = fitted.current;
+      lens.zoom *= Math.min(width, height) / Math.min(before, high);
+    }
+    fitted.current = { width, height };
     lens.updateProjectionMatrix();
-  }, [aspect, lens]);
+  }, [width, height, lens]);
 
   useLayoutEffect(() => {
     const { mode } = camera;
@@ -341,6 +350,11 @@ export function CameraRig({ camera, kite, onCamera }: {
     } else {
       placed.current = null;
       reported.current = [];
+      if (lens instanceof THREE.OrthographicCamera) {
+        const distance = threePoint(camera.position).distanceTo(threePoint(camera.target));
+        lens.zoom = orthographicZoom({ width, height }, distance);
+        lens.updateProjectionMatrix();
+      }
       standAt(
         orbiting,
         threePoint(camera.position).add(origin),
@@ -356,9 +370,13 @@ export function CameraRig({ camera, kite, onCamera }: {
     const report = () => {
       if (!placed.current) return;
       const { asked, mode, origin } = placed.current;
+      const from = lens.position.clone().sub(orbiting.target);
+      // An orthographic lens zooms where it stands; its view stands where a perspective one would.
+      if (lens instanceof THREE.OrthographicCamera)
+        from.setLength(orthographicZoom(fitted.current, 1) / lens.zoom);
       const moved: CameraView = {
         mode,
-        position: viewPoint(lens.position.clone().sub(origin)),
+        position: viewPoint(from.add(orbiting.target).sub(origin)),
         target: viewPoint(orbiting.target.clone().sub(origin)),
       };
       const standing = JSON.stringify(moved);

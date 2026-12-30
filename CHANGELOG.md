@@ -4,6 +4,10 @@
 
 ### Added
 
+- `guides` draws a host's own lines in the world view, such as the path a kite should fly, each with its colour, width and dashes.
+- `controls.projection: orthographic` draws the world view without perspective, so a kite far from the camera can be shown large beside its whole path.
+- `controls.shortcuts` gives the camera, line colour and force arrow controls a letter key each, printed on the control. They act anywhere on the page, but not while typing in a field.
+- The CSS variable `--symawe-views-height` sets how tall the 3D views are, for a page with a bar fixed over them.
 - `theme.structure.inflated` draws each wing as an inflated one, by its spanwise stations: a leading edge tube that tapers with the chord, a strut at each station and a canopy arched over them, its outermost panels in a colour of their own, in place of the wing's points, segments and flat faces. The default, null, draws those as before.
 - `controls.timeline: false` shows a live simulation without a player: no clock, scrubber, play or speed controls, playback keys or seeking on a panel, and the cursor stays on the newest frame. `TimePanel` without `onSeek` only reads.
 - `controls.whole_flight: along_x` looks at the whole flight along +x, at the middle of the kite's path. The default, `corner`, looks towards +x +y and down on it as before.
