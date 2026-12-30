@@ -178,7 +178,9 @@ A box over the 3D view colours the lines and draws the forces a run carries, at 
   - **drag**, the mean of `point_drag` at its two ends [N].
 
   Any other scale runs from the run's lowest value, not below zero, to the value 98 % of the run's values stay under, both as far as the run has arrived, so a few extreme lines cannot leave every other one the same colour; anything above saturates. A negative value, such as a compressed line, takes the compression colours down to minus the top of the scale. The legend gives the scale and the range the run really reaches. A segment of a tether a winch reels is unstretched at an even share of the winch's `l_tether`, so its strain does not grow as the tether reels out; any other segment is unstretched at its `rest_length`. The settings' `controls.line_colours` lists which of these the box offers.
-- **Aero and drag force arrows** start at each slot of `aero_force_*` or `drag_force_*` holding a force. All arrows of a run share one length per newton, so they can be compared with each other and across frames, and the legend names the longest of each. The longest arrow of the run is half the kite's span, and the arrows are thin lines with small heads, so the kite stays readable under them however long its tether.
+- **Aero and drag force arrows** start at each slot of `aero_force_*` or `drag_force_*` holding a force. The arrows of each force share one length per newton, so they can be compared across the kite and across frames, and the legend names the longest of each. Aero and drag have a scale of their own, as drag is often a small part of the lift. The longest is half the kite's span, or longer from so far away that it would be under 70 px on screen.
+
+The settings' `theme.structure.inflated` draws a wing with spanwise stations as an inflated kite: a tapered leading edge tube, a strut at each station and an arched canopy, in the colours of `tube` and `canopy`, in place of its points, segments and flat faces.
 
 The settings' `theme.forces` colours them and sets the arrows' line width. A line colour scale runs from `unloaded` at its bottom through the `tension` colours to its top, and below zero through the `compression` colours.
 
@@ -262,7 +264,7 @@ The same data is yours to draw in your own layout:
 | `lineGrades.get(id)` | one grade of every segment in each frame, with its scale so far |
 | `lineColors(values, scale, colours)` | one frame of a grade as segment colours, for `Structure`'s `segmentColors` |
 | `runForces(run)` | the force arrows a run's columns can draw |
-| `arrowScale(arrows, span)` | the metres per newton of a run's arrows, for `arrowEnds`, from the kite's `span` |
+| `arrowScale(force, span)` | the metres per newton of one force's arrows, for `arrowEnds`, from the kite's `span` |
 | `arrowEnds(run, arrows, frame, scale)` | one frame's arrows, for `ForceArrowsView` |
 | `ForceArrowsView` | arrows between `ends` in `color`: shafts `width` px wide, heads sized to the kite's `span` |
 | `ForceControls`, `NO_FORCES_SHOWN` | the line colour choice and arrow toggles with their legends, and no arrows |

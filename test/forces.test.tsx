@@ -1,10 +1,16 @@
+import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { useThree, type RootState } from "@react-three/fiber";
+import TestRenderer from "@react-three/test-renderer";
+import { describe, expect, it, vi } from "vitest";
 import { ForceControls, NO_FORCES_SHOWN } from "../src/ForceControls";
 import { arrowParts, framing } from "../src/Structure";
 import { arrowEnds, arrowScale, runForces, type ForceArrows } from "../src/quantities";
 import { kitePoints } from "../src/parts";
+import { RunArrows } from "../src/RunCanvas";
+import { DEFAULT_THEME } from "../src/settings";
 import { decodeRun, type Run } from "../src/run";
 import { columnValues } from "../src/topology";
 import type { Vec3 } from "../src/generated/structure";
@@ -64,8 +70,8 @@ describe("force arrows of the V3 run", () => {
 });
 
 describe("arrows of any run", () => {
-  it("makes the longest arrow of a run half the span of its kite", () => {
-    expect(arrowScale(arrows, 10) * arrows[0].largest).toBeCloseTo(5, 6);
+  it("makes the longest arrow of each force half the span of the kite", () => {
+    for (const force of arrows) expect(arrowScale(force, 10) * force.largest).toBeCloseTo(5, 6);
   });
 
   it("frames the V3 kite apart from its tether", () => {
@@ -74,8 +80,10 @@ describe("arrows of any run", () => {
     expect(framing(run.frames[0]).span).toBeGreaterThan(10 * kite);
   });
 
-  it("gives a run without arrows no scale", () => {
-    expect(arrowScale([], 100)).toBe(0);
+  it("gives a force that is nowhere no scale", () => {
+    const zero = filled(pointCount);
+    const [none] = runForces(oneFrameWith({ drag_force_x: zero, drag_force_y: zero, drag_force_z: zero }));
+    expect(arrowScale(none, 100)).toBe(0);
   });
 
   it("draws a force on a slot behind the points from that slot's position", () => {
@@ -178,5 +186,43 @@ describe("ForceControls' arrows", () => {
     const html = render({}, arrows.slice(0, 1));
     expect(html.match(/type="checkbox"/g)).toHaveLength(1);
     expect(html).not.toContain("drag force arrows");
+  });
+});
+
+describe("the arrows of a run in its scene", () => {
+  let state: RootState | null = null;
+  function Probe() {
+    state = useThree();
+    return null;
+  }
+
+  /** How long the shaft of the longest aero arrow is, seen from `distance` [m] above the kite. */
+  const longestFrom = async (distance: number) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const span = framing(run.frames[0], kitePoints(run)).span;
+    const renderer = await TestRenderer.create(
+      <>
+        <RunArrows run={run} force={arrows[0]} frame={0} span={span} theme={DEFAULT_THEME} />
+        <Probe />
+      </>,
+      { width: 800, height: 600 },
+    );
+    state!.camera.position.set(0, distance, 0);
+    await act(async () => renderer.advanceFrames(2, 16));
+    let longest = 0;
+    renderer.scene.instance.traverse((part) => {
+      if (!(part instanceof LineSegments2)) return;
+      const [from, to] = ["instanceStart", "instanceEnd"].map((name) => part.geometry.getAttribute(name));
+      for (let i = 0; i < from.count; i++) {
+        const [start, end] = [from, to].map((ends) => new THREE.Vector3().fromBufferAttribute(ends as THREE.BufferAttribute, i));
+        longest = Math.max(longest, start.distanceTo(end));
+      }
+    });
+    return longest;
+  };
+
+  it("grow as the camera moves away, so that they can still be seen", async () => {
+    const near = await longestFrom(120);
+    expect(await longestFrom(2000)).toBeGreaterThan(5 * near);
   });
 });

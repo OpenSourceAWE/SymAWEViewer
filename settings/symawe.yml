@@ -50,6 +50,7 @@ theme:
     tube: "#353b5c" # tubes between bodies
     canopy: "#606a98" # canopy faces and wing origin markers
     canopy_opacity: 0.35 # [0-1]
+    inflated: null # draws wings as inflated ones: leading_edge, strut and camber over the chord, and the colour of the tips; null: segments, points and faces
     point: "#353b5c" # the structure's points
     anchor: "#a3361b" # the cone on each fixed point
     selected: null # the part selected or under the pointer; null: its own colour

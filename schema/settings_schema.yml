@@ -39,6 +39,12 @@ definitions:
     minimum: 0
     maximum: 1
 
+  chordShare:
+    description: A length over a wing's chord.
+    type: number
+    minimum: 0
+    maximum: 0.5
+
   pixels:
     description: A width on screen [px].
     type: number
@@ -232,6 +238,24 @@ definitions:
           canopy_opacity:
             description: Opacity of the canopy faces.
             $ref: "#/definitions/opacity"
+          inflated:
+            title: InflatedWing
+            description: Draws each wing as an inflated one, by its spanwise stations; null for its segments, points and canopy faces.
+            type: [object, "null"]
+            additionalProperties: false
+            properties:
+              leading_edge:
+                description: Diameter of the leading edge tube over the chord at each station.
+                $ref: "#/definitions/chordShare"
+              strut:
+                description: Diameter of a strut over its chord, where it meets the leading edge.
+                $ref: "#/definitions/chordShare"
+              camber:
+                description: How far the canopy arches above the chord, over the chord.
+                $ref: "#/definitions/chordShare"
+              tips:
+                description: Colour of the canopy's outermost panels; null for that of the others.
+                $ref: "#/definitions/optionalColour"
           point:
             description: The structure's points.
             $ref: "#/definitions/colour"

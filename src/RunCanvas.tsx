@@ -1,14 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import type * as THREE from "three";
 import type { ForcesShown } from "./ForceControls";
 import { useStillOffScreen } from "./onScreen";
 import { trailStart } from "./playback";
-import { arrowEnds, type ForceArrows } from "./quantities";
+import { kitePoints } from "./parts";
+import { arrowEnds, arrowScale, LONGEST_ARROW_SHARE, type ForceArrows } from "./quantities";
 import { ReferenceGhost } from "./ReferenceView";
 import { Ground, Lights, sceneDepth, Trail } from "./Scene";
 import type { Theme } from "./settings";
-import { ForceArrowsView, Structure, type StructureMarks } from "./Structure";
+import { ForceArrowsView, framing, pixelSize, Structure, type StructureMarks } from "./Structure";
 import type { ColouredReference } from "./TimePanel";
 import type { Run } from "./run";
 import { FIELD_OF_VIEW } from "./view";
@@ -22,7 +23,6 @@ export interface DrawnRun {
   kiteSpan: number;
   /** The forces drawn as arrows of which one so far is not zero. */
   arrows: ForceArrows[];
-  metresPerNewton: number;
   /** The time of each frame so far. */
   times: Float64Array;
   /** The kite's position in each frame so far; none without a kite. */
@@ -75,6 +75,41 @@ function Placed({ place, children }: { place?: Place; children: ReactNode }) {
   );
 }
 
+/** The least length on screen of the longest arrow of a force [px], however far the camera is. */
+const LEAST_ARROW = 70;
+
+/** How far the arrows' length may be from the one wanted before it changes, as a share. */
+const ARROW_SLACK = 0.03;
+
+/** The arrows of `force` in `frame`, to the scale of a kite of `span` [m], or longer where they would be too small to see. */
+export function RunArrows({ run, force, frame, span, theme }: {
+  run: Run;
+  force: ForceArrows;
+  frame: number;
+  span: number;
+  theme: Theme;
+}) {
+  const group = useRef<THREE.Group>(null);
+  const [stretch, setStretch] = useState(1);
+  const kite = useMemo(() => framing(run.frames[frame], kitePoints(run)).centre, [run, frame]);
+  useFrame(({ camera, size }) => {
+    const distance = camera.position.distanceTo(group.current!.localToWorld(kite.clone()));
+    const least = LEAST_ARROW * pixelSize(camera, distance, size.height);
+    const wanted = Math.max(1, least / (span * LONGEST_ARROW_SHARE));
+    if (Math.abs(wanted / stretch - 1) > ARROW_SLACK) setStretch(wanted);
+  });
+  return (
+    <group ref={group}>
+      <ForceArrowsView
+        ends={arrowEnds(run, force, frame, arrowScale(force, span) * stretch)}
+        color={theme.forces[force.key]}
+        width={theme.forces.arrow_width}
+        span={span * stretch}
+      />
+    </group>
+  );
+}
+
 /**
  * The 3D picture of a run at one frame, moved by `place` where given: sky, ground, structure,
  * force arrows, trail and references. `children` stay unmoved, such as the camera's controls.
@@ -89,7 +124,7 @@ export function RunCanvas({ picture, place, onDoubleClick, children }: {
 }) {
   const { now, theme, frame, cleared, backwards, marks, shownForces, references } = picture;
   const { scene } = theme;
-  const { run, span, kiteSpan, metresPerNewton, times, path } = now;
+  const { run, span, kiteSpan, times, path } = now;
   const { seconds } = scene.trail;
   const trailFrom = trailStart(times, cleared, frame, seconds, backwards);
   const trailUntil = seconds === null ? (backwards ? 0 : times.length - 1) : frame;
@@ -110,13 +145,7 @@ export function RunCanvas({ picture, place, onDoubleClick, children }: {
         {now.arrows
           .filter(({ key }) => shownForces[key])
           .map((force) => (
-            <ForceArrowsView
-              key={force.key}
-              ends={arrowEnds(run, force, frame, metresPerNewton)}
-              color={theme.forces[force.key]}
-              width={theme.forces.arrow_width}
-              span={kiteSpan}
-            />
+            <RunArrows key={force.key} run={run} force={force} frame={frame} span={kiteSpan} theme={theme} />
           ))}
         {path && (
           <Trail

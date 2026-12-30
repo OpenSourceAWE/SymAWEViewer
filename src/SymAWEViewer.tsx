@@ -34,7 +34,6 @@ import {
   useTransportKeys,
 } from "./playback";
 import {
-  arrowScale,
   candidateQuantities,
   informativeQuantities,
   pumpingPower,
@@ -343,7 +342,6 @@ function runNow(
     times: derived.times.values,
     path: derived.path?.values,
     wholeFlight: controls.whole_flight,
-    metresPerNewton: arrowScale(arrows, derived.kiteSpan),
   };
 }
 
