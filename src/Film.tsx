@@ -95,7 +95,6 @@ export const Film = memo(function Film({ scene, take, size, scale }: {
           frameloop={take.onDrawn ? "never" : "demand"}
           dpr={PIXEL_RATIO}
           resize={{ offsetSize: true }}
-          gl={{ preserveDrawingBuffer: true }}
           {...canvasLens(picture, projection)}
         >
           <RunScene picture={picture} />

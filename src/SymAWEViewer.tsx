@@ -363,10 +363,11 @@ function runNow(
 
 /**
  * What a video shows of `picture`'s run at each frame: nothing selected or under the pointer,
- * the lines coloured by `lines` on its scale so far, and the trail from the start of the flight.
+ * the lines coloured by `lines` on its scale so far, and the trail as long as the theme sets it.
  */
 function filmPicture(picture: RunPicture, lines: LineGrade | null) {
   const { low = 0, high = 0 } = lines ?? {};
+  const newest = picture.now.run.length - 1;
   return (frame: number): RunPicture => ({
     ...picture,
     frame,
@@ -374,7 +375,7 @@ function filmPicture(picture: RunPicture, lines: LineGrade | null) {
     backwards: false,
     marks: {
       segmentColors: lines
-        ? lineColors(lines.row(frame), { low, high }, picture.theme.forces)
+        ? lineColors(lines.row(frame, newest), { low, high }, picture.theme.forces)
         : undefined,
     },
   });
@@ -674,7 +675,7 @@ function LoadedRun({
     minHeight: narrow ? 0 : VIEWS_SHARE,
   };
 
-  const [column, still] = useStillOffScreen<HTMLDivElement>();
+  const [column, still] = useStillOffScreen<HTMLDivElement>(filming);
   const drawnRun = still(
     <div ref={column} style={{ ...columnStyle, gap }}>
       <div ref={viewsBox} style={views}>

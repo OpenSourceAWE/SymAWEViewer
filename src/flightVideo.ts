@@ -46,6 +46,12 @@ export function flightParts(duration: number): FlightPart[] {
   ];
 }
 
+/** How a video says it plays at `speed`; null where that reads as real time. */
+export function spedUp(speed: number): string | null {
+  const shown = speed.toFixed(1);
+  return shown === "1.0" ? null : `${shown}×`;
+}
+
 /** A frame of a run, and how many pictures in a row show it. */
 export interface Shot {
   frame: number;
@@ -72,7 +78,7 @@ const CODECS: VideoCodec[] = ["avc", "vp9", "av1"];
 export interface FlightVideo {
   file: File;
   /** Whether it is in H.264, which every app takes. */
-  plays: boolean;
+  isH264: boolean;
 }
 
 /**
@@ -90,7 +96,13 @@ export async function encodeVideo({ name, size, shots, draw, signal }: {
     await import("mediabunny");
   const quality = new Quality("high");
   const codec = await getFirstEncodableVideoCodec(CODECS, { ...size, quality });
-  if (!codec) throw new Error("This browser cannot make videos. A recent Chrome, Edge or Safari can.");
+  if (!codec) {
+    throw new Error(
+      isSecureContext
+        ? "This browser cannot make videos. A recent Chrome, Edge or Safari can."
+        : "Browsers make videos only on a page served over HTTPS, and this one is not.",
+    );
+  }
   const canvas = Object.assign(document.createElement("canvas"), size);
   const picture = canvas.getContext("2d", { alpha: false })!;
   const source = new CanvasSource(canvas, { codec, quality });
@@ -114,5 +126,5 @@ export async function encodeVideo({ name, size, shots, draw, signal }: {
     throw error;
   }
   const file = new File([target.buffer!], `${name}.mp4`, { type: "video/mp4" });
-  return { file, plays: codec === "avc" };
+  return { file, isH264: codec === "avc" };
 }

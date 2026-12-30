@@ -11,8 +11,11 @@ export type LineGradeId = Controls["line_colours"][number];
 /** The share of a grade's values the top of its colour scale stays above. */
 const SCALE_SHARE = 0.98;
 
-/** The value of every segment in a frame, in the grade's SI unit. */
-type FrameValues = (frame: number) => ArrayLike<number>;
+/**
+ * The value of every segment in a frame, in the grade's SI unit; one relative to the flight is
+ * relative to it up to frame `until`, the newest where left out.
+ */
+type FrameValues = (frame: number, until?: number) => ArrayLike<number>;
 
 interface GradeSpec {
   label: string;
@@ -38,10 +41,10 @@ function crossSections(run: Run): Float64Array | undefined {
   return Float64Array.from(diameters as number[], (diameter) => Math.PI * (diameter / 2) ** 2);
 }
 
-/** The highest tension of every segment over the frames so far [N], at least zero. */
-function peaks(run: Run, spring: RunColumn): () => Float64Array {
+/** The highest tension of every segment up to each frame [N], at least zero. */
+function peaks(run: Run, spring: RunColumn): Series {
   const peak = new Float64Array(spring.width);
-  const running = new Series(
+  return new Series(
     run,
     (frame) => {
       spring.row(frame).forEach((force, i) => {
@@ -51,7 +54,6 @@ function peaks(run: Run, spring: RunColumn): () => Float64Array {
     },
     spring.width,
   );
-  return () => running.row(run.length - 1);
 }
 
 /** Each frame's mean `point_drag` at every segment's two ends [N], where it holds every point. */
@@ -115,8 +117,8 @@ const GRADES: Record<LineGradeId, GradeSpec> = {
       const spring = springColumn(run);
       if (!spring) return undefined;
       const peak = peaks(run, spring);
-      return (frame) => {
-        const highest = peak();
+      return (frame, until = run.length - 1) => {
+        const highest = peak.row(until);
         return Float64Array.from(spring.row(frame), (force, i) =>
           Math.max(force, 0) / (highest[i] || 1),
         );
@@ -165,9 +167,12 @@ export class LineGrade {
     this.measured = new Series(run, (frame) => this.measure(frame), segments);
   }
 
-  /** The value of every segment in frame `frame`, in SI units. */
-  row(frame: number): ArrayLike<number> {
-    return this.measured ? this.measured.row(frame) : this.values(frame);
+  /**
+   * The value of every segment in frame `frame`, in SI units; a share of a peak is of the
+   * peak up to frame `until`, the newest where left out.
+   */
+  row(frame: number, until?: number): ArrayLike<number> {
+    return this.measured ? this.measured.row(frame) : this.values(frame, until);
   }
 
   /** The lowest value so far. */

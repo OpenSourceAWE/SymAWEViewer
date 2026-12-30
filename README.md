@@ -261,7 +261,7 @@ The same data is yours to draw in your own layout:
 | `quantitiesCsv(times, header, quantities)` | quantities over time as CSV, in the units the run logged |
 | `Inspector` | the side panel on one part |
 | `new LineGrades(run)`, `LINE_GRADES`, `gradeLabel(id)` | what a run's lines can be coloured by so far, every such grade, and its label |
-| `lineGrades.get(id)` | one grade of every segment in each frame, with its scale so far |
+| `lineGrades.get(id)` | one grade of every segment in each frame, with its scale so far; `row(frame, until)` gives a share of the peak up to frame `until` |
 | `lineColors(values, scale, colours)` | one frame of a grade as segment colours, for `Structure`'s `segmentColors` |
 | `runForces(run)` | the force arrows a run's columns can draw |
 | `arrowScale(force, span)` | the metres per newton of one force's arrows, for `arrowEnds`, from the kite's `span` |
@@ -315,7 +315,7 @@ A run that is still growing plays from its first frame and holds at its newest r
 
 The "video" button over the scene makes a video of the flight to post on social media. The dialog offers three shapes, wide (1920 × 1080), square (1080 × 1080) and upright (1080 × 1920), and 15, 30 or 60 seconds from the time cursor on, or the whole flight. A slider moves the start. No video lasts longer than a minute: a longer flight plays faster to fit. On a live simulation the cursor is at the newest frame, so the video shows the last seconds flown, without having pressed record.
 
-The video looks as the scene does when the button is pressed: the same camera, following the kite or standing still, line colours, force arrows, references and guides, without what is selected. It is drawn frame by frame rather than recorded, so it plays evenly however slow the device is, at 60 pictures a second. The page has to stay open while it is made.
+The video looks as the scene does when the button is pressed: the same camera, following the kite or standing still, line colours, force arrows, references and guides, without what is selected. It is drawn frame by frame rather than recorded, so it plays evenly however slow the device is, at 60 pictures a second. The page has to stay open while it is made, and the views behind the dialog stand still until it closes.
 
 The result is an MP4 without sound. "share" opens the device's own share menu where the browser has one that takes files, as on most phones, and "save" downloads it. The video is made in the browser and sent nowhere. It is in H.264, which every app takes, or in VP9 or AV1 where the browser cannot make that, and the dialog then says that some apps may refuse it. Browsers make videos only on a page served over HTTPS or from `localhost`.
 

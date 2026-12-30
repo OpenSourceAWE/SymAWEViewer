@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { flightParts, flightShots, FRAME_RATE, LONGEST_VIDEO } from "../src/flightVideo";
+import { flightParts, flightShots, FRAME_RATE, LONGEST_VIDEO, spedUp } from "../src/flightVideo";
 import { growingV3Run, growTo } from "./fixtures";
 import { mountedViewer } from "./mounted";
+import { drawn } from "./stubCanvas";
 
 vi.mock("@react-three/fiber", async (original) =>
   (await import("./stubCanvas")).stubFiber(await original()),
@@ -60,6 +61,10 @@ describe("what a video shows of a flight", () => {
     expect(parts.at(-1)!.seconds).toBe(600);
     expect(flightParts(3)).toEqual([{ label: "whole flight", seconds: 3, speed: 1 }]);
   });
+
+  it("is said to play faster only where that shows in the speed given", () => {
+    expect([1, 1.01, 1.05, 10].map(spedUp)).toEqual([null, null, "1.1×", "10.0×"]);
+  });
 });
 
 describe("the video button", () => {
@@ -69,6 +74,7 @@ describe("the video button", () => {
   let written: string[];
 
   beforeEach(() => {
+    vi.stubGlobal("isSecureContext", true);
     Object.assign(encoder, { codec: "avc", times: [], cancelled: false });
     written = [];
     const context = {
@@ -128,6 +134,28 @@ describe("the video button", () => {
     await viewer.click(button("make video"));
     await until("dialog [role=alert]");
     expect(viewer.find("dialog [role=alert]")!.textContent).toContain("cannot make videos");
+  });
+
+  it("says so where the page is not served securely", async () => {
+    encoder.codec = null;
+    vi.stubGlobal("isSecureContext", false);
+    await viewer.show({ run: growingV3Run(3, true), settings });
+    await open();
+    await viewer.click(button("make video"));
+    await until("dialog [role=alert]");
+    expect(viewer.find("dialog [role=alert]")!.textContent).toContain("HTTPS");
+  });
+
+  it("holds the views behind its dialog still, and lets them catch up once it closes", async () => {
+    const run = growingV3Run(5);
+    await viewer.show({ run, settings });
+    const { content } = drawn.canvases[0];
+    await open();
+    await act(async () => growTo(run, 12));
+    await viewer.settle();
+    expect(drawn.canvases[0].content).toBe(content);
+    await viewer.click(button("close"));
+    expect(drawn.canvases[0].content).not.toBe(content);
   });
 
   it("stops the video when it is cancelled", async () => {

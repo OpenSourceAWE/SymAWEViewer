@@ -6,6 +6,7 @@ import {
   encodeVideo,
   flightParts,
   flightShots,
+  spedUp,
   VIDEO_SHAPES,
   type FlightVideo,
   type Shot,
@@ -67,7 +68,7 @@ function Finished({ video, theme, onAgain, onProblem }: {
   onAgain: () => void;
   onProblem: (problem: string) => void;
 }) {
-  const { file, plays } = video;
+  const { file, isH264 } = video;
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     const made = URL.createObjectURL(file);
@@ -81,7 +82,7 @@ function Finished({ video, theme, onAgain, onProblem }: {
   return (
     <>
       <video src={url} controls loop playsInline style={{ maxWidth: SHOWN, maxHeight: SHOWN }} />
-      {!plays && (
+      {!isH264 && (
         <div>This browser cannot make H.264 video, the kind every app takes. Some apps may refuse this one.</div>
       )}
       <div style={rowStyle}>
@@ -159,6 +160,7 @@ export function VideoDialog({ onClose, theme, ...given }: VideoDialogProps) {
   };
 
   const at = (seconds: number) => clock(seconds - start, duration);
+  const speed = spedUp(part.speed);
   const lasts = Math.round(part.seconds / part.speed);
   return (
     <dialog
@@ -225,7 +227,7 @@ export function VideoDialog({ onClose, theme, ...given }: VideoDialogProps) {
                 )}
                 <div>
                   {at(from)} to {at(from + part.seconds)} of the flight
-                  {part.speed > 1 && `, ${part.speed.toFixed(1)}× speed in ${lasts} s`}
+                  {speed && `, ${speed} speed in ${lasts} s`}
                 </div>
                 <button type="button" onClick={make} style={buttonStyle(theme, true)}>
                   make video
