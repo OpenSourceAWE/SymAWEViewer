@@ -8,11 +8,10 @@ import { kitePoints } from "./parts";
 import { arrowEnds, arrowScale, LONGEST_ARROW_SHARE, type ForceArrows } from "./quantities";
 import { ReferenceGhost } from "./ReferenceView";
 import { Ground, Lights, sceneDepth, Trail } from "./Scene";
-import type { Theme } from "./settings";
+import type { Controls, Theme } from "./settings";
 import { ForceArrowsView, framing, pixelSize, Structure, type StructureMarks } from "./Structure";
 import type { ColouredReference } from "./TimePanel";
 import type { Run } from "./run";
-import type { Controls } from "./settings";
 import { FIELD_OF_VIEW } from "./view";
 
 /** A run and what drawing it takes. */
@@ -111,38 +110,27 @@ export function RunArrows({ run, force, frame, span, theme }: {
   );
 }
 
+/** The `Canvas` props of the lens that draws `picture` in `projection`. */
+export function canvasLens({ theme, now }: RunPicture, projection: Controls["projection"]) {
+  const depth = sceneDepth(theme.scene, now.span);
+  return projection === "orthographic"
+    ? { orthographic: true, camera: { near: -depth, far: depth } }
+    : { orthographic: false, camera: { fov: FIELD_OF_VIEW, near: 0.1, far: depth } };
+}
+
 /**
- * The 3D picture of a run at one frame, moved by `place` where given: sky, ground, structure,
- * force arrows, trail and references. `children` stay unmoved, such as the camera's controls.
- * It is drawn when it changes, and stands still while it is off the screen.
+ * What a canvas holds to draw a run at one frame, moved by `place` where given: sky, ground,
+ * structure, force arrows, trail and references.
  */
-export function RunCanvas({ picture, place, projection = "perspective", onDoubleClick, children }: {
-  picture: RunPicture;
-  place?: Place;
-  projection?: Controls["projection"];
-  /** Called on a double-click; none to ignore it. */
-  onDoubleClick?: () => void;
-  children: ReactNode;
-}) {
+export function RunScene({ picture, place }: { picture: RunPicture; place?: Place }) {
   const { now, theme, frame, cleared, backwards, marks, shownForces, references } = picture;
   const { scene } = theme;
   const { run, span, kiteSpan, times, path } = now;
   const { seconds } = scene.trail;
   const trailFrom = trailStart(times, cleared, frame, seconds, backwards);
   const trailUntil = seconds === null ? (backwards ? 0 : times.length - 1) : frame;
-  const depth = sceneDepth(scene, span);
-  const orthographic = projection === "orthographic";
-  const [canvas, still] = useStillOffScreen<HTMLCanvasElement>();
-  return still(
-    <Canvas
-      key={projection}
-      ref={canvas}
-      flat
-      frameloop="demand"
-      orthographic={orthographic}
-      camera={orthographic ? { near: -depth, far: depth } : { fov: FIELD_OF_VIEW, near: 0.1, far: depth }}
-      onDoubleClick={onDoubleClick}
-    >
+  return (
+    <>
       <color attach="background" args={[scene.sky]} />
       {scene.fog && <fog attach="fog" args={[scene.sky, scene.fog.near, scene.fog.far]} />}
       <Lights scene={scene} />
@@ -175,6 +163,34 @@ export function RunCanvas({ picture, place, projection = "perspective", onDouble
         ))}
         <Ground scene={scene} span={span} />
       </Placed>
+    </>
+  );
+}
+
+/**
+ * The 3D picture of a run at one frame, moved by `place` where given. `children` stay unmoved,
+ * such as the camera's controls. It is drawn when it changes, and stands still while it is off
+ * the screen.
+ */
+export function RunCanvas({ picture, place, projection = "perspective", onDoubleClick, children }: {
+  picture: RunPicture;
+  place?: Place;
+  projection?: Controls["projection"];
+  /** Called on a double-click; none to ignore it. */
+  onDoubleClick?: () => void;
+  children: ReactNode;
+}) {
+  const [canvas, still] = useStillOffScreen<HTMLCanvasElement>();
+  return still(
+    <Canvas
+      key={projection}
+      ref={canvas}
+      flat
+      frameloop="demand"
+      {...canvasLens(picture, projection)}
+      onDoubleClick={onDoubleClick}
+    >
+      <RunScene picture={picture} place={place} />
       {children}
     </Canvas>,
   );

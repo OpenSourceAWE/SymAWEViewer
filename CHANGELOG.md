@@ -4,6 +4,7 @@
 
 ### Added
 
+- A "video" button makes an MP4 of the flight to share from a phone's share menu or save: wide, square or upright, of 15, 30 or 60 seconds or the whole flight, sped up to last at most a minute. It is drawn frame by frame from the frames the viewer holds, so it plays evenly on a slow device and needs no recording of a live simulation. `controls.video_caption` writes a line at the top, such as a site's address, and `controls.video: false` leaves the button out. New dependency: `mediabunny`, which writes the MP4 and loads only when a video is made.
 - `guides` draws a host's own lines in the world view, such as the path a kite should fly, each with its colour, width and dashes.
 - `controls.projection: orthographic` draws the world view without perspective, so a kite far from the camera can be shown large beside its whole path.
 - `controls.shortcuts` gives the camera, line colour and force arrow controls a letter key each, printed on the control. They act anywhere on the page, but not while typing in a field.

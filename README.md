@@ -311,6 +311,21 @@ A run that is still growing plays from its first frame and holds at its newest r
 
 `kitePath(run)` gives the kite's mean position per frame and `kitePoints(run)` the points it averages. `advanceTime`, `trailStart`, `stepFrame`, `nextSpeed`, `SPEEDS` and `STEP_SECONDS` are the playback rules, for a host driving its own clock through the view's `time`.
 
+## Videos
+
+The "video" button over the scene makes a video of the flight to post on social media. The dialog offers three shapes, wide (1920 × 1080), square (1080 × 1080) and upright (1080 × 1920), and 15, 30 or 60 seconds from the time cursor on, or the whole flight. A slider moves the start. No video lasts longer than a minute: a longer flight plays faster to fit. On a live simulation the cursor is at the newest frame, so the video shows the last seconds flown, without having pressed record.
+
+The video looks as the scene does when the button is pressed: the same camera, following the kite or standing still, line colours, force arrows, references and guides, without what is selected. It is drawn frame by frame rather than recorded, so it plays evenly however slow the device is, at 60 pictures a second. The page has to stay open while it is made.
+
+The result is an MP4 without sound. "share" opens the device's own share menu where the browser has one that takes files, as on most phones, and "save" downloads it. The video is made in the browser and sent nowhere. It is in H.264, which every app takes, or in VP9 or AV1 where the browser cannot make that, and the dialog then says that some apps may refuse it. Browsers make videos only on a page served over HTTPS or from `localhost`.
+
+The settings' `controls.video_caption` writes a line at the top of every video, such as the site's address, and `controls.video: false` leaves the button out:
+
+```yaml
+controls:
+  video_caption: symawe.com
+```
+
 ## Sweeps
 
 `SweepView` compares the runs of a sweep. Hand it the points, each the parameter values a run was made at and that run, already loaded: it reads no manifest and fetches nothing.

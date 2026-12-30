@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, Children, type PropsWithChildren, type ReactElement, type ReactNode } from "react";
+import { act, Children, type PropsWithChildren, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
@@ -7,15 +7,10 @@ import { bodyPlaces } from "../src/BodyView";
 import { kitePath, kitePoints, pointPick } from "../src/parts";
 import { quaternionAt, runTimes } from "../src/quantities";
 import { referenceColour } from "../src/ReferenceView";
+import { RunScene, type RunPicture } from "../src/RunCanvas";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { DEFAULT_THEME } from "../src/settings";
-import {
-  framing,
-  pixelSize,
-  segmentPickThreshold,
-  Structure,
-  type StructureMarks,
-} from "../src/Structure";
+import { framing, pixelSize, segmentPickThreshold } from "../src/Structure";
 import { decodeRun, openRun, Run, RunColumn } from "../src/run";
 import { columnValues } from "../src/topology";
 import {
@@ -823,13 +818,10 @@ describe("the selected part", () => {
     await show({ data: v3 });
     /** The marks and clicks of the structure as the viewer last drew it. */
     const structure = () => {
-      const find = (node: ReactNode): ReactElement<StructureMarks> | undefined => {
-        for (const part of Children.toArray(node) as ReactElement<PropsWithChildren>[]) {
-          const found = part.type === Structure ? part : find(part.props?.children);
-          if (found) return found as ReactElement<StructureMarks>;
-        }
-      };
-      return find(drawn.canvases[0].content)!.props;
+      const parts = Children.toArray(
+        (drawn.canvases[0].content as ReactElement<PropsWithChildren>).props.children,
+      ).flat() as ReactElement<{ picture: RunPicture }>[];
+      return parts.find(({ type }) => type === RunScene)!.props.picture.marks;
     };
     const run = decodeRun(v3);
     const point = kitePoints(run)[0];

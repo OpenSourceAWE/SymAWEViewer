@@ -1,5 +1,6 @@
 // Screenshots of the built documentation site (`pnpm site`), written to site/dist/images/,
-// after checking that the guide and each of its examples run without an error.
+// after checking that the guide and each of its examples run without an error, and that the
+// flight can be made into a video.
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -93,6 +94,24 @@ async function checkUnscrolled(page) {
   if (scrolled) throw new Error(`${page.url()}: the panels scroll inside the viewer`);
 }
 
+/** Throws unless the flight `page` shows can be made into an upright H.264 video as long as it is. */
+async function checkVideo(page) {
+  await page.locator('.viewer [aria-label="video"]').click();
+  await page.locator("dialog").getByRole("button", { name: "upright" }).click();
+  await page.locator("dialog").getByRole("button", { name: "make video" }).click();
+  const video = page.locator("dialog video, dialog [role=alert]");
+  await video.waitFor();
+  const { width, height, duration, text } = await video.evaluate(async (made) => {
+    while (made.readyState === 0) await new Promise((resolve) => setTimeout(resolve, 50));
+    const { videoWidth: width, videoHeight: height, duration } = made;
+    return { width, height, duration, text: made.closest("dialog").textContent };
+  });
+  const found = `${width} × ${height}, ${duration} s: ${text}`;
+  if (width !== 1080 || height !== 1920 || Math.abs(duration - 3) > 0.05 || /refuse/.test(text)) {
+    throw new Error(`the video of the flight is ${found}`);
+  }
+}
+
 /** A page of `VIEWPORT`'s size, waiting long enough for software rendering on a busy machine. */
 async function openPage(browser, options = {}) {
   const page = await browser.newPage({ viewport: VIEWPORT, ...options });
@@ -118,6 +137,8 @@ try {
     await checkUnscrolled(page);
     await page.locator(".viewer").screenshot({ path: fileURLToPath(new URL(file, OUTPUT)) });
   }
+  await open(page, site, "?run=v3_psm_sim", ".viewer canvas");
+  await checkVideo(page);
 } finally {
   await browser.close();
   await new Promise((resolve) => server.httpServer.close(resolve));

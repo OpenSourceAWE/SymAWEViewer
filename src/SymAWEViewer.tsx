@@ -14,7 +14,7 @@ import { BodyView, bodyPlaces } from "./BodyView";
 import { ButtonGroup, type GroupedButton } from "./ButtonGroup";
 import { ForceControls } from "./ForceControls";
 import { framing, lineColors, type StructureMarks } from "./Structure";
-import { LineGrades, type LineGradeId } from "./lines";
+import { LineGrades, type LineGrade, type LineGradeId } from "./lines";
 import { buttonStyle, cardStyle, labelStyle, themeFont } from "./chrome";
 import { Guides, type Guide } from "./guides";
 import { Inspector } from "./Inspector";
@@ -25,6 +25,7 @@ import { RunInfo } from "./RunInfo";
 import { SHORTCUTS, useShortcuts } from "./shortcuts";
 import { PlayButton, SpeedButtons } from "./Transport";
 import { RunPanels, useWidth } from "./TimePanel";
+import { VideoDialog } from "./VideoDialog";
 import { referenceColour } from "./ReferenceView";
 import { useReferences, type LoadedReference, type Reference } from "./references";
 import { FlightReadout } from "./Readout";
@@ -214,9 +215,15 @@ function halfGap(theme: Theme): Theme {
   return { ...theme, surface: { ...theme.surface, gap: theme.surface.gap / 2 } };
 }
 
-/** One of the host's `action`s as a button: its icon alone where `narrow`, else with its label. */
+/** A film camera. */
+const VIDEO_BUTTON = {
+  label: "video",
+  icon: "M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z",
+};
+
+/** An `action` as a button: its icon alone where `narrow`, else with its label. */
 function ActionButton({ action, theme, narrow, onPress }: {
-  action: ViewerAction;
+  action: Pick<ViewerAction, "label" | "icon">;
   theme: Theme;
   narrow: boolean;
   onPress: () => void;
@@ -354,6 +361,25 @@ function runNow(
   };
 }
 
+/**
+ * What a video shows of `picture`'s run at each frame: nothing selected or under the pointer,
+ * the lines coloured by `lines` on its scale so far, and the trail from the start of the flight.
+ */
+function filmPicture(picture: RunPicture, lines: LineGrade | null) {
+  const { low = 0, high = 0 } = lines ?? {};
+  return (frame: number): RunPicture => ({
+    ...picture,
+    frame,
+    cleared: 0,
+    backwards: false,
+    marks: {
+      segmentColors: lines
+        ? lineColors(lines.row(frame), { low, high }, picture.theme.forces)
+        : undefined,
+    },
+  });
+}
+
 type LoadedRunProps = Pick<
   SymAWEViewerProps,
   "view" | "initialView" | "onViewChange" | "actions"
@@ -470,6 +496,7 @@ function LoadedRun({
     [run, controls.body_view],
   );
   const [bodyAsked, setBodyAsked] = useState(false);
+  const [filming, setFilming] = useState(false);
   const bodyDrawn = !narrow || bodyAsked;
 
   const { panels } = view;
@@ -648,7 +675,7 @@ function LoadedRun({
   };
 
   const [column, still] = useStillOffScreen<HTMLDivElement>();
-  return still(
+  const drawnRun = still(
     <div ref={column} style={{ ...columnStyle, gap }}>
       <div ref={viewsBox} style={views}>
         <div style={{ ...sceneStyle, ...card }}>
@@ -686,6 +713,14 @@ function LoadedRun({
                 theme={theme}
                 narrow={narrow}
               >
+                {controls.video && moving && (
+                  <ActionButton
+                    action={VIDEO_BUTTON}
+                    theme={theme}
+                    narrow={narrow}
+                    onPress={() => setFilming(true)}
+                  />
+                )}
                 {narrow && forceControls}
                 {cameraButtons.length > 0 && (
                   <ButtonGroup
@@ -770,6 +805,28 @@ function LoadedRun({
         {narrow && inspector}
       </RunPanels>
     </div>,
+  );
+  return (
+    <>
+      {drawnRun}
+      {filming && (
+        <VideoDialog
+          scene={{
+            pictureAt: filmPicture(picture, lines),
+            camera: view.camera,
+            projection: controls.projection,
+            guides,
+            caption: controls.video_caption,
+          }}
+          times={times}
+          time={times[current]}
+          name={run.topology.metadata.name}
+          opensOn={narrow ? "upright" : "wide"}
+          theme={theme}
+          onClose={() => setFilming(false)}
+        />
+      )}
+    </>
   );
 }
 

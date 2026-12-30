@@ -33,6 +33,7 @@ const DOCS = readmeSections(
   "Comparing runs",
   "Inspecting a part",
   "Playing a run",
+  "Videos",
 );
 
 function runFromLocation(): string {
