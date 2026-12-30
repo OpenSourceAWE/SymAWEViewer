@@ -319,7 +319,7 @@ The video looks as the scene does when the button is pressed: the same camera, f
 
 The result is an MP4 without sound. "share" opens the device's own share menu where the browser has one that takes files, as on most phones, and "save" downloads it. The video is made in the browser and sent nowhere. It is in H.264, which every app takes, or in VP9 or AV1 where the browser cannot make that, and the dialog then says that some apps may refuse it. Browsers make videos only on a page served over HTTPS or from `localhost`.
 
-The settings' `controls.video_caption` writes a line at the top of every video, such as the site's address, and `controls.video: false` leaves the button out:
+The settings' `controls.video_caption` writes a line at the top left of every video, such as the site's address, and `controls.video: false` leaves the button out:
 
 ```yaml
 controls:

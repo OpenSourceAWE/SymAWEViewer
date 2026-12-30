@@ -86,7 +86,7 @@ controls:
   add_panel: true # list adding a quantity as a panel, and the × removing one
   pin: true # the inspector's pin, adding a part's quantity as a panel
   video: true # button making a video of the flight to share or save
-  video_caption: null # a line written at the top of each video, such as the site's address; null for none
+  video_caption: null # a line written at the top left of each video, such as the site's address; null for none
   csv: true # button saving the panels' quantities as CSV
   inspector: true # clicking a part opens the inspector on it
   info: true # button showing the run's size and note, how it was made and how to move the view

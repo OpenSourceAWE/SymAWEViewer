@@ -28,10 +28,10 @@ export interface FilmScene {
   caption: string | null;
 }
 
-/** How far down a video its caption stands, and how large it is, over the video's height and shorter side. */
-const CAPTION = { down: 0.1, size: 0.036, widest: 0.9 };
+/** Where a caption stands and the most room it takes, over a video's width and height, and its size over the shorter. */
+const CAPTION = { left: 0.05, down: 0.1, widest: 0.9, size: 0.036 };
 
-/** Writes `caption` at the top of a picture of `size`, in the theme's font. */
+/** Writes `caption` at the top left of a picture of `size`, in the theme's font. */
 export function drawCaption(
   picture: CanvasRenderingContext2D,
   caption: string,
@@ -40,8 +40,7 @@ export function drawCaption(
 ) {
   picture.font = `600 ${Math.min(width, height) * CAPTION.size}px ${font.family}`;
   picture.fillStyle = text.ink;
-  picture.textAlign = "center";
-  picture.fillText(caption, width / 2, height * CAPTION.down, width * CAPTION.widest);
+  picture.fillText(caption, width * CAPTION.left, height * CAPTION.down, width * CAPTION.widest);
 }
 
 /** The caption as it stands over a film of `size`. */

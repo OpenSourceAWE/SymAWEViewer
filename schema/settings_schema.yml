@@ -383,7 +383,7 @@ definitions:
         description: The button making a video of the flight to share or save, for a run of more than one frame.
         type: boolean
       video_caption:
-        description: A line written at the top of each video, such as the site's address; null for none.
+        description: A line written at the top left of each video, such as the site's address; null for none.
         type: [string, "null"]
       csv:
         description: The button saving the panels' quantities as CSV.
