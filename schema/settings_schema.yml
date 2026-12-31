@@ -213,7 +213,7 @@ definitions:
               faded:
                 description: The share of its strength the trail keeps before the last figure of eight; 1 for no fade.
                 type: number
-                minimum: 0
+                exclusiveMinimum: 0
                 maximum: 1
 
       structure:

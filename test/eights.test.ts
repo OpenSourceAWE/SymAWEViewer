@@ -108,6 +108,16 @@ describe("eightBehind", () => {
     expect(eightBehind(loops, 0, frames) / FRAMES_PER_EIGHT).toBeCloseTo(1, 1);
   });
 
+  it("lets go of a long launch within three eights", () => {
+    const launch = 50 * FRAMES_PER_EIGHT;
+    const flown = loops.map(({ opened, closed }) => ({
+      opened: opened + launch,
+      closed: closed + launch,
+    }));
+    const at = flown[1].closed + 3 * FRAMES_PER_EIGHT;
+    expect(eightBehind(flown, 0, at) / FRAMES_PER_EIGHT).toBeLessThan(1.3);
+  });
+
   it("reaches over the eight ahead for a path flown backwards", () => {
     const ahead = (frame: number) => eightBehind(reversedLoops(loops), -(frames - 1), -frame);
     expect(ahead(frames - 50)).toBe(49);

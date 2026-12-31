@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { NO_FORCES_SHOWN, type ForcesShown } from "./ForceControls";
-import { anchorPoints, kitePoints, partRow, type Part, type PartKind } from "./parts";
+import { groundStation, kitePoints, partRow, type Part, type PartKind } from "./parts";
 import { prefersReducedMotion, SPEEDS } from "./playback";
 import {
   defaultPanels,
@@ -147,9 +147,7 @@ export function openingCamera(
   const [first] = run.frames;
   if (mode === "follow") {
     const kite = threePoint(kiteAt(path!, 0));
-    const anchors = anchorPoints(run.topology);
-    const station = anchors.length > 0 ? framing(first, anchors).centre : new THREE.Vector3();
-    const downwind = kite.clone().sub(station).setY(0);
+    const downwind = kite.clone().sub(threePoint(groundStation(run))).setY(0);
     if (downwind.lengthSq() === 0) downwind.set(1, 0, 0);
     downwind.normalize();
     const side = new THREE.Vector3(0, 1, 0).cross(downwind);

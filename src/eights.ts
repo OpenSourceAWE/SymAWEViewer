@@ -115,14 +115,16 @@ export function reversedLoops(loops: Loop[]): Loop[] {
 
 /**
  * How many frames before `frame` the last eight reaches back, on a path from frame `first`:
- * as many as its last two of `loops` took, and the whole path before it has flown two. From
- * one eight to the next the number glides over about an eight, never faster than the frames
- * go by.
+ * as many as its last two of `loops` took, and the whole path before it has flown two. The
+ * number glides to a new eight by an even ratio over about an eight, and never grows faster
+ * than the frames go by.
  */
 export function eightBehind(loops: Loop[], first: number, frame: number): number {
   let [since, reach, eight] = [first, 0, Infinity];
   const reachAt = (at: number) =>
-    eight === Infinity ? at - first : eight + (reach - eight) * Math.exp((since - at) / eight);
+    eight === Infinity
+      ? at - first
+      : reach * (eight / reach) ** (1 - Math.exp((since - at) / eight));
   for (let i = 1; i < loops.length && loops[i].closed <= frame; i++) {
     const { closed } = loops[i];
     [reach, since] = [reachAt(closed), closed];

@@ -224,11 +224,7 @@ function TrailPiece({ path, from, to, until, fade, color, width, renderOrder }: 
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);
   const behind = until < from ? until - to : to - until;
-  const invalidate = useThree((state) => state.invalidate);
-  useLayoutEffect(() => {
-    material.place(behind, fade);
-    invalidate();
-  }, [material, behind, fade, invalidate]);
+  useLayoutEffect(() => material.place(behind, fade), [material, behind, fade]);
   const reached = until < from ? to < from : to > from;
   return <primitive object={line} visible={reached} renderOrder={renderOrder} />;
 }
