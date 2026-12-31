@@ -36,6 +36,7 @@
 
 ### Fixed
 
+- The opening camera and "whole flight" keep the top 15 % of the view free, so the buttons there no longer cover the kite. The flight is drawn 15 % smaller for it.
 - The ground's grid always lies behind the see-through canopy. From some camera positions its lines were drawn over the canopy.
 - A click on a playing flight selects the part drawn wide under the pointer. Between two drawn frames the flight had already moved on, so a press could land beside a part the screen still showed under it and select nothing: at about 4 frames a second, 7 of 90 clicks on parts of a playing flight drawn wide under the pointer missed.
 - The view of the whole flight, which a run opens on and "whole flight" and "reset view" return to, looks towards +x +y in the simulation frame, where it looked towards -x +y.
