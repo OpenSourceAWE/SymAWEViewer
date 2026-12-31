@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { kitePath } from "./parts";
-import { nearestFrame, runQuantities, runTimes, type Quantity } from "./quantities";
+import { betweenFrames, runQuantities, runTimes, type Quantity } from "./quantities";
 import { decodeRun, loadRun, type Run } from "./run";
 
 /** A kite's path alone, such as an optimiser's output, with no run behind it. */
@@ -73,10 +73,10 @@ async function loadReference(
   throw new Error(`reference ${name} needs a src, data or path`);
 }
 
-/** The frame of `times` nearest `time`, or undefined where `time` lies outside them. */
+/** The frame at `time` in `times`, which may lie between two, or undefined where `time` lies outside them. */
 export function frameAt(times: Float64Array, time: number): number | undefined {
   if (time < times[0] || time > times[times.length - 1]) return undefined;
-  return nearestFrame(times, time);
+  return betweenFrames(times, time);
 }
 
 /**

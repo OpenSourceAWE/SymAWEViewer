@@ -92,9 +92,14 @@ export function viewPoint(point: THREE.Vector3): ViewPoint {
   return [point.x, -point.z, point.y].map(toMillimetre) as ViewPoint;
 }
 
-/** The kite's position at `frame` of a flat path, in the simulation frame. */
+/** The kite's position at `frame` of a flat path, which may lie between two, in the simulation frame. */
 export function kiteAt(path: Float64Array, frame: number): ViewPoint {
-  return [path[frame * 3], path[frame * 3 + 1], path[frame * 3 + 2]];
+  const whole = Math.floor(frame);
+  const [x, y, z] = path.subarray(whole * 3, whole * 3 + 3);
+  if (whole === frame) return [x, y, z];
+  const [nextX, nextY, nextZ] = path.subarray(whole * 3 + 3, whole * 3 + 6);
+  const share = frame - whole;
+  return [x + share * (nextX - x), y + share * (nextY - y), z + share * (nextZ - z)];
 }
 
 /** How many kite spans [-] the opening camera stands from the kite it follows. */

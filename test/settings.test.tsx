@@ -288,7 +288,13 @@ describe("the viewer given the panels to open", () => {
     const root = createRoot(container);
     const settings: SymAWEViewerProps["settings"] = { controls: { open_panels: [["v_app"]] } };
     await act(async () =>
-      root.render(<SymAWEViewer data={fixture(V3_RUN)} settings={settings} />),
+      root.render(
+        <SymAWEViewer
+          data={fixture(V3_RUN)}
+          settings={settings}
+          initialView={{ playing: false }}
+        />,
+      ),
     );
     const series = [...container.querySelectorAll("[data-series]")];
     expect(series.map((line) => line.getAttribute("data-series"))).toEqual(["v_app"]);

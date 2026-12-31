@@ -87,8 +87,8 @@ export interface TrailFade {
 
 /**
  * A line `width` px wide whose segment `i` runs from `behind + i` to `behind + i + 1` frames
- * behind the kite, drawn as strongly as `fade` says and not at all ahead of the kite. Where
- * such lines overlap only the first one drawn shows, in a canvas with a stencil buffer.
+ * behind the kite, drawn as strongly as `fade` says and only from the kite on. Where such
+ * lines overlap only the first one drawn shows, in a canvas with a stencil buffer.
  */
 export class TrailMaterial extends LineMaterial {
   constructor(look: { color: string; linewidth: number }) {
@@ -106,8 +106,14 @@ export class TrailMaterial extends LineMaterial {
       .replace("#include <common>", "#include <common>\nuniform float behind;\nvarying float vBehind;")
       .replace(
         "gl_Position = clip;",
-        `vBehind = behind + float(gl_InstanceID) + (position.y < 0.5 ? 0.0 : 1.0);
-        gl_Position = behind + float(gl_InstanceID) < 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : clip;`,
+        `vBehind = max(first + (position.y < 0.5 ? 0.0 : 1.0), 0.0);
+        gl_Position = first <= -1.0 ? vec4(2.0, 2.0, 2.0, 1.0) : clip;`,
+      )
+      .replace(
+        "vec4 start = modelViewMatrix * vec4( instanceStart, 1.0 );",
+        `float first = behind + float(gl_InstanceID);
+        vec3 nearest = mix(instanceStart, instanceEnd, clamp(-first, 0.0, 1.0));
+        vec4 start = modelViewMatrix * vec4( nearest, 1.0 );`,
       );
     this.fragmentShader = this.fragmentShader
       .replace(

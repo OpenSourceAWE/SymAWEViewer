@@ -45,7 +45,7 @@ describe("TrailMaterial", () => {
     const values = Object.entries(trail.uniforms).map(([name, { value }]) => [name, value]);
     expect(Object.fromEntries(values)).toMatchObject({ behind: -3, full: 200, faint: 300, faded: 0.2 });
     expect(trail.vertexShader).toContain("uniform float behind;");
-    expect(trail.vertexShader).toContain("gl_Position = behind + float(gl_InstanceID) < 0.0");
+    expect(trail.vertexShader).toContain("gl_Position = first <= -1.0");
     expect(trail.fragmentShader).toContain("varying float vBehind;");
     expect(trail.fragmentShader).toContain("mix(1.0, faded, smoothstep(full, faint, vBehind))");
     expect(trail).toMatchObject({ stencilWrite: true, stencilFunc: THREE.NotEqualStencilFunc });

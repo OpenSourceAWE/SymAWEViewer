@@ -81,7 +81,8 @@ describe("references beside a run", () => {
 
     await scrubTo(40);
     expect(structures()).toBe(2);
-    expect(marker()).toEqual([Array.from(slower.positions.subarray(20 * 3, 21 * 3))]);
+    const [kite] = marker();
+    kite.forEach((along, axis) => expect(along).toBeCloseTo(slower.positions[20 * 3 + axis], 9));
   });
 
   it("stands a reference run at its own frame for the cursor's time", async () => {

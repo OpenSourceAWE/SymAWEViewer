@@ -77,6 +77,14 @@ it("draws the lines of the host in the world view", async () => {
   expect(lines()).toBe(before + 1);
 });
 
+it("asks for the host's own lines at the time it draws", async () => {
+  const run = growingV3Run(5, true);
+  const asked: number[] = [];
+  const guides = (time: number): Guide[] => (asked.push(time), []);
+  await viewer.show({ run, guides, initialView: { time: 0.1 } });
+  expect(asked.at(-1)).toBeCloseTo(0.1, 9);
+});
+
 it("shows as much through an orthographic lens, and tells its zoom as a distance", async () => {
   let state!: RootState;
   const reports: CameraView[] = [];

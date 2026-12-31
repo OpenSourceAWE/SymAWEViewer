@@ -200,7 +200,7 @@ interface TrailProps {
   path: Float64Array;
   /** The frame it starts in. */
   from: number;
-  /** The frame the kite is in. */
+  /** The frame the kite is at, which may lie between two. */
   to: number;
   /** The frame the line is built as far as. */
   until: number;

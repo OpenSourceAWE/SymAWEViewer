@@ -61,45 +61,67 @@ export function partsBeside(run: Run, inflated: boolean): { points: number[]; se
   };
 }
 
+/** The row and place of each corner of a cell's two triangles, from the cell's first point. */
+const CORNERS = [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]];
+
 /** Collects triangles, each side of a surface shaded by how it faces the light. */
 class Triangles {
-  private readonly positions: number[] = [];
-  private readonly colors: number[] = [];
+  private readonly surfaces: { grid: THREE.Vector3[][]; color: THREE.Color }[] = [];
 
   /** Add the surface through a `grid` of rows of points as many each, in `color`. */
   add(grid: THREE.Vector3[][], color: THREE.Color) {
-    const shades = grid.map((row, i) => row.map((_, j) => shadeAt(grid, i, j)));
-    for (let i = 0; i + 1 < grid.length; i++) {
-      for (let j = 0; j + 1 < grid[i].length; j++) {
-        const corners = [[i, j], [i, j + 1], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i + 1, j]];
-        for (const [row, place] of corners) {
-          const { x, y, z } = grid[row][place];
-          const shade = shades[row][place];
-          this.positions.push(x, y, z);
-          this.colors.push(color.r * shade, color.g * shade, color.b * shade);
-        }
-      }
-    }
+    this.surfaces.push({ grid, color });
   }
 
   get coloured(): ColouredTriangles {
-    return { positions: Float32Array.from(this.positions), colors: Float32Array.from(this.colors) };
+    const size = this.surfaces.reduce(
+      (sum, { grid }) => sum + (grid.length - 1) * (grid[0].length - 1) * CORNERS.length * 3,
+      0,
+    );
+    const positions = new Float32Array(size);
+    const colors = new Float32Array(size);
+    let filled = 0;
+    for (const { grid, color } of this.surfaces) {
+      const shades = grid.map((_, i) => rowShades(grid, i));
+      for (let i = 0; i + 1 < grid.length; i++) {
+        for (let j = 0; j + 1 < grid[i].length; j++) {
+          for (let corner = 0; corner < CORNERS.length; corner++) {
+            const row = i + CORNERS[corner][0];
+            const place = j + CORNERS[corner][1];
+            const point = grid[row][place];
+            const shade = shades[row][place];
+            positions[filled] = point.x;
+            positions[filled + 1] = point.y;
+            positions[filled + 2] = point.z;
+            colors[filled] = color.r * shade;
+            colors[filled + 1] = color.g * shade;
+            colors[filled + 2] = color.b * shade;
+            filled += 3;
+          }
+        }
+      }
+    }
+    return { positions, colors };
   }
 }
 
-/** How bright the surface through `grid` is at row `i` and place `j`, whose front its order gives. */
-function shadeAt(grid: THREE.Vector3[][], i: number, j: number): number {
+/** How bright the surface through `grid` is at each place of row `i`, whose front its order gives. */
+function rowShades(grid: THREE.Vector3[][], i: number): Float64Array {
   const row = grid[i];
-  const along = new THREE.Vector3().subVectors(
-    (grid[i + 1] ?? grid[i])[j],
-    (grid[i - 1] ?? grid[i])[j],
-  );
+  const [before, after] = [grid[i - 1] ?? row, grid[i + 1] ?? row];
+  const end = row.length - 1;
   // The last point of a ring is its first again.
-  const closed = row[0].distanceToSquared(row[row.length - 1]) < 1e-12;
-  const next = row[j + 1] ?? (closed ? row[1] : row[j]);
-  const last = row[j - 1] ?? (closed ? row[row.length - 2] : row[j]);
-  const normal = along.cross(new THREE.Vector3().subVectors(next, last)).normalize();
-  return IN_SHADE + (1 - IN_SHADE) * Math.max(0, normal.dot(LIGHT));
+  const closed = row[0].distanceToSquared(row[end]) < 1e-12;
+  const [along, across] = [new THREE.Vector3(), new THREE.Vector3()];
+  const shades = new Float64Array(row.length);
+  for (let j = 0; j <= end; j++) {
+    const next = row[j < end ? j + 1 : closed ? 1 : j];
+    const last = row[j > 0 ? j - 1 : closed ? end - 1 : j];
+    along.subVectors(after[j], before[j]);
+    const facing = along.cross(across.subVectors(next, last)).normalize().dot(LIGHT);
+    shades[j] = IN_SHADE + (1 - IN_SHADE) * Math.max(0, facing);
+  }
+  return shades;
 }
 
 /** The rings around a `centre` line, of the radius at each of its points, seen from outside. */

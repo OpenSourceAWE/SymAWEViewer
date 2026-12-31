@@ -9,7 +9,7 @@ export {
   type ViewerView,
   type ViewPoint,
 } from "./view";
-export type { Guide } from "./guides";
+export type { Guide, GuideSource } from "./guides";
 export { mount, type MountedViewer } from "./mount";
 export { type LoadedReference, type Reference, type ReferencePath } from "./references";
 export {

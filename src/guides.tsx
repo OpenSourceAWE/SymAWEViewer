@@ -27,7 +27,11 @@ function GuideLine({ points, colour, width, dash }: Guide) {
   );
 }
 
-/** The `guides` of the host, each drawn where it has a length. */
-export function Guides({ guides }: { guides: Guide[] }) {
-  return guides.map((guide, index) => guide.points.length > 1 && <GuideLine key={index} {...guide} />);
+/** A host's lines, or those at the time [s] drawn, which may lie between two frames. */
+export type GuideSource = Guide[] | ((time: number) => Guide[]);
+
+/** The `guides` of the host at `time` [s], each drawn where it has a length. */
+export function Guides({ guides, time }: { guides: GuideSource; time: number }) {
+  const lines = typeof guides === "function" ? guides(time) : guides;
+  return lines.map((guide, index) => guide.points.length > 1 && <GuideLine key={index} {...guide} />);
 }

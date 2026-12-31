@@ -299,13 +299,15 @@ The settings' `controls.projection: orthographic` draws the world view without p
 />
 ```
 
-Points are in metres in the run's world frame, `width` is in pixels and `dash`, for a dashed line, is in metres.
+Points are in metres in the run's world frame, `width` is in pixels and `dash`, for a dashed line, is in metres. For lines that move with the flight, `guides` takes a function instead: the viewer calls it with the time it draws [s], which may lie between two frames, and draws the lines it gives. A line whose `points` are the same array as before is not built again.
 
 With the settings' `controls.shortcuts` on, F follows the kite, G shows the whole flight, V and B reset the two views, L goes to the next line colour, and X and C switch the aero and drag force arrows. Each letter is printed on its control where the page has a mouse. They work anywhere on the page, but not in a text field. The CSS variable `--symawe-views-height` on an element around the viewer sets the height of the 3D views, for a page with a bar fixed over them.
 
 With the settings' `controls.readout` on, a readout in the corner gives kite speed [m/s], height [m], the force of all winches together [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the run's `height` column or else the kite's mean z, is also a quantity the panels can show.
 
 The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed` behind a toggle above the scrubber, or `hidden` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `hidden` leaves it out.
+
+The 3D views draw the flight between its logged frames too, at every refresh of the screen, so it moves evenly at any speed and logging rate. Positions, force arrows, references and the kite's own frame are blended from the two frames around the time drawn; the numbers, the panels, the line colours and the view's `time` are always those of a logged frame. Following a run that is still growing, the picture glides after the newest frame, one to two frames behind it, and never stops or jumps where frames arrive unevenly or slower than real time. More than a second behind, it goes straight to the newest.
 
 A run that is still growing plays from its first frame and holds at its newest rather than looping; while it plays there, it moves on with each frame that arrives. Its whole flight is not known yet, so it opens following the kite, or on its first frame where it has no kite, and "whole flight" frames what has arrived so far. Once the run ends it loops like any other. A live simulation has nothing to play back: the settings' `controls.timeline: false` leaves out the clock, the scrubber, the play and speed controls, their keys and seeking on a panel, and keeps the cursor on the newest frame.
 

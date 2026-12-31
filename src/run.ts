@@ -11,7 +11,7 @@ import {
   type Table,
   type Vector,
 } from "apache-arrow";
-import { GrowingArray } from "./series";
+import { blend, GrowingArray } from "./series";
 import {
   columnValues,
   isRecord,
@@ -68,7 +68,7 @@ export class RunColumn {
     return this.store.at(frame, slot);
   }
 
-  /** Every element of frame `frame`. */
+  /** Every element at `frame`, blended from two frames where it lies between them. */
   row(frame: number): Float32Array | Float64Array {
     return this.store.entry(frame);
   }
@@ -261,6 +261,16 @@ export class Run {
     this.wingSlots.forEach((slot, wing) => wings.set([x[slot], y[slot], z[slot]], wing * 3));
     return { x: pointsOf(x), y: pointsOf(y), z: pointsOf(z), wings };
   }
+}
+
+/** The positions of `run` at `frame`, blended from two frames where it lies between them. */
+export function poseAt(run: Run, frame: number): Frame {
+  const whole = Math.floor(frame);
+  const before = run.frames[whole];
+  if (whole === frame) return before;
+  const after = run.frames[whole + 1];
+  const between = (axis: keyof Frame) => blend(before[axis], after[axis], frame - whole);
+  return { x: between("x"), y: between("y"), z: between("z"), wings: between("wings") };
 }
 
 type Frames = RunRow | RunRow[] | RecordBatch | Table;

@@ -4,6 +4,8 @@
 
 ### Added
 
+- The 3D views move at every refresh of the screen, drawing the flight between its logged frames, so playback is smooth at any speed. A run that is still growing glides after its newest frame, one to two frames behind, evenly even where frames arrive unevenly or slower than real time. Numbers, panels and the view's `time` stay those of logged frames.
+- `guides` also takes a function of the time drawn [s], for lines that move with the flight.
 - A "video" button makes an MP4 of the flight to share from a phone's share menu or save: wide, square or upright, of 15, 30 or 60 seconds or the whole flight, sped up to last at most a minute. It is drawn frame by frame from the frames the viewer holds, so it plays evenly on a slow device and needs no recording of a live simulation. `controls.video_caption` writes a line at the top left, such as a site's address, and `controls.video: false` leaves the button out. New dependency: `mediabunny`, which writes the MP4 and loads only when a video is made.
 - `guides` draws a host's own lines in the world view, such as the path a kite should fly, each with its colour, width and dashes.
 - `controls.projection: orthographic` draws the world view without perspective, so a kite far from the camera can be shown large beside its whole path.

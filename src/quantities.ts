@@ -204,7 +204,7 @@ export class ForceArrows {
     this.strongest = new Series(run, (frame) => this.strongestOf(frame));
   }
 
-  /** The force's x, y and z in frame `frame` [N], one value per slot. */
+  /** The force's x, y and z at `frame` [N], which may lie between two, one value per slot. */
   forceAt(frame: number): ArrayLike<number>[] {
     return this.force.map((axis) => axis.row(frame));
   }
@@ -628,8 +628,8 @@ export function arrowScale({ largest }: ForceArrows, span: number): number {
 }
 
 /**
- * Flat `[x, y, z, ...]` start and end of an arrow per slot holding a force in `frame`,
- * `scale` metres long per newton, in the simulation frame.
+ * Flat `[x, y, z, ...]` start and end of an arrow per slot holding a force at `frame`, which
+ * may lie between two, `scale` metres long per newton, in the simulation frame.
  */
 export function arrowEnds(
   run: Run,
@@ -687,6 +687,23 @@ export function nearestFrame(times: Float64Array, time: number): number {
   let nearest = time - times[low] <= times[high] - time ? low : high;
   while (times[nearest + 1] === times[nearest]) nearest++;
   return nearest;
+}
+
+/**
+ * The frame at `time` [s] in ascending `times`, held within them: 12.4 for a time 40 % of the
+ * way from frame 12 to frame 13, and the last of those sharing it.
+ */
+export function betweenFrames(times: Float64Array, time: number): number {
+  const nearest = nearestFrame(times, time);
+  const before = times[nearest] > time ? nearest - 1 : nearest;
+  if (before < 0 || before === times.length - 1) return nearest;
+  return before + (time - times[before]) / (times[before + 1] - times[before]);
+}
+
+/** The time at `frame` in `times` [s], which may lie between two. */
+export function timeAt(times: Float64Array, frame: number): number {
+  const [before, after] = [times[Math.floor(frame)], times[Math.ceil(frame)]];
+  return before + (frame % 1) * (after - before);
 }
 
 /** Slot `slot` of column `name` in every frame, or undefined where its rows are shorter. */

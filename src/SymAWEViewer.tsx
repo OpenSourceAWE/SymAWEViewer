@@ -17,7 +17,7 @@ import { framing, lineColors, type StructureMarks } from "./Structure";
 import { LineGrades, type LineGrade, type LineGradeId } from "./lines";
 import { buttonStyle, cardStyle, labelStyle, themeFont } from "./chrome";
 import { Loops } from "./eights";
-import { Guides, type Guide } from "./guides";
+import { Guides, type GuideSource } from "./guides";
 import { Inspector } from "./Inspector";
 import { Legend } from "./Legend";
 import { useStillOffScreen } from "./onScreen";
@@ -42,6 +42,7 @@ import {
   informativeQuantities,
   pumpingPower,
   nearestFrame,
+  timeAt,
   partPanels,
   partQuantities,
   runForces,
@@ -119,8 +120,11 @@ export interface SymAWEViewerProps {
    * their times overlap, each in the legend and switched there.
    */
   references?: Reference[];
-  /** Lines drawn in the world view, such as the path a kite is to fly. */
-  guides?: Guide[];
+  /**
+   * Lines drawn in the world view, such as the path a kite is to fly, or what gives those of
+   * each time [s] drawn.
+   */
+  guides?: GuideSource;
   className?: string;
   style?: CSSProperties;
   /** Called with each run as it opens, which with `src` or `run` may still be growing. */
@@ -130,7 +134,7 @@ export interface SymAWEViewerProps {
 }
 
 const NO_REFERENCES: Reference[] = [];
-const NO_GUIDES: Guide[] = [];
+const NO_GUIDES: GuideSource = [];
 
 /**
  * Below this viewer width [px] actions show icons alone, the legend moves under the scene,
@@ -375,7 +379,6 @@ function filmPicture(picture: RunPicture, lines: LineGrade | null) {
   const newest = picture.now.run.length - 1;
   return (frame: number): RunPicture => ({
     ...picture,
-    frame,
     cleared: 0,
     backwards: false,
     marks: {
@@ -390,7 +393,7 @@ type LoadedRunProps = Pick<
   SymAWEViewerProps,
   "view" | "initialView" | "onViewChange" | "actions"
 > & {
-  guides: Guide[];
+  guides: GuideSource;
   run: Run;
   settings: ViewerSettings;
   /** The viewer's box, where a press or focus gives it the playback keys. */
@@ -470,15 +473,18 @@ function LoadedRun({
   const [hovered, setHovered] = useState<Part | null>(null);
   const current = nearestFrame(times, view.time);
   const [cleared, setCleared] = useState(current);
+  const [filming, setFilming] = useState(false);
   const moveTo = (next: number, clear: boolean) => {
     if (clear) setCleared(next);
     change({ time: times[next] });
   };
   const backwards = view.speed < 0;
   useEffect(() => setCleared(current), [backwards]);
-  usePlayback({
+  const playhead = usePlayback({
     times,
     complete: run.complete,
+    live: !controls.timeline,
+    still: filming,
     frame: current,
     playing: view.playing && moving,
     speed: view.speed,
@@ -502,7 +508,6 @@ function LoadedRun({
     [run, controls.body_view],
   );
   const [bodyAsked, setBodyAsked] = useState(false);
-  const [filming, setFilming] = useState(false);
   const bodyDrawn = !narrow || bodyAsked;
 
   const { panels } = view;
@@ -606,7 +611,6 @@ function LoadedRun({
   const picture: RunPicture = {
     now,
     theme,
-    frame: current,
     cleared,
     backwards,
     marks,
@@ -616,7 +620,7 @@ function LoadedRun({
   const following = view.camera.mode === "follow";
   const followKite = () =>
     change({
-      camera: following ? letGo(view.camera, kiteAt(path!, current)) : openingCamera(now, "follow"),
+      camera: following ? letGo(view.camera, kiteAt(path!, playhead.frame)) : openingCamera(now, "follow"),
     });
   // Where the host says from where a run is seen at first, the whole of it is seen from there.
   const stands = initialCamera.mode === "free" && opensOn?.camera?.position !== undefined;
@@ -687,15 +691,20 @@ function LoadedRun({
         <div style={{ ...sceneStyle, ...card }}>
           <RunCanvas
             picture={picture}
+            playhead={playhead}
             projection={controls.projection}
             onDoubleClick={controls.reset_view ? resetCamera : undefined}
           >
-            <CameraRig
-              camera={view.camera}
-              kite={path ? threePoint(kiteAt(path, current)) : null}
-              onCamera={(camera) => change({ camera })}
-            />
-            <Guides guides={guides} />
+            {(frame) => (
+              <>
+                <CameraRig
+                  camera={view.camera}
+                  kite={path ? threePoint(kiteAt(path, frame)) : null}
+                  onCamera={(camera) => change({ camera })}
+                />
+                <Guides guides={guides} time={timeAt(times, frame)} />
+              </>
+            )}
           </RunCanvas>
           {!narrow && !body && legend(false)}
           <div style={narrow ? headStyle : floatingHeadStyle}>
@@ -750,6 +759,7 @@ function LoadedRun({
         {body && bodyDrawn && (
           <BodyView
             picture={picture}
+            playhead={playhead}
             places={body}
             card={card}
             resettable={controls.reset_view}

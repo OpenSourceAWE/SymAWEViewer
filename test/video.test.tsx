@@ -152,6 +152,7 @@ describe("the video button", () => {
     const { content } = drawn.canvases[0];
     await open();
     await act(async () => growTo(run, 12));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
     await viewer.settle();
     expect(drawn.canvases[0].content).toBe(content);
     await viewer.click(button("close"));

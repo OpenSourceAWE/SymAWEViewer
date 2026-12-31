@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { plainButton } from "./chrome";
 import { frameAt, type LoadedReference } from "./references";
 import { PathLine } from "./Scene";
+import { poseAt } from "./run";
 import type { StructureColours, Theme } from "./settings";
 import { Structure, Z_UP_TO_Y_UP } from "./Structure";
 import { kiteAt } from "./view";
@@ -50,7 +51,7 @@ export function ReferenceGhost({ reference, colour, time, theme, kiteSpan }: {
     <>
       <PathLine path={path} color={colour} width={theme.references.width} />
       {frame !== undefined && drawStructure && (
-        <Structure run={run} frame={run.frames[frame]} theme={ghost} />
+        <Structure run={run} frame={poseAt(run, frame)} theme={ghost} />
       )}
       {frame !== undefined && !drawStructure && (
         <group rotation={Z_UP_TO_Y_UP}>

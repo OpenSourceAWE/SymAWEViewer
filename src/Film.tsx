@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
 import type { VideoSize } from "./flightVideo";
-import { Guides, type Guide } from "./guides";
+import { Guides, type GuideSource } from "./guides";
 import { canvasProps, RunScene, type RunPicture } from "./RunCanvas";
 import { CameraRig } from "./Scene";
 import type { Controls, Theme } from "./settings";
@@ -23,7 +23,7 @@ export interface FilmScene {
   pictureAt: (frame: number) => RunPicture;
   camera: CameraView;
   projection: Controls["projection"];
-  guides: Guide[];
+  guides: GuideSource;
   /** The line at the top; null for none. */
   caption: string | null;
 }
@@ -78,7 +78,7 @@ export const Film = memo(function Film({ scene, take, size, scale }: {
 }) {
   const { pictureAt, camera, projection, guides, caption } = scene;
   const picture = pictureAt(take.frame);
-  const { path } = picture.now;
+  const { path, times } = picture.now;
   const laidOut: CSSProperties = {
     position: "relative",
     width: size.width / PIXEL_RATIO,
@@ -97,13 +97,13 @@ export const Film = memo(function Film({ scene, take, size, scale }: {
           resize={{ offsetSize: true }}
           {...canvasProps(picture, projection)}
         >
-          <RunScene picture={picture} />
+          <RunScene picture={picture} frame={take.frame} />
           <CameraRig
             camera={camera}
             kite={path ? threePoint(kiteAt(path, take.frame)) : null}
             onCamera={() => {}}
           />
-          <Guides guides={guides} />
+          <Guides guides={guides} time={times[take.frame]} />
           <Taken take={take} />
         </Canvas>
         {caption && <Caption text={caption} size={size} theme={picture.theme} />}

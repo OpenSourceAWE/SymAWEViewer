@@ -10,27 +10,33 @@ import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { buttonStyle, labelStyle } from "./chrome";
 import { kitePoints } from "./parts";
+import type { Playhead } from "./playhead";
 import { quaternionAt } from "./quantities";
 import { RunCanvas, type Place, type RunPicture } from "./RunCanvas";
 import { KeyCap, SHORTCUTS, useShortcuts } from "./shortcuts";
 import { standAt, ViewControls, type Controls } from "./Scene";
 import { boxFraming } from "./Structure";
-import type { Run } from "./run";
+import { poseAt, type Run } from "./run";
 import { threePoint } from "./view";
 
 /**
- * Where each frame of `run` is drawn in its first wing's KA frame, where the run logs that
- * wing's pose: origin at the wing's origin, x from the leading edge back, y along the span,
- * z up.
+ * Where `run` is drawn at a frame, which may lie between two, in its first wing's KA frame,
+ * where the run logs that wing's pose: origin at the wing's origin, x from the leading edge
+ * back, y along the span, z up.
  */
 export function bodyPlaces(run: Run): ((frame: number) => Place) | undefined {
   const orientation = quaternionAt(run);
   if (!orientation || run.frames[0].wings.length === 0) return undefined;
-  return (frame) => {
+  const turnedBack = (frame: number) => {
     const [w, x, y, z] = orientation(frame);
     const axis = threePoint([x, y, z]);
-    const quaternion = new THREE.Quaternion(axis.x, axis.y, axis.z, w).normalize().conjugate();
-    const [east, north, up] = run.frames[frame].wings;
+    return new THREE.Quaternion(axis.x, axis.y, axis.z, w).normalize().conjugate();
+  };
+  return (frame) => {
+    const whole = Math.floor(frame);
+    const quaternion = turnedBack(whole);
+    if (whole < frame) quaternion.slerp(turnedBack(whole + 1), frame - whole);
+    const [east, north, up] = poseAt(run, frame).wings;
     const position = threePoint([east, north, up]).applyQuaternion(quaternion).negate();
     return { position, quaternion };
   };
@@ -104,6 +110,7 @@ function FrontCamera({ centre, span, reset, onMoved }: {
 export interface BodyViewProps {
   /** What the world view draws. */
   picture: RunPicture;
+  playhead: Playhead;
   /** Where each frame is drawn, as `bodyPlaces` gives it. */
   places: (frame: number) => Place;
   /** How the view's card is drawn. */
@@ -119,23 +126,32 @@ export interface BodyViewProps {
 }
 
 /** The world view's `picture` with the kite held still in its own frame, seen from ahead. */
-export function BodyView({ picture, places, card, resettable, shortcuts, keys, children }: BodyViewProps) {
-  const { now, theme, frame } = picture;
+export function BodyView({
+  picture,
+  playhead,
+  places,
+  card,
+  resettable,
+  shortcuts,
+  keys,
+  children,
+}: BodyViewProps) {
+  const { now, theme } = picture;
   const { run } = now;
   const [reset, setReset] = useState(0);
   const [moved, setMoved] = useState(false);
   const resetView = () => setReset(reset + 1);
   useShortcuts(shortcuts && resettable, { [SHORTCUTS.resetBody]: resetView });
   const { centre, span } = useMemo(() => kiteAndBridle(run, places(0)), [run, places]);
-  const place = useMemo(() => places(frame), [places, frame]);
   return (
     <div style={{ ...placeStyle, ...card }}>
       <RunCanvas
         picture={picture}
-        place={place}
+        playhead={playhead}
+        places={places}
         onDoubleClick={resettable ? resetView : undefined}
       >
-        <FrontCamera centre={centre} span={span} reset={reset} onMoved={setMoved} />
+        {() => <FrontCamera centre={centre} span={span} reset={reset} onMoved={setMoved} />}
       </RunCanvas>
       <div style={{ ...labelStyle(theme), ...titleStyle }}>body frame</div>
       {children}

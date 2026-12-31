@@ -1,5 +1,10 @@
 type NumberArray = Float32Array | Float64Array;
 
+/** The numbers `share` of the way from `before` to `after`, of the same length. */
+export function blend<T extends NumberArray>(before: T, after: T, share: number): T {
+  return before.map((value, i) => value + share * (after[i] - value)) as T;
+}
+
 /** A typed array that grows at its end, `width` numbers per entry. */
 export class GrowingArray<T extends NumberArray = Float64Array> {
   private buffer: T;
@@ -22,9 +27,11 @@ export class GrowingArray<T extends NumberArray = Float64Array> {
     return this.buffer.subarray(0, this.filled * this.width) as T;
   }
 
-  /** Entry `index`, `width` numbers. */
+  /** Entry `index`, `width` numbers, blended from two entries where it lies between them. */
   entry(index: number): T {
-    return this.buffer.subarray(index * this.width, (index + 1) * this.width) as T;
+    const whole = Math.floor(index);
+    const entry = this.buffer.subarray(whole * this.width, (whole + 1) * this.width) as T;
+    return whole === index ? entry : blend(entry, this.entry(whole + 1), index - whole);
   }
 
   /** Number `slot` of entry `index`. */

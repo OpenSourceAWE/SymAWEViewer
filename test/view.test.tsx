@@ -12,7 +12,7 @@ import { TrailMaterial } from "../src/materials";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { DEFAULT_THEME } from "../src/settings";
 import { framing, pixelSize, segmentPickThreshold } from "../src/Structure";
-import { decodeRun, openRun, Run, RunColumn } from "../src/run";
+import { decodeRun, openRun, poseAt, Run, RunColumn } from "../src/run";
 import { columnValues } from "../src/topology";
 import {
   fieldOfView,
@@ -641,7 +641,7 @@ describe("the viewer's playback keys and reverse play", () => {
     await show({ data: v3, initialView: { time: 1, speed: -1, playing: true } });
     await tickAt(500);
     expect(scrubberFrame()).toBe(10);
-    expect(trailSegments()).toBe(decodeRun(v3).frames.length - 1 - 10);
+    expect(trailSegments()).toBeCloseTo(decodeRun(v3).frames.length - 1 - 10, 9);
     await tickAt(1000);
     expect(scrubberFrame()).toBe(0);
     await tickAt(1100);
@@ -972,6 +972,46 @@ describe("the scene on a phone", () => {
   });
 });
 
+/** The middle of the kite as the main view draws it [three.js axes]. */
+function kiteMiddle(): THREE.Vector3 {
+  const points = kiteDrawn(drawn.canvases[0]);
+  const sum = points.reduce((sum, point) => sum.add(point), new THREE.Vector3());
+  return sum.divideScalar(points.length);
+}
+
+describe("the picture between two frames", () => {
+  const run = decodeRun(v3);
+  const path = kitePath(run)!.values;
+  const between = threePoint(kiteAt(path, 10.5));
+
+  it("draws the kite, its trail and the camera on it halfway, at a time halfway", async () => {
+    const tick = animationFrames();
+    const views: ViewerView[] = [];
+    await show({
+      data: v3,
+      initialView: { playing: true, camera: { mode: "follow" } },
+      onViewChange: (view) => views.push(view),
+    });
+    await tick(0);
+    const offset = lensView().target.sub(threePoint(kiteAt(path, 0)));
+    await tick(525);
+    expect(kiteMiddle().distanceTo(between)).toBeLessThan(1e-3);
+    expect(lensView().target.sub(between).distanceTo(offset)).toBeLessThan(1e-3);
+    expect(trailSegments()).toBeCloseTo(10.5, 6);
+    expect(runTimes(run).values).toContain(views.at(-1)!.time);
+  });
+
+  it("turns the kite's own frame with it", () => {
+    const places = bodyPlaces(run)!;
+    const [before, halfway, after] = [10, 10.5, 11].map((frame) => places(frame));
+    const turned = before.quaternion.angleTo(after.quaternion);
+    expect(halfway.quaternion.angleTo(before.quaternion)).toBeCloseTo(turned / 2, 6);
+    expect(halfway.quaternion.angleTo(after.quaternion)).toBeCloseTo(turned / 2, 6);
+    const wing = threePoint(poseAt(run, 10.5).wings as never);
+    expect(wing.applyQuaternion(halfway.quaternion).add(halfway.position).length()).toBeLessThan(1e-4);
+  });
+});
+
 describe("the viewer on a run that is still growing", () => {
   /** `run` grown to `frames` frames while the viewer shows it. */
   async function growWhileShown(run: Run, frames: number) {
@@ -1038,6 +1078,31 @@ describe("the viewer on a run that is still growing", () => {
     expect(target().distanceTo(drawn)).toBe(0);
     await click(button("follow kite"));
     expect(views.at(-1)!.time).toBe(runTimes(run).values.at(-1));
+  });
+
+  it("glides to each new frame over the refreshes until the next, without a timeline", async () => {
+    const tick = animationFrames();
+    const run = growingV3Run(20);
+    await show({ run, settings: { controls: { timeline: false } } });
+    const path = kitePath(decodeRun(v3))!.values;
+    const reached = () => {
+      const [from, to] = [19, 20].map((frame) => threePoint(kiteAt(path, frame)));
+      return kiteMiddle().distanceTo(from) / to.distanceTo(from);
+    };
+    await tick(0);
+    await growWhileShown(run, 21);
+    expect(reached()).toBeCloseTo(0, 3);
+    const shares: number[] = [];
+    for (let now = 16; now <= 48; now += 16) {
+      await tick(now);
+      shares.push(reached());
+    }
+    expect(shares).toEqual([...shares].sort((a, b) => a - b));
+    expect(shares[0]).toBeGreaterThan(0.05);
+    expect(shares[1]).toBeGreaterThan(shares[0] + 0.05);
+    expect(shares[2]).toBeLessThan(1);
+    for (let now = 64; now <= 1000; now += 16) await tick(now);
+    expect(reached()).toBeCloseTo(1, 3);
   });
 
   it("plays on from where it was paused, though frames arrived since", async () => {

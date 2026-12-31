@@ -6,14 +6,15 @@ import { useStillOffScreen } from "./onScreen";
 import { eightBehind, reversedLoops, type Loop } from "./eights";
 import type { TrailFade } from "./materials";
 import { trailStart } from "./playback";
+import { useDrawnFrame, type Playhead } from "./playhead";
 import { kitePoints } from "./parts";
-import { arrowEnds, arrowScale, LONGEST_ARROW_SHARE, type ForceArrows } from "./quantities";
+import { arrowEnds, arrowScale, LONGEST_ARROW_SHARE, timeAt, type ForceArrows } from "./quantities";
 import { ReferenceGhost } from "./ReferenceView";
 import { Ground, Lights, sceneDepth, Trail } from "./Scene";
 import type { Controls, Theme } from "./settings";
 import { ForceArrowsView, framing, pixelSize, Structure, type StructureMarks } from "./Structure";
 import type { ColouredReference } from "./TimePanel";
-import type { Run } from "./run";
+import { poseAt, type Run } from "./run";
 import { FIELD_OF_VIEW } from "./view";
 
 /** A run and what drawing it takes. */
@@ -33,11 +34,10 @@ export interface DrawnRun {
   loops: Loop[];
 }
 
-/** What every view of a run draws at `frame`, and how. */
+/** What every view of a run draws, and how. */
 export interface RunPicture {
   now: DrawnRun;
   theme: Theme;
-  frame: number;
   /** The frame the trail was last cleared at, by a seek. */
   cleared: number;
   /** Whether the run plays backwards, so the trail lies ahead of the cursor in time. */
@@ -85,7 +85,7 @@ const LEAST_ARROW = 70;
 /** How far the arrows' length may be from the one wanted before it changes, as a share. */
 const ARROW_SLACK = 0.03;
 
-/** The arrows of `force` in `frame`, to the scale of a kite of `span` [m], or longer where they would be too small to see. */
+/** The arrows of `force` at `frame`, to the scale of a kite of `span` [m], or longer where they would be too small to see. */
 export function RunArrows({ run, force, frame, span, theme }: {
   run: Run;
   force: ForceArrows;
@@ -95,7 +95,7 @@ export function RunArrows({ run, force, frame, span, theme }: {
 }) {
   const group = useRef<THREE.Group>(null);
   const [stretch, setStretch] = useState(1);
-  const kite = useMemo(() => framing(run.frames[frame], kitePoints(run)).centre, [run, frame]);
+  const kite = useMemo(() => framing(poseAt(run, frame), kitePoints(run)).centre, [run, frame]);
   useFrame(({ camera, size }) => {
     const distance = camera.position.distanceTo(group.current!.localToWorld(kite.clone()));
     const least = LEAST_ARROW * pixelSize(camera, distance, size.height);
@@ -115,7 +115,7 @@ export function RunArrows({ run, force, frame, span, theme }: {
 }
 
 /**
- * How the trail of a kite in `frame` fades: full strength over the last eight, or the one
+ * How the trail of a kite at `frame` fades: full strength over the last eight, or the one
  * ahead playing `backwards`, then over half as much again down to `faded` of it.
  */
 function trailFade(
@@ -144,23 +144,29 @@ export function canvasProps({ theme, now }: RunPicture, projection: Controls["pr
 }
 
 /**
- * What a canvas holds to draw a run at one frame, moved by `place` where given: sky, ground,
- * structure, force arrows, trail and references.
+ * What a canvas holds to draw a run at `frame`, which may lie between two, moved by `place`
+ * where given: sky, ground, structure, force arrows, trail and references.
  */
-export function RunScene({ picture, place }: { picture: RunPicture; place?: Place }) {
-  const { now, theme, frame, cleared, backwards, marks, shownForces, references } = picture;
+export function RunScene({ picture, frame, place }: {
+  picture: RunPicture;
+  frame: number;
+  place?: Place;
+}) {
+  const { now, theme, cleared, backwards, marks, shownForces, references } = picture;
   const { scene } = theme;
   const { run, span, kiteSpan, times, path } = now;
   const { seconds } = scene.trail;
-  const trailFrom = trailStart(times, cleared, frame, seconds, backwards);
-  const trailUntil = seconds === null ? (backwards ? 0 : times.length - 1) : frame;
+  const [before, after] = [Math.floor(frame), Math.ceil(frame)];
+  const [passed, next, end] = backwards ? [after, before, 0] : [before, after, times.length - 1];
+  const trailFrom = trailStart(times, cleared, passed, seconds, backwards);
+  const pose = useMemo(() => poseAt(run, frame), [run, frame]);
   return (
     <>
       <color attach="background" args={[scene.sky]} />
       {scene.fog && <fog attach="fog" args={[scene.sky, scene.fog.near, scene.fog.far]} />}
       <Lights scene={scene} />
       <Placed place={place}>
-        <Structure run={run} frame={run.frames[frame]} theme={theme} {...marks} />
+        <Structure run={run} frame={pose} theme={theme} {...marks} />
         {now.arrows
           .filter(({ key }) => shownForces[key])
           .map((force) => (
@@ -170,7 +176,7 @@ export function RunScene({ picture, place }: { picture: RunPicture; place?: Plac
           <Trail
             path={path}
             from={trailFrom}
-            until={trailUntil}
+            until={seconds === null ? end : next}
             to={frame}
             fade={trailFade(now, frame, backwards, scene.trail.faded)}
             color={scene.trail.colour}
@@ -182,7 +188,7 @@ export function RunScene({ picture, place }: { picture: RunPicture; place?: Plac
             key={reference.name}
             reference={reference}
             colour={colour}
-            time={times[frame]}
+            time={timeAt(times, frame)}
             theme={theme}
             kiteSpan={kiteSpan}
           />
@@ -194,18 +200,21 @@ export function RunScene({ picture, place }: { picture: RunPicture; place?: Plac
 }
 
 /**
- * The 3D picture of a run at one frame, moved by `place` where given. `children` stay unmoved,
- * such as the camera's controls. It is drawn when it changes, and stands still while it is off
- * the screen.
+ * The 3D picture of a run where `playhead` stands, moved by what `places` gives for that frame.
+ * `children` give what stays unmoved, such as the camera's controls. It is drawn when it
+ * changes, and stands still while it is off the screen.
  */
-export function RunCanvas({ picture, place, projection = "perspective", onDoubleClick, children }: {
+export function RunCanvas({ picture, playhead, places, projection = "perspective", onDoubleClick, children }: {
   picture: RunPicture;
-  place?: Place;
+  playhead: Playhead;
+  places?: (frame: number) => Place;
   projection?: Controls["projection"];
   /** Called on a double-click; none to ignore it. */
   onDoubleClick?: () => void;
-  children: ReactNode;
+  children: (frame: number) => ReactNode;
 }) {
+  const frame = useDrawnFrame(playhead);
+  const place = useMemo(() => places?.(frame), [places, frame]);
   const [canvas, still] = useStillOffScreen<HTMLCanvasElement>();
   return still(
     <Canvas
@@ -216,8 +225,8 @@ export function RunCanvas({ picture, place, projection = "perspective", onDouble
       {...canvasProps(picture, projection)}
       onDoubleClick={onDoubleClick}
     >
-      <RunScene picture={picture} place={place} />
-      {children}
+      <RunScene picture={picture} frame={frame} place={place} />
+      {children(frame)}
     </Canvas>,
   );
 }

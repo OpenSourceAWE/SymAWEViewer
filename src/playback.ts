@@ -1,4 +1,5 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { Playhead } from "./playhead";
 import { nearestFrame } from "./quantities";
 
 /** The playback speeds offered, as multiples of real time, slowest backwards first. */
@@ -68,6 +69,10 @@ interface PlaybackOptions {
   times: Float64Array;
   /** Whether every frame has arrived; playback holds at the newest frame until then. */
   complete: boolean;
+  /** Whether the time cursor stays on the newest frame, playing or not. */
+  live: boolean;
+  /** Whether the picture stands still, whatever plays or arrives. */
+  still: boolean;
   frame: number;
   playing: boolean;
   /** Multiple of real time; negative plays backwards. */
@@ -78,40 +83,65 @@ interface PlaybackOptions {
 
 /**
  * Moves the time cursor through `times` at `speed` times real time while `playing`,
- * backwards where `speed` is negative. Playing on at the newest frame of a run still
- * growing, it stays at the newest frame as more arrive.
+ * backwards where `speed` is negative, and gives where the picture is drawn: at the time
+ * played, between two frames. Playing on at the newest frame of a run still growing, the
+ * cursor stays at the newest frame as more arrive and the picture glides after it.
  */
-export function usePlayback({ times, complete, frame, playing, speed, onFrame }: PlaybackOptions) {
-  const clock = useRef({ time: times[frame], frame, newest: frame === times.length - 1 });
-  if (clock.current.frame !== frame) {
-    clock.current = { time: times[frame], frame, newest: frame === times.length - 1 };
+export function usePlayback(options: PlaybackOptions): Playhead {
+  const { times, live, still, frame, playing } = options;
+  const [playhead] = useState(() => new Playhead(times, times[frame]));
+  const newest = times.length - 1;
+  const cursor = useRef({ frame, following: frame === newest });
+  if (cursor.current.frame !== frame) {
+    cursor.current = { frame, following: frame === newest };
+    if (!live) playhead.place(times, times[frame]);
   }
-  const latest = useRef({ times, complete, speed, onFrame });
-  latest.current = { times, complete, speed, onFrame };
+  const latest = useRef(options);
+  latest.current = options;
+  const wake = useRef(() => {});
 
   useEffect(() => {
-    if (!playing) return;
-    clock.current.newest = clock.current.frame === latest.current.times.length - 1;
+    if (still) return;
     let request = 0;
-    let last = performance.now();
+    let last = 0;
     const tick = (now: number) => {
-      const { times, complete, speed, onFrame } = latest.current;
-      const step = ((now - last) / 1000) * speed;
+      const { times, complete, live, playing, speed, onFrame } = latest.current;
+      const elapsed = Math.max(now - last, 0) / 1000;
       last = now;
-      const before = clock.current;
       const newest = times.length - 1;
-      const time =
-        before.newest && !complete && step >= 0
-          ? times[newest]
-          : advanceTime(times, before.time, step, complete);
-      const next = nearestFrame(times, time);
-      clock.current = { time, frame: next, newest: next === newest };
-      if (next !== before.frame) onFrame(next, (time - before.time) * step < 0);
+      const { frame, following } = cursor.current;
+      const follows = live || (following && speed > 0 && !(complete && playing));
+      if (follows) {
+        const next = live || playing ? newest : frame;
+        playhead.follow(times, times[next], elapsed, now / 1000);
+        cursor.current.frame = next;
+        if (!live && next !== frame) onFrame(next, false);
+      } else if (playing) {
+        const step = elapsed * speed;
+        const before = playhead.time;
+        playhead.moveTo(times, advanceTime(times, before, step, complete));
+        const next = nearestFrame(times, playhead.time);
+        cursor.current = { frame: next, following: next === newest };
+        if (next !== frame) onFrame(next, (playhead.time - before) * step < 0);
+      }
+      const settled = !follows || playhead.time === times[cursor.current.frame];
+      request = settled && (live || !playing) ? 0 : requestAnimationFrame(tick);
+    };
+    wake.current = () => {
+      if (request) return;
+      last = performance.now();
       request = requestAnimationFrame(tick);
     };
-    request = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(request);
+    return () => {
+      wake.current = () => {};
+      cancelAnimationFrame(request);
+    };
+  }, [still, playhead]);
+  useEffect(() => {
+    if (playing) cursor.current.following = cursor.current.frame === latest.current.times.length - 1;
   }, [playing]);
+  useEffect(() => wake.current(), [still, playing, live, newest]);
+  return playhead;
 }
 
 /** What the playback keys do; a key whose action is left out is left to the page. */
