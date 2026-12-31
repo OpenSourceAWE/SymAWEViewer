@@ -178,7 +178,9 @@ A box over the 3D view colours the lines and draws the forces a run carries, at 
   - **drag**, the mean of `point_drag` at its two ends [N].
 
   Any other scale runs from the run's lowest value, not below zero, to the value 98 % of the run's values stay under, both as far as the run has arrived, so a few extreme lines cannot leave every other one the same colour; anything above saturates. A negative value, such as a compressed line, takes the compression colours down to minus the top of the scale. The legend gives the scale and the range the run really reaches. A segment of a tether a winch reels is unstretched at an even share of the winch's `l_tether`, so its strain does not grow as the tether reels out; any other segment is unstretched at its `rest_length`. The settings' `controls.line_colours` lists which of these the box offers.
-- **Aero and drag force arrows** start at each slot of `aero_force_*` or `drag_force_*` holding a force. All arrows of a run share one length per newton, so they can be compared with each other and across frames, and the legend names the longest of each. The longest arrow of the run is half the kite's span, and the arrows are thin lines with small heads, so the kite stays readable under them however long its tether.
+- **Aero and drag force arrows** start at each slot of `aero_force_*` or `drag_force_*` holding a force. The arrows of each force share one length per newton, so they can be compared across the kite and across frames, and the legend names the longest of each. Aero and drag have a scale of their own, as drag is often a small part of the lift. The longest is half the kite's span, or longer from so far away that it would be under 70 px on screen.
+
+The settings' `theme.structure.inflated` draws a wing with spanwise stations as an inflated kite: a tapered leading edge tube, a strut at each station and an arched canopy, in the colours of `tube` and `canopy`, in place of its points, segments and flat faces.
 
 The settings' `theme.forces` colours them and sets the arrows' line width. A line colour scale runs from `unloaded` at its bottom through the `tension` colours to its top, and below zero through the `compression` colours.
 
@@ -262,7 +264,7 @@ The same data is yours to draw in your own layout:
 | `lineGrades.get(id)` | one grade of every segment in each frame, with its scale so far |
 | `lineColors(values, scale, colours)` | one frame of a grade as segment colours, for `Structure`'s `segmentColors` |
 | `runForces(run)` | the force arrows a run's columns can draw |
-| `arrowScale(arrows, span)` | the metres per newton of a run's arrows, for `arrowEnds`, from the kite's `span` |
+| `arrowScale(force, span)` | the metres per newton of one force's arrows, for `arrowEnds`, from the kite's `span` |
 | `arrowEnds(run, arrows, frame, scale)` | one frame's arrows, for `ForceArrowsView` |
 | `ForceArrowsView` | arrows between `ends` in `color`: shafts `width` px wide, heads sized to the kite's `span` |
 | `ForceControls`, `NO_FORCES_SHOWN` | the line colour choice and arrow toggles with their legends, and no arrows |
@@ -283,15 +285,29 @@ A run of more than one frame starts playing as soon as it loads, at real time, a
 
 Behind the kite runs a trail of its path, the mean of the points of its spanwise stations, its bodies and its canopy faces, over the whole flight played so far: before the cursor, or after it while the run plays backwards. The settings' `theme.scene.trail.seconds` shortens it to that many seconds; such a trail is cleared by a seek, an arrow step or turning the direction round, and grows again from there.
 
-A run opens on the whole flight: the camera stands still, looking towards +x +y and down, framing the first frame and every place the kite flies through, and "whole flight" returns it there. "follow kite" moves the camera beside the kite, towards the ground station at four kite spans with the tether leading down from it, and carries it along by the kite's every step, so the kite stays where you orbit or pan it to; pressed again it lets go, leaving the camera where it stands. A host's `initialView` of `{ camera: { mode: "follow" } }` opens that way. "reset view", greyed while the camera is where it started, and a double-click on the scene put it back there: where the run opened in the camera's mode, or that mode's opening camera. Scrolling zooms towards what is under the pointer, and the camera never orbits to straight under its target. A view narrower than it is tall widens the field of view to see as far across as a square one. The camera's mode and position are part of the [view](#the-view). On a touch screen a sideways drag orbits, a pinch zooms and two fingers pan, in this view and the kite's own, while a vertical swipe scrolls the page, so the canvas never traps it.
+A run opens on the whole flight: the camera stands still, looking towards +x +y and down, framing the first frame and every place the kite flies through, and "whole flight" returns it there. The settings' `controls.whole_flight: along_x` looks along +x at the middle of the kite's path instead. A free camera that a host places by position in `initialView` is what "whole flight" returns to instead. "follow kite" moves the camera beside the kite, towards the ground station at four kite spans with the tether leading down from it, and carries it along by the kite's every step, so the kite stays where you orbit or pan it to; pressed again it lets go, leaving the camera where it stands. A host's `initialView` of `{ camera: { mode: "follow" } }` opens that way. "reset view", greyed while the camera is where it started, and a double-click on the scene put it back there: where the run opened in the camera's mode, or that mode's opening camera. Scrolling zooms towards what is under the pointer, and the camera never orbits to straight under its target. A view narrower than it is tall widens the field of view to see as far across as a square one. The camera's mode and position are part of the [view](#the-view). On a touch screen a sideways drag orbits, a pinch zooms and two fingers pan, in this view and the kite's own, while a vertical swipe scrolls the page, so the canvas never traps it.
 
 Beside the scene a second view shows the same 3D picture in the kite's own frame: the KA frame of its first wing, origin at the wing's origin, x from the leading edge back, y along the span and z from the bridle up. The kite stands still there while it flies, seen from ahead, so only its deformation moves and the bridle and canopy can be read through a figure eight, while the ground and the trail turn around it. All the scene draws is drawn here too, such as force arrows, line colours, references and the selected part, and only the camera is its own, with its own orbit and "reset view". On a screen narrower than 720 px it stacks under the scene only once "body frame", under the scrubber, asks for it, so a phone keeps its height for the scene. It needs the wing's orientation and origin in the log (`Qw`…`Qz` and the origin slots); the settings' `controls.body_view` turns it off.
+
+The settings' `controls.projection: orthographic` draws the world view without perspective, so distance does not make the kite smaller. A host draws its own lines there with `guides`, such as the path a kite should fly:
+
+```tsx
+<SymAWEViewer
+  run={run}
+  settings={{ controls: { projection: "orthographic" } }}
+  guides={[{ points: [[100, -40, 60], [100, 40, 60]], colour: "#2b6cb0", width: 2, dash: 4 }]}
+/>
+```
+
+Points are in metres in the run's world frame, `width` is in pixels and `dash`, for a dashed line, is in metres.
+
+With the settings' `controls.shortcuts` on, F follows the kite, G shows the whole flight, V and B reset the two views, L goes to the next line colour, and X and C switch the aero and drag force arrows. Each letter is printed on its control where the page has a mouse. They work anywhere on the page, but not in a text field. The CSS variable `--symawe-views-height` on an element around the viewer sets the height of the 3D views, for a page with a bar fixed over them.
 
 With the settings' `controls.readout` on, a readout in the corner gives kite speed [m/s], height [m], the force of all winches together [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the run's `height` column or else the kite's mean z, is also a quantity the panels can show.
 
 The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed` behind a toggle above the scrubber, or `hidden` for the scrubber and play controls alone, which leaves a phone screen to the 3D view. A one-frame run's table follows the same setting, and `hidden` leaves it out.
 
-A run that is still growing plays from its first frame and holds at its newest rather than looping; while it plays there, it moves on with each frame that arrives. Its whole flight is not known yet, so it opens following the kite, or on its first frame where it has no kite, and "whole flight" frames what has arrived so far. Once the run ends it loops like any other.
+A run that is still growing plays from its first frame and holds at its newest rather than looping; while it plays there, it moves on with each frame that arrives. Its whole flight is not known yet, so it opens following the kite, or on its first frame where it has no kite, and "whole flight" frames what has arrived so far. Once the run ends it loops like any other. A live simulation has nothing to play back: the settings' `controls.timeline: false` leaves out the clock, the scrubber, the play and speed controls, their keys and seeking on a panel, and keeps the cursor on the newest frame.
 
 `kitePath(run)` gives the kite's mean position per frame and `kitePoints(run)` the points it averages. `advanceTime`, `trailStart`, `stepFrame`, `nextSpeed`, `SPEEDS` and `STEP_SECONDS` are the playback rules, for a host driving its own clock through the view's `time`.
 

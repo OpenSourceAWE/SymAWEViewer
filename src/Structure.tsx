@@ -26,6 +26,7 @@ import {
   type PointPick,
   type SegmentRole,
 } from "./parts";
+import { inflatedWing, partsBeside } from "./inflated";
 import { DEFAULT_THEME, type ForceColours, type Theme } from "./settings";
 import {
   canopyPositions,
@@ -340,14 +341,16 @@ function pointPart(run: Run, index: number): Part {
     : { kind: "winch", name: columnValues<string>(winches, "name")[winch] };
 }
 
-/** A geometry at flat `positions`, its bounds moving with them. */
-function PositionsGeometry({ positions }: { positions: Float32Array }) {
+/** A geometry at flat `positions`, its bounds moving with them, with flat `colors` where given. */
+function PositionsGeometry({ positions, colors }: { positions: Float32Array; colors?: Float32Array }) {
   const geometry = useRef<THREE.BufferGeometry>(null);
   const attribute = useMemo(() => new THREE.BufferAttribute(positions, 3), [positions]);
+  const color = useMemo(() => colors && new THREE.BufferAttribute(colors, 3), [colors]);
   useLayoutEffect(() => geometry.current!.computeBoundingSphere(), [attribute]);
   return (
     <bufferGeometry ref={geometry}>
       <primitive attach="attributes-position" object={attribute} />
+      {color && <primitive attach="attributes-color" object={color} />}
     </bufferGeometry>
   );
 }
@@ -429,24 +432,26 @@ function PointsView({
   );
 }
 
-/** See-through triangles between flat `positions`, such as a canopy's; nothing without one. */
+/** Triangles between flat `positions`, such as a canopy's, in one colour or that of each corner; nothing without one. */
 function Canopy({ positions, color, theme, drawn, ...faces }: {
   positions: Float32Array;
-  color: string;
+  color: string | Float32Array;
   theme: Theme;
   /** Set to the drawn triangles, to cast a ray at. */
   drawn?: RefObject<THREE.Mesh | null>;
 } & PointerHandlers) {
   if (positions.length === 0) return null;
+  const opacity = theme.structure.canopy_opacity;
   return (
     <mesh key={positions.length} ref={drawn} {...faces}>
-      <PositionsGeometry positions={positions} />
+      <PositionsGeometry positions={positions} colors={typeof color === "string" ? undefined : color} />
       <meshBasicMaterial
-        color={color}
+        color={typeof color === "string" ? color : undefined}
+        vertexColors={typeof color !== "string"}
         side={THREE.DoubleSide}
-        transparent
-        opacity={theme.structure.canopy_opacity}
-        depthWrite={false}
+        transparent={opacity < 1}
+        opacity={opacity}
+        depthWrite={opacity === 1}
       />
     </mesh>
   );
@@ -590,7 +595,14 @@ export function Structure({
     [markedEnds, colors.selected, drawnColors, markedSegments],
   );
 
-  const points = useMemo(() => pointPositions(frame), [frame]);
+  const { inflated } = colors;
+  const wing = useMemo(
+    () => (inflated ? inflatedWing(run, frame, colors, inflated) : null),
+    [run, frame, colors, inflated],
+  );
+  /** The rows of the points and segments drawn: all but those an inflated wing is drawn over. */
+  const shown = useMemo(() => partsBeside(run, inflated !== null), [run, inflated]);
+  const points = useMemo(() => pointPositions(frame, shown.points), [frame, shown]);
   const markedPoints = useMemo(
     () => marked.flatMap((part) => partPoints(run, part)),
     [run, markedKey],
@@ -605,8 +617,10 @@ export function Structure({
   );
   const groupedPositions = useMemo(() => pointPositions(frame, grouped), [frame, grouped]);
 
-  const canopy = useMemo(() => canopyPositions(run, frame), [run, frame]);
-  const faceWings = useMemo(() => canopyWings(run), [run]);
+  const flat = useMemo(() => canopyPositions(run, frame), [run, frame]);
+  const flatWings = useMemo(() => canopyWings(run), [run]);
+  const canopy = wing?.canopy.positions ?? flat;
+  const faceWings = wing?.wings ?? flatWings;
   const anchors = useMemo(() => anchorPoints(run.topology), [run]);
   const names = useMemo(
     () => ({
@@ -626,10 +640,11 @@ export function Structure({
     const drawn = [pointsDrawn.current!, segmentsDrawn.current!];
     const hit = nearestHit(raycaster.intersectObjects(drawn, false), camera, size.height);
     if (hit?.index !== undefined) {
-      return { part: { kind: "point", name: names.points[hit.index] }, index: hit.index };
+      const index = shown.points[hit.index];
+      return { part: { kind: "point", name: names.points[index] }, index };
     }
     if (hit?.faceIndex != null) {
-      return { part: { kind: "segment", name: names.segments[hit.faceIndex] } };
+      return { part: { kind: "segment", name: names.segments[shown.segments[hit.faceIndex]] } };
     }
     const face = canopyDrawn.current && raycaster.intersectObject(canopyDrawn.current)[0];
     const name = face?.faceIndex != null ? faceWings[face.faceIndex] : undefined;
@@ -657,8 +672,8 @@ export function Structure({
   return (
     <group ref={root} rotation={Z_UP_TO_Y_UP}>
       <WideSegments
-        ends={segments}
-        colors={drawnColors}
+        ends={useMemo(() => segmentEnds(segments, shown.segments), [segments, shown])}
+        colors={useMemo(() => segmentEnds(drawnColors, shown.segments), [drawnColors, shown])}
         width={line_width}
         drawn={segmentsDrawn}
         {...pointed}
@@ -670,9 +685,15 @@ export function Structure({
         renderOrder={1}
       />
       <Tubes run={run} frame={frame} theme={theme} />
+      {wing && (
+        <mesh>
+          <PositionsGeometry positions={wing.tubes.positions} colors={wing.tubes.colors} />
+          <meshBasicMaterial vertexColors side={THREE.DoubleSide} />
+        </mesh>
+      )}
       <Canopy
         positions={canopy}
-        color={colors.canopy}
+        color={wing?.canopy.colors ?? colors.canopy}
         theme={theme}
         drawn={canopyDrawn}
         {...pointed}

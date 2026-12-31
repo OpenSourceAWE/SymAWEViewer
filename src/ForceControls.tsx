@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { boxStyle, buttonStyle, labelStyle, selectStyle, themeBorder, themeFont } from "./chrome";
 import { gradeLabel, type LineGrade, type LineGradeId } from "./lines";
 import type { ForceArrows } from "./quantities";
+import { KeyCap, SHORTCUTS } from "./shortcuts";
 import { DEFAULT_THEME, type ForceColours, type Theme } from "./settings";
 
 /** Which of a run's force arrows are drawn. */
@@ -25,6 +26,8 @@ export interface ForceControlsProps {
   theme?: Theme;
   /** Whether the box folds to a button until opened, as on a narrow viewer. */
   folded?: boolean;
+  /** Whether the key of each control is printed on it. */
+  keys?: boolean;
   onLines: (grade: LineGradeId | null) => void;
   onChange: (shown: ForcesShown) => void;
 }
@@ -63,17 +66,21 @@ interface ToggleProps {
   label: string;
   checked: boolean;
   theme: Theme;
+  shortcut?: string;
   onChange: (checked: boolean) => void;
   /** Drawn before the label while checked. */
   children?: ReactNode;
 }
 
-function Toggle({ label, checked, theme, onChange, children }: ToggleProps) {
+function Toggle({ label, checked, theme, shortcut, onChange, children }: ToggleProps) {
   return (
     <div style={rowStyle}>
       {checked && children}
       <label style={{ ...rowStyle, ...labelStyle(theme), cursor: "pointer" }}>
-        {label}
+        <span>
+          {label}
+          <KeyCap name={shortcut} />
+        </span>
         <input
           type="checkbox"
           checked={checked}
@@ -131,16 +138,20 @@ function LineLegend({ grade, theme }: { grade: LineGrade; theme: Theme }) {
 }
 
 /** A choice of what colours the lines among `grades`, with the legend of the one chosen. */
-function LineChoice({ grades, lines, theme, onLines }: {
+function LineChoice({ grades, lines, theme, shortcut, onLines }: {
   grades: LineGradeId[];
   lines: LineGrade | null;
   theme: Theme;
+  shortcut?: string;
   onLines: (grade: LineGradeId | null) => void;
 }) {
   return (
     <>
       <label style={{ ...rowStyle, ...labelStyle(theme) }}>
-        colour lines by
+        <span>
+          colour lines by
+          <KeyCap name={shortcut} />
+        </span>
         <select
           value={lines?.id ?? ""}
           onChange={(event) => onLines((event.target.value || null) as LineGradeId | null)}
@@ -170,6 +181,7 @@ export function ForceControls({
   shown,
   theme = DEFAULT_THEME,
   folded = false,
+  keys = false,
   onLines,
   onChange,
 }: ForceControlsProps) {
@@ -177,7 +189,13 @@ export function ForceControls({
   const choices = (
     <>
       {grades.length > 0 && (
-        <LineChoice grades={grades} lines={lines} theme={theme} onLines={onLines} />
+        <LineChoice
+          grades={grades}
+          lines={lines}
+          theme={theme}
+          shortcut={keys ? SHORTCUTS.lines : undefined}
+          onLines={onLines}
+        />
       )}
       {arrows.map(({ key, label, largest }) => (
         <Toggle
@@ -185,6 +203,7 @@ export function ForceControls({
           label={label}
           checked={shown[key]}
           theme={theme}
+          shortcut={keys ? SHORTCUTS[key] : undefined}
           onChange={(checked) => onChange({ ...shown, [key]: checked })}
         >
           <span>

@@ -39,6 +39,12 @@ definitions:
     minimum: 0
     maximum: 1
 
+  chordShare:
+    description: A length over a wing's chord.
+    type: number
+    minimum: 0
+    maximum: 0.5
+
   pixels:
     description: A width on screen [px].
     type: number
@@ -232,6 +238,24 @@ definitions:
           canopy_opacity:
             description: Opacity of the canopy faces.
             $ref: "#/definitions/opacity"
+          inflated:
+            title: InflatedWing
+            description: Draws each wing as an inflated one, by its spanwise stations; null for its segments, points and canopy faces.
+            type: [object, "null"]
+            additionalProperties: false
+            properties:
+              leading_edge:
+                description: Diameter of the leading edge tube over the chord at each station.
+                $ref: "#/definitions/chordShare"
+              strut:
+                description: Diameter of a strut over its chord, where it meets the leading edge.
+                $ref: "#/definitions/chordShare"
+              camber:
+                description: How far the canopy arches above the chord, over the chord.
+                $ref: "#/definitions/chordShare"
+              tips:
+                description: Colour of the canopy's outermost panels; null for that of the others.
+                $ref: "#/definitions/optionalColour"
           point:
             description: The structure's points.
             $ref: "#/definitions/colour"
@@ -314,6 +338,9 @@ definitions:
     type: object
     additionalProperties: false
     properties:
+      timeline:
+        description: The time cursor's clock and scrubber, the play and speed controls beside them, seeking on a panel and the playback keys; without it the cursor stays on the newest frame.
+        type: boolean
       play:
         description: The play/pause button, and Space toggling it; without it a run stands still.
         type: boolean
@@ -322,6 +349,15 @@ definitions:
         type: boolean
       follow:
         description: The switches carrying the camera along with the kite and standing it over the whole flight.
+        type: boolean
+      whole_flight:
+        description: "How the camera looks at the whole flight. corner: towards +x +y, down on its middle; along_x: along +x, at the middle of the kite's path."
+        enum: [corner, along_x]
+      projection:
+        description: "How the scene is drawn. perspective: smaller the further away; orthographic: to one scale at any distance."
+        enum: [perspective, orthographic]
+      shortcuts:
+        description: Letters that work the camera's buttons, the force arrows and the list colouring the lines from anywhere on the page, each printed on its control where there is a mouse.
         type: boolean
       reset_view:
         description: The button returning the camera to where it started, greyed while it is there, and double-click doing the same.

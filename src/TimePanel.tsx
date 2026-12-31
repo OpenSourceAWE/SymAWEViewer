@@ -510,13 +510,14 @@ export interface TimePanelProps {
   timed?: boolean;
   /** The frame the cursor stands at. */
   frame: number;
-  onSeek: (frame: number) => void;
+  /** Called with the frame clicked or dragged to; without it the panel only reads. */
+  onSeek?: (frame: number) => void;
   onRemove?: () => void;
   /** The default theme where not given. */
   theme?: Theme;
 }
 
-/** One 2D plot over time: click or drag to seek, hover to read a frame off it. */
+/** One 2D plot over time: click or drag to seek, where `onSeek` is given, and hover to read. */
 export function TimePanel({
   quantities: given,
   times,
@@ -594,12 +595,12 @@ export function TimePanel({
         style={{ display: "block", cursor: "crosshair", touchAction: "none" }}
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
-          onSeek(frameUnder(event));
+          onSeek?.(frameUnder(event));
         }}
         onPointerMove={(event) => {
           const under = frameUnder(event);
           setHovered(under);
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) onSeek(under);
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) onSeek?.(under);
         }}
         onPointerLeave={() => setHovered(null)}
       >
@@ -843,23 +844,31 @@ export function RunPanels({
   return (
     <div style={stripStyle(theme)}>
       <div style={barStyle}>
-        {transport}
-        <span
-          data-clock
-          style={{ color: theme.text.ink, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}
-        >
-          {backwards && "◀ "}
-          {timed ? playClock(times, cursor) : `frame ${cursor} / ${times.length - 1}`}
-        </span>
-        <input
-          type="range"
-          aria-label="time"
-          min={0}
-          max={times.length - 1}
-          value={cursor}
-          onChange={(event) => onSeek(Number(event.target.value))}
-          style={{ flex: "1 1 8rem", minWidth: 0, accentColor: theme.text.accent }}
-        />
+        {controls.timeline && (
+          <>
+            {transport}
+            <span
+              data-clock
+              style={{
+                color: theme.text.ink,
+                whiteSpace: "nowrap",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {backwards && "◀ "}
+              {timed ? playClock(times, cursor) : `frame ${cursor} / ${times.length - 1}`}
+            </span>
+            <input
+              type="range"
+              aria-label="time"
+              min={0}
+              max={times.length - 1}
+              value={cursor}
+              onChange={(event) => onSeek(Number(event.target.value))}
+              style={{ flex: "1 1 8rem", minWidth: 0, accentColor: theme.text.accent }}
+            />
+          </>
+        )}
         {afterScrubber}
         {toggle}
         {showPanels && controls.add_panel && (
@@ -901,7 +910,7 @@ export function RunPanels({
                   marks={marks}
                   timed={timed}
                   frame={cursor}
-                  onSeek={onSeek}
+                  onSeek={controls.timeline ? onSeek : undefined}
                   onRemove={
                     controls.add_panel && i >= picked.length
                       ? () => removePanel(i - picked.length)

@@ -180,8 +180,8 @@ const PREFIXES = [
 /** Air density the aero coefficients are referred to [kg/m³], ISA at sea level. */
 const AIR_DENSITY = 1.225;
 
-/** The longest force arrow of a run, as a share of the kite's span. */
-const LONGEST_ARROW_SHARE = 0.5;
+/** The longest arrow of a force in a run, as a share of the kite's span. */
+export const LONGEST_ARROW_SHARE = 0.5;
 
 /** The columns of a force held per slot of a frame, each drawn as arrows. */
 const ARROW_COLUMNS = [
@@ -622,13 +622,9 @@ export function runQuantities(run: Run, openPanels: string[][] = OPEN_PANELS): Q
   return informativeQuantities(candidateQuantities(run), openPanels);
 }
 
-/**
- * Metres per newton making the longest of `arrows` a fixed share of the kite's `span` [m];
- * 0 without arrows.
- */
-export function arrowScale(arrows: ForceArrows[], span: number): number {
-  if (arrows.length === 0) return 0;
-  return (span * LONGEST_ARROW_SHARE) / Math.max(...arrows.map(({ largest }) => largest));
+/** Metres per newton making the longest of `arrows` a fixed share of the kite's `span` [m]; 0 without a force. */
+export function arrowScale({ largest }: ForceArrows, span: number): number {
+  return largest > 0 ? (span * LONGEST_ARROW_SHARE) / largest : 0;
 }
 
 /**

@@ -16,11 +16,13 @@ import { ForceControls } from "./ForceControls";
 import { framing, lineColors, type StructureMarks } from "./Structure";
 import { LineGrades, type LineGradeId } from "./lines";
 import { buttonStyle, cardStyle, labelStyle, themeFont } from "./chrome";
+import { Guides, type Guide } from "./guides";
 import { Inspector } from "./Inspector";
 import { Legend } from "./Legend";
 import { useStillOffScreen } from "./onScreen";
 import { RunCanvas, type DrawnRun, type RunPicture } from "./RunCanvas";
 import { RunInfo } from "./RunInfo";
+import { SHORTCUTS, useShortcuts } from "./shortcuts";
 import { PlayButton, SpeedButtons } from "./Transport";
 import { RunPanels, useWidth } from "./TimePanel";
 import { referenceColour } from "./ReferenceView";
@@ -34,7 +36,6 @@ import {
   useTransportKeys,
 } from "./playback";
 import {
-  arrowScale,
   candidateQuantities,
   informativeQuantities,
   pumpingPower,
@@ -115,6 +116,8 @@ export interface SymAWEViewerProps {
    * their times overlap, each in the legend and switched there.
    */
   references?: Reference[];
+  /** Lines drawn in the world view, such as the path a kite is to fly. */
+  guides?: Guide[];
   className?: string;
   style?: CSSProperties;
   /** Called with each run as it opens, which with `src` or `run` may still be growing. */
@@ -124,6 +127,7 @@ export interface SymAWEViewerProps {
 }
 
 const NO_REFERENCES: Reference[] = [];
+const NO_GUIDES: Guide[] = [];
 
 /**
  * Below this viewer width [px] actions show icons alone, the legend moves under the scene,
@@ -143,9 +147,13 @@ const columnStyle: CSSProperties = { ...fill, display: "flex", flexDirection: "c
 
 /**
  * Where the host sets the viewer's height, the views take what the panels leave of it, and
- * give way before they do. Else they are this tall and the viewer grows to hold the panels.
+ * give way before they do. Else they are as tall as its `--symawe-views-height`, and the viewer
+ * grows to hold the panels.
  */
-const viewsStyle: CSSProperties = { display: "flex", flex: "1 1000 clamp(320px, 60vh, 640px)" };
+const viewsStyle: CSSProperties = {
+  display: "flex",
+  flex: "1 1000 var(--symawe-views-height, clamp(320px, 60vh, 640px))",
+};
 
 /** The least share of the viewer's height its views take, where it is not narrow. */
 const VIEWS_SHARE = "69%";
@@ -265,7 +273,7 @@ export function Toolbar({ actions, press, theme, narrow, children }: {
 }
 
 /** What the pointer and the keys do in a viewer with `controls`, a line each. */
-function helpLines(controls: Controls, fine: boolean, moving: boolean): string[] {
+function helpLines(controls: Controls, fine: boolean, seekable: boolean): string[] {
   const offered: [boolean, string][] = [
     [fine, "drag to orbit, right-drag to pan"],
     [fine, "scroll to zoom at the pointer"],
@@ -273,9 +281,9 @@ function helpLines(controls: Controls, fine: boolean, moving: boolean): string[]
     [!fine, "drag sideways to orbit, pinch to zoom, drag two fingers to pan"],
     [!fine, "swipe up or down to scroll the page"],
     [controls.inspector, `${fine ? "click" : "tap"} a line, point, anchor or wing to inspect it`],
-    [moving && fine && controls.play, "space to play or pause"],
-    [moving && fine, "left and right arrows step 1 s"],
-    [moving && fine && controls.speed, "shift with an arrow plays slower or faster"],
+    [seekable && fine && controls.play, "space to play or pause"],
+    [seekable && fine, "left and right arrows step 1 s"],
+    [seekable && fine && controls.speed, "shift with an arrow plays slower or faster"],
   ];
   return offered.flatMap(([shown, line]) => (shown ? [line] : []));
 }
@@ -319,28 +327,30 @@ interface RunNow extends DrawnRun {
   cycleMarks: number[];
   /** The names of the references the host gives. */
   references: string[];
+  /** How the camera looks at the whole flight. */
+  wholeFlight: Controls["whole_flight"];
 }
 
 /**
- * What drawing `derived`'s run needs now, showing `quantities` beside `references` and
- * offering the line colours of `lineColours` the run has so far.
+ * What drawing `derived`'s run needs now under `controls`, showing `quantities` beside
+ * `references` and offering the line colours of the controls the run has so far.
  */
 function runNow(
   derived: ReturnType<typeof derivedOf>,
   quantities: Quantity[],
   references: string[],
-  lineColours: LineGradeId[],
+  controls: Controls,
 ): RunNow {
   const arrows = derived.forces.filter(({ largest }) => largest > 0);
   return {
     ...derived,
     arrows,
-    grades: derived.lines.offered.filter((id) => lineColours.includes(id)),
+    grades: derived.lines.offered.filter((id) => controls.line_colours.includes(id)),
     quantities,
     references,
     times: derived.times.values,
     path: derived.path?.values,
-    metresPerNewton: arrowScale(arrows, derived.kiteSpan),
+    wholeFlight: controls.whole_flight,
   };
 }
 
@@ -348,6 +358,7 @@ type LoadedRunProps = Pick<
   SymAWEViewerProps,
   "view" | "initialView" | "onViewChange" | "actions"
 > & {
+  guides: Guide[];
   run: Run;
   settings: ViewerSettings;
   /** The viewer's box, where a press or focus gives it the playback keys. */
@@ -368,6 +379,7 @@ function LoadedRun({
   initialView,
   onViewChange,
   actions = [],
+  guides,
   settings,
   box,
   referenceNames,
@@ -384,7 +396,7 @@ function LoadedRun({
   const derived = useMemo(() => derivedOf(run), [run, run.complete]);
   const informative = informativeQuantities(derived.candidates, controls.open_panels);
   const quantities = useMemo(() => informative, [derived, quantityIds(informative)]);
-  const now = runNow(derived, quantities, referenceNames, controls.line_colours);
+  const now = runNow(derived, quantities, referenceNames, controls);
   const { arrows, grades, times, path } = now;
   const [openedOn] = useState(now);
   const opening = useMemo(() => openingView(openedOn, controls), [openedOn, controls]);
@@ -398,8 +410,10 @@ function LoadedRun({
   const initial = resolveView(opensOn, context, opening);
   const resolved = given === undefined ? initial : resolveView(given, context, opening);
   const asked = given === undefined ? { ...initial.view, ...changed } : resolved.view;
+  const seekable = moving && controls.timeline;
   const view: ViewerView = {
     ...asked,
+    ...(controls.timeline ? {} : { time: times[times.length - 1], playing: false, speed: 1 }),
     selection: useSame(asked.selection),
     panels: useSame(asked.panels),
     hiddenReferences: useSame(asked.hiddenReferences),
@@ -446,9 +460,9 @@ function LoadedRun({
   };
   const toggle = () => change({ playing: !latest.current.playing });
   useTransportKeys({
-    toggle: controls.play && moving ? toggle : undefined,
-    step: moving ? step : undefined,
-    speed: controls.speed && moving ? faster : undefined,
+    toggle: controls.play && seekable ? toggle : undefined,
+    step: seekable ? step : undefined,
+    speed: controls.speed && seekable ? faster : undefined,
   }, box);
   const [fine] = useState(finePointer);
   const body = useMemo(
@@ -522,6 +536,15 @@ function LoadedRun({
         onToggleReference={toggleReference}
       />
     );
+  const cycleLines = () => {
+    const choices = [null, ...grades];
+    change({ lines: choices[(choices.indexOf(latest.current.lines) + 1) % choices.length] });
+  };
+  const toggleForce = (key: keyof ViewerView["forces"]) => {
+    const { forces } = latest.current;
+    change({ forces: { ...forces, [key]: !forces[key] } });
+  };
+  const keys = controls.shortcuts && fine;
   const forceControls = controls.forces && (
     <ForceControls
       grades={grades}
@@ -530,6 +553,7 @@ function LoadedRun({
       shown={view.forces}
       theme={theme}
       folded={narrow}
+      keys={keys}
       onLines={(grade) => change({ lines: grade })}
       onChange={(shown) => change({ forces: shown })}
     />
@@ -557,28 +581,48 @@ function LoadedRun({
     references: shownReferences,
   };
   const following = view.camera.mode === "follow";
+  const followKite = () =>
+    change({
+      camera: following ? letGo(view.camera, kiteAt(path!, current)) : openingCamera(now, "follow"),
+    });
+  // Where the host says from where a run is seen at first, the whole of it is seen from there.
+  const stands = initialCamera.mode === "free" && opensOn?.camera?.position !== undefined;
+  const showWhole = () => change({ camera: stands ? initialCamera : openingCamera(now, "free") });
+  const canFollow = controls.follow && path !== undefined && moving;
+  useShortcuts(controls.shortcuts, {
+    ...(canFollow && { [SHORTCUTS.follow]: followKite, [SHORTCUTS.whole]: showWhole }),
+    ...(controls.reset_view && { [SHORTCUTS.reset]: resetCamera }),
+    ...(controls.forces && {
+      ...(grades.length > 0 && { [SHORTCUTS.lines]: cycleLines }),
+      ...Object.fromEntries(arrows.map(({ key }) => [SHORTCUTS[key], () => toggleForce(key)])),
+    }),
+  });
   const cameraButtons: GroupedButton[] = [
-    ...(controls.follow && path && moving
+    ...(canFollow
       ? [
           {
             label: "follow kite",
             pressed: following,
-            onClick: () =>
-              change({
-                camera: following
-                  ? letGo(view.camera, kiteAt(path, current))
-                  : openingCamera(now, "follow"),
-              }),
+            shortcut: keys ? SHORTCUTS.follow : undefined,
+            onClick: followKite,
           },
           {
             label: "whole flight",
             pressed: !following,
-            onClick: () => change({ camera: openingCamera(now, "free") }),
+            shortcut: keys ? SHORTCUTS.whole : undefined,
+            onClick: showWhole,
           },
         ]
       : []),
     ...(controls.reset_view
-      ? [{ label: "reset view", disabled: !moved, onClick: resetCamera }]
+      ? [
+          {
+            label: "reset view",
+            disabled: !moved,
+            shortcut: keys ? SHORTCUTS.reset : undefined,
+            onClick: resetCamera,
+          },
+        ]
       : []),
   ];
   const inspector = selected && (
@@ -610,6 +654,7 @@ function LoadedRun({
         <div style={{ ...sceneStyle, ...card }}>
           <RunCanvas
             picture={picture}
+            projection={controls.projection}
             onDoubleClick={controls.reset_view ? resetCamera : undefined}
           >
             <CameraRig
@@ -617,6 +662,7 @@ function LoadedRun({
               kite={path ? threePoint(kiteAt(path, current)) : null}
               onCamera={(camera) => change({ camera })}
             />
+            <Guides guides={guides} />
           </RunCanvas>
           {!narrow && !body && legend(false)}
           <div style={narrow ? headStyle : floatingHeadStyle}>
@@ -656,7 +702,7 @@ function LoadedRun({
           </div>
           {controls.info && (
             <div style={infoPlace}>
-              <RunInfo run={run} help={helpLines(controls, fine, moving)} theme={theme} />
+              <RunInfo run={run} help={helpLines(controls, fine, seekable)} theme={theme} />
             </div>
           )}
         </div>
@@ -666,6 +712,8 @@ function LoadedRun({
             places={body}
             card={card}
             resettable={controls.reset_view}
+            shortcuts={controls.shortcuts}
+            keys={keys}
           >
             {!narrow && legend(false)}
           </BodyView>
@@ -698,7 +746,7 @@ function LoadedRun({
         }
         afterScrubber={
           <>
-            {controls.speed && (
+            {controls.speed && controls.timeline && (
               <SpeedButtons
                 speed={view.speed}
                 onSpeed={(speed) => change({ speed })}
@@ -799,6 +847,7 @@ export function SymAWEViewer({
   fetchOptions,
   settings: source,
   references = NO_REFERENCES,
+  guides = NO_GUIDES,
   className,
   style,
   onLoad,
@@ -914,6 +963,7 @@ export function SymAWEViewer({
         box={box}
         referenceNames={references.map(({ name }) => name)}
         references={loadedReferences}
+        guides={guides}
         {...view}
       />
     </div>

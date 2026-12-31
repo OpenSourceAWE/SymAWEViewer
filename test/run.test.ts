@@ -93,7 +93,8 @@ describe("a run grown frame by frame", () => {
     expect(springOf(run)).toEqual(springOf(whole));
     const largest = (of: Run) => runForces(of).map((arrows) => arrows.largest);
     expect(largest(run)).toEqual(largest(whole));
-    expect(arrowScale(runForces(run), 3)).toBe(arrowScale(runForces(whole), 3));
+    const scales = (of: Run) => runForces(of).map((arrows) => arrowScale(arrows, 3));
+    expect(scales(run)).toEqual(scales(whole));
   });
 
   it("holds at every length what the whole run holds in those frames", () => {
