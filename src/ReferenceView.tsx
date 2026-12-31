@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import * as THREE from "three";
 import { plainButton } from "./chrome";
 import { frameAt, type LoadedReference } from "./references";
-import { Trail } from "./Scene";
+import { PathLine } from "./Scene";
 import type { StructureColours, Theme } from "./settings";
 import { Structure, Z_UP_TO_Y_UP } from "./Structure";
 import { kiteAt } from "./view";
@@ -48,13 +48,7 @@ export function ReferenceGhost({ reference, colour, time, theme, kiteSpan }: {
   const ghost = useMemo(() => ghostTheme(theme, colour), [theme, colour]);
   return (
     <>
-      <Trail
-        path={path}
-        from={0}
-        to={times.length - 1}
-        color={colour}
-        width={theme.references.width}
-      />
+      <PathLine path={path} color={colour} width={theme.references.width} />
       {frame !== undefined && drawStructure && (
         <Structure run={run} frame={run.frames[frame]} theme={ghost} />
       )}

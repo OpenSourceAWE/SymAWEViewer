@@ -9,7 +9,9 @@ import {
 import { useFrame, useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { fadingLines } from "./materials";
+import { Line2 } from "three/examples/jsm/lines/Line2.js";
+import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { fadingLines, TrailMaterial, type TrailFade } from "./materials";
 import { framePieces } from "./series";
 import type { SceneTheme } from "./settings";
 import { Z_UP_TO_Y_UP } from "./Structure";
@@ -196,48 +198,74 @@ function framesBetween(path: Float64Array, from: number, until: number): number[
 interface TrailProps {
   /** Flat path in the simulation frame. */
   path: Float64Array;
+  /** The frame it starts in. */
   from: number;
+  /** The frame the kite is in. */
   to: number;
-  /** `to` where left out. */
-  until?: number;
+  /** The frame the line is built as far as. */
+  until: number;
+  fade: TrailFade;
   color: string;
   /** [px] */
   width: number;
 }
 
 /** One line of `path` built from frame `from` to frame `until`, and drawn only to `to`. */
-function TrailPiece({ path, from, to, until, color, width }: Required<TrailProps>) {
-  const line = useRef<ComponentRef<typeof Line>>(null);
+function TrailPiece({ path, from, to, until, fade, color, width, renderOrder }: TrailProps & {
+  renderOrder: number;
+}) {
   // A path that grows is a longer view of the same buffer, whose frames so far stay the same.
-  const points = useMemo(
-    () => framesBetween(path, from, until),
+  const geometry = useMemo(
+    () => new LineGeometry().setPositions(framesBetween(path, until, from)),
     [path.buffer, path.byteOffset, from, until],
   );
-  const segments = Math.abs(to - from);
+  const material = useMemo(() => new TrailMaterial({ color, linewidth: width }), [color, width]);
+  const line = useMemo(() => new Line2(geometry, material), [geometry, material]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => material.dispose(), [material]);
+  const behind = until < from ? until - to : to - until;
+  const invalidate = useThree((state) => state.invalidate);
   useLayoutEffect(() => {
-    if (line.current) line.current.geometry.instanceCount = segments;
-  }, [points, segments]);
-  if (segments < 1) return null;
-  return <Line ref={line} points={points} color={color} lineWidth={width} />;
+    material.place(behind, fade);
+    invalidate();
+  }, [material, behind, fade, invalidate]);
+  const reached = until < from ? to < from : to > from;
+  return <primitive object={line} visible={reached} renderOrder={renderOrder} />;
 }
 
 /**
- * The kite's path from frame `from` to frame `to`, in either order. Its line is built in
- * pieces from `from` as far as `until`: where those stay put as `to` moves each piece is
- * built once, and where `until` grows only the last is built again.
+ * The path of the kite in frame `to` from frame `from` on, in either order, faded as `fade`
+ * says. Its line is built in pieces from `from` as far as `until`: where those stay put as
+ * `to` moves each piece is built once, and where `until` grows only the last is built again.
  */
-export function Trail({ from, to, until = to, ...line }: TrailProps) {
+export function Trail({ from, until, ...line }: TrailProps) {
+  const pieces = framePieces(from, until);
   return (
     <group rotation={Z_UP_TO_Y_UP}>
-      {framePieces(from, until).map(([start, end], piece) => (
+      {pieces.map(([start, end], piece) => (
         <TrailPiece
           key={piece}
           {...line}
           from={start}
-          to={THREE.MathUtils.clamp(to, Math.min(start, end), Math.max(start, end))}
           until={end}
+          // The newest first, between the grid and the rest of what is see-through.
+          renderOrder={-1 / (pieces.length - piece + 1)}
         />
       ))}
+    </group>
+  );
+}
+
+/** The whole of a flat `path` in the simulation frame, `width` px wide. */
+export function PathLine({ path, color, width }: {
+  path: Float64Array;
+  color: string;
+  width: number;
+}) {
+  const points = useMemo(() => Array.from(path), [path]);
+  return (
+    <group rotation={Z_UP_TO_Y_UP}>
+      {points.length > 3 && <Line points={points} color={color} lineWidth={width} />}
     </group>
   );
 }

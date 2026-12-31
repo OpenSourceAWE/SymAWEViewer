@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { fadingLines, roundPoints } from "../src/materials";
+import { fadingLines, roundPoints, TrailMaterial } from "../src/materials";
 
 /** The shaders three.js compiles for `material`, whose own sources are `name`'s. */
 function compiled(material: THREE.Material, name: "points" | "basic") {
@@ -35,5 +35,19 @@ describe("fadingLines", () => {
     expect(compiled(fadingLines("#505880", 1, null), "basic").fragmentShader).toBe(
       THREE.ShaderLib.basic.fragmentShader,
     );
+  });
+});
+
+describe("TrailMaterial", () => {
+  it("fades with the frames behind the kite, leaving out those ahead and drawing overlaps once", () => {
+    const trail = new TrailMaterial({ color: "#e06d2a", linewidth: 2 });
+    trail.place(-3, { full: 200, faint: 300, faded: 0.2 });
+    const values = Object.entries(trail.uniforms).map(([name, { value }]) => [name, value]);
+    expect(Object.fromEntries(values)).toMatchObject({ behind: -3, full: 200, faint: 300, faded: 0.2 });
+    expect(trail.vertexShader).toContain("uniform float behind;");
+    expect(trail.vertexShader).toContain("gl_Position = behind + float(gl_InstanceID) < 0.0");
+    expect(trail.fragmentShader).toContain("varying float vBehind;");
+    expect(trail.fragmentShader).toContain("mix(1.0, faded, smoothstep(full, faint, vBehind))");
+    expect(trail).toMatchObject({ stencilWrite: true, stencilFunc: THREE.NotEqualStencilFunc });
   });
 });

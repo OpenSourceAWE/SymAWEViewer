@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
 import type { VideoSize } from "./flightVideo";
 import { Guides, type Guide } from "./guides";
-import { canvasLens, RunScene, type RunPicture } from "./RunCanvas";
+import { canvasProps, RunScene, type RunPicture } from "./RunCanvas";
 import { CameraRig } from "./Scene";
 import type { Controls, Theme } from "./settings";
 import { kiteAt, threePoint, type CameraView } from "./view";
@@ -95,7 +95,7 @@ export const Film = memo(function Film({ scene, take, size, scale }: {
           frameloop={take.onDrawn ? "never" : "demand"}
           dpr={PIXEL_RATIO}
           resize={{ offsetSize: true }}
-          {...canvasLens(picture, projection)}
+          {...canvasProps(picture, projection)}
         >
           <RunScene picture={picture} />
           <CameraRig

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 
 /** How a structure's points look. */
 export interface PointLook {
@@ -72,4 +73,61 @@ export function fadingLines(color: string, opacity: number, fade: number | null)
   };
   material.customProgramCacheKey = () => `lines faded at ${fade}`;
   return material;
+}
+
+/** How strongly a trail is drawn along its length, counted in frames behind the kite. */
+export interface TrailFade {
+  /** How far back it is drawn at full strength. */
+  full: number;
+  /** How far back it has faded to `faded`. */
+  faint: number;
+  /** The share of its strength it keeps from there on. */
+  faded: number;
+}
+
+/**
+ * A line `width` px wide whose segment `i` runs from `behind + i` to `behind + i + 1` frames
+ * behind the kite, drawn as strongly as `fade` says and not at all ahead of the kite. Where
+ * such lines overlap only the first one drawn shows, in a canvas with a stencil buffer.
+ */
+export class TrailMaterial extends LineMaterial {
+  constructor(look: { color: string; linewidth: number }) {
+    super({
+      ...look,
+      transparent: true,
+      depthWrite: false,
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: THREE.NotEqualStencilFunc,
+      stencilZPass: THREE.ReplaceStencilOp,
+    });
+    for (const name of ["behind", "full", "faint", "faded"]) this.uniforms[name] = { value: 0 };
+    this.vertexShader = this.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float behind;\nvarying float vBehind;")
+      .replace(
+        "gl_Position = clip;",
+        `vBehind = behind + float(gl_InstanceID) + (position.y < 0.5 ? 0.0 : 1.0);
+        gl_Position = behind + float(gl_InstanceID) < 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : clip;`,
+      );
+    this.fragmentShader = this.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform float full;
+        uniform float faint;
+        uniform float faded;
+        varying float vBehind;`,
+      )
+      .replace(
+        "float alpha = opacity;",
+        "float alpha = mix(1.0, faded, smoothstep(full, faint, vBehind));",
+      );
+  }
+
+  /** Draws the line from `behind` frames behind the kite on, as strongly as `fade` says. */
+  place(behind: number, fade: TrailFade) {
+    for (const [name, value] of Object.entries({ behind, ...fade })) {
+      this.uniforms[name].value = value;
+    }
+  }
 }

@@ -42,6 +42,7 @@ theme:
       colour: "#e06d2a" # the trail
       width: 2.5 # [px]
       seconds: null # [s] behind the time cursor; null: the whole flight so far
+      faded: 0.2 # [0-1] of its strength, kept before the last figure of eight; 1: no fade
   structure:
     power: "#a3361b" # segments of a tether a winch reels
     tether: "#a3361b" # segments of a tether no winch reels

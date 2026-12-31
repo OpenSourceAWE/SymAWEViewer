@@ -175,3 +175,21 @@ export function reelingV3Run(stretch = 2): Run {
     l_tether: Array.from({ length: frames }, (_, frame) => [150 * factor(frame)]),
   });
 }
+
+/** The frames an eight of `eightAt` takes. */
+export const FRAMES_PER_EIGHT = 240;
+
+/**
+ * Where a kite flying lying eights 250 m from the origin is in frame `frame` [m], first at
+ * their middle in frame 10. It flies each eight just where it flew the one before.
+ */
+export function eightAt(frame: number): Vec3 {
+  const phase = (2 * Math.PI * (frame - 9.5)) / FRAMES_PER_EIGHT;
+  const azimuth = 0.35 * Math.sin(phase);
+  const elevation = 0.6 + 0.12 * Math.sin(2 * phase);
+  return [
+    250 * Math.cos(elevation) * Math.cos(azimuth),
+    250 * Math.cos(elevation) * Math.sin(azimuth),
+    250 * Math.sin(elevation),
+  ];
+}

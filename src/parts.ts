@@ -204,6 +204,12 @@ export function kitePath(run: Run): Series | undefined {
   );
 }
 
+/** Where the run's ground anchors are in its first frame, their mean; the origin without any. */
+export function groundStation(run: Run): Vec3 {
+  const { x, y, z } = run.frames[0];
+  return mean(anchorPoints(run.topology).map((i): Vec3 => [x[i], y[i], z[i]])) ?? [0, 0, 0];
+}
+
 /** Flat `[x, y, z, ...]` positions in `frame` of each tube's two bodies, in row order. */
 export function tubeEnds(run: Run, frame: Frame): Float32Array {
   const placed = bodyPositions(run, frame);
