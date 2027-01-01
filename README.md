@@ -67,7 +67,7 @@ theme:
   scene:
     grid:
       cell_size: 50 # [m] spacing of the fine lines
-      section_size: 250 # [m] spacing of the bold lines, a multiple of cell_size
+      section_size: 250 # [m] spacing of the bold lines
 controls:
   csv: false # button saving the panels' quantities as CSV
 ```

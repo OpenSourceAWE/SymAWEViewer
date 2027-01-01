@@ -30,7 +30,7 @@ theme:
     grid:
       cell_size: 25 # [m] spacing of the fine lines
       cell_colour: "#d6ccb0" # fine lines
-      section_size: 100 # [m] spacing of the bold lines, a multiple of cell_size
+      section_size: 100 # [m] spacing of the bold lines
       section_colour: "#8f95b8" # bold lines
       section_opacity: 0.45 # [0-1] of the bold lines
       fade: 1600 # [m] from the camera where the lines have faded out, or null for no fade

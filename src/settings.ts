@@ -84,25 +84,11 @@ export function settingsProblems(settings: unknown): string[] {
   return relationProblems(merged(DEFAULT_SETTINGS, settings));
 }
 
-/** The most grid cells along a section. */
-const MOST_CELLS = 1000;
-
 /** A line per field that the schema allows alone but that contradicts another field. */
 function relationProblems({ theme: { scene } }: ViewerSettings): string[] {
   const problems: string[] = [];
   if (scene.fog && scene.fog.near >= scene.fog.far) {
     problems.push(`theme.scene.fog.near is ${scene.fog.near}, but must be below far, ${scene.fog.far}`);
-  }
-  const { cell_size, section_size } = scene.grid;
-  const cells = section_size / cell_size;
-  if (Math.round(cells) < 1 || Math.abs(cells - Math.round(cells)) > 1e-6) {
-    problems.push(
-      `theme.scene.grid.section_size is ${section_size}, but must be a multiple of cell_size, ${cell_size}`,
-    );
-  } else if (cells > MOST_CELLS) {
-    problems.push(
-      `theme.scene.grid.cell_size is ${cell_size}, but must fit at most ${MOST_CELLS} times in section_size, ${section_size}`,
-    );
   }
   return problems;
 }

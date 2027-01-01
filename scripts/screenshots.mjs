@@ -1,6 +1,6 @@
 // Screenshots of the built documentation site (`pnpm site`), written to site/dist/images/,
-// after checking that the guide and each of its examples run without an error, and that the
-// flight can be made into a video.
+// after checking that the guide and each of its examples run without an error, that the
+// flight can be made into a video, and that the ground's grid is drawn where it should be.
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -117,6 +117,49 @@ async function checkVideo(page) {
   }
 }
 
+/** Straight down on bare ground far from the kite, from `GRID_HEIGHT` m. */
+const GRID_HEIGHT = 300;
+const ON_GRID = {
+  camera: { mode: "free", position: [-1000, -1000, GRID_HEIGHT], target: [-1000, -1000, 0] },
+};
+
+/**
+ * Throws unless the default ground `page` shows from `ON_GRID` has a line every 25 m, each
+ * fourth one bold. Across a row of pixels a bold line darkens the red, a fine one only the blue.
+ */
+async function checkGrid(page) {
+  const canvas = page.locator(".viewer canvas").first();
+  const { x, y, width, height } = await canvas.boundingBox();
+  const spacing = (25 * height) / (2 * GRID_HEIGHT * Math.tan(Math.PI / 8));
+  const row = { x, y: Math.round(y + height / 2 + spacing / 2), width, height: 1 };
+  const png = (await page.screenshot({ clip: row })).toString("base64");
+  const lines = await page.evaluate(async (source) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${source}`;
+    await image.decode();
+    const context = new OffscreenCanvas(image.width, 1).getContext("2d");
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, 1);
+    const pixels = Array.from({ length: image.width }, (_, i) => data.subarray(4 * i, 4 * i + 3));
+    const bare = [0, 2].map((i) => pixels.map((pixel) => pixel[i]).sort((a, b) => a - b)[image.width >> 1]);
+    const found = [];
+    pixels.forEach(([red, , blue], at) => {
+      const bold = bare[0] - red > 10;
+      if (!bold && bare[1] - blue < 6) return;
+      const last = found.at(-1);
+      if (last && at - last.at < 3) last.bold ||= bold;
+      else found.push({ at, bold });
+    });
+    return found;
+  }, png);
+  const look = lines.map(({ bold }) => (bold ? "|" : ".")).join("");
+  const even = lines.every(({ at }, i) => i === 0 || Math.abs(at - lines[i - 1].at - spacing) < 2);
+  if (!even || !/^\.{0,3}(\|\.{3}){2,}\|?\.{0,3}$/.test(look)) {
+    const places = lines.map(({ at }) => at).join(", ");
+    throw new Error(`the grid's lines are ${look} at ${places} px, not ${spacing.toFixed(1)} px apart`);
+  }
+}
+
 /** A page of `VIEWPORT`'s size, waiting long enough for software rendering on a busy machine. */
 async function openPage(browser, options = {}) {
   const page = await browser.newPage({ viewport: VIEWPORT, ...options });
@@ -144,6 +187,8 @@ try {
   }
   await open(page, site, "?run=v3_psm_sim", ".viewer canvas");
   await checkVideo(page);
+  await open(page, site, `?${new URLSearchParams({ run: "v3_psm_sim", view: JSON.stringify(ON_GRID) })}`, ".viewer canvas");
+  await checkGrid(page);
 } finally {
   await browser.close();
   await new Promise((resolve) => server.httpServer.close(resolve));
