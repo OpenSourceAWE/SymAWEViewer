@@ -313,7 +313,7 @@ A run that is still growing plays from its first frame and holds at its newest r
 
 ## Sharing a run
 
-The "share" button over the scene opens one dialog to share the run on screen: a video of it to post on social media and, where the page around the viewer gives one, a link to it. On a live simulation the video shows the last seconds flown, without having pressed record. A run at rest has no flight to film, so its dialog holds the link alone, and it has no button where the page gives none.
+The "share video" button over the scene, outlined in the theme's accent, opens one dialog to share the run on screen: a video of it to post on social media and, where the page around the viewer gives one, a link to it. On a live simulation the video shows the last seconds flown, without having pressed record. A run at rest has no flight to film, so its button says "share link" and its dialog holds the link alone, and it has no button where the page gives none.
 
 The video opens on what the scene shows, with the same camera, following the kite or standing still, and without what is selected. Toggles choose what is in it, seen at once in the picture beside them:
 

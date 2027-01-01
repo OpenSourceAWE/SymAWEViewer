@@ -114,7 +114,9 @@ describe("the share button", () => {
     [...viewer.container().querySelectorAll("dialog button")].find(
       ({ textContent }) => textContent === label,
     ) ?? null;
-  const open = () => viewer.click(viewer.find('[aria-label="share"]'));
+  /** The button over the scene that opens the dialog. */
+  const opener = () => viewer.find<HTMLButtonElement>('[role="toolbar"] [aria-label^="share"]');
+  const open = () => viewer.click(opener());
 
   const toggle = (label: string) => viewer.click(button(label));
   /** What the picture in the dialog draws of the run. */
@@ -213,7 +215,7 @@ describe("the share button", () => {
     expect(button("make video")).toBeNull();
     await viewer.remount();
     await viewer.show({ run: growingV3Run(1, true), settings });
-    expect(viewer.find('[aria-label="share"]')).toBeNull();
+    expect(opener()).toBeNull();
   });
 
   it("asks the page for a link where the run has none yet, handing it the video made", async () => {
@@ -330,8 +332,17 @@ describe("the share button", () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
+  it("says in words what it shares, also where the other buttons are icons", async () => {
+    await viewer.show({ run: growingV3Run(3, true), settings });
+    expect(opener()!.textContent).toBe("share video");
+    expect(opener()!.style.borderColor).not.toBe("");
+    await viewer.remount();
+    await viewer.show({ run: growingV3Run(1, true), settings, link: "https://example.org/run/9" });
+    expect(opener()!.textContent).toBe("share link");
+  });
+
   it("is left out where the settings say so", async () => {
     await viewer.show({ run: growingV3Run(3, true), settings: { controls: { video: false } } });
-    expect(viewer.find('[aria-label="share"]')).toBeNull();
+    expect(opener()).toBeNull();
   });
 });

@@ -225,33 +225,43 @@ function halfGap(theme: Theme): Theme {
 }
 
 /** An arrow out of a tray. */
-const SHARE_BUTTON = {
-  label: "share",
-  icon: "M12 2 7 7l1.4 1.4L11 5.8V16h2V5.8l2.6 2.6L17 7zM5 11h3v2H6v7h12v-7h-2v-2h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z",
-};
+const SHARE_ICON =
+  "M12 2 7 7l1.4 1.4L11 5.8V16h2V5.8l2.6 2.6L17 7zM5 11h3v2H6v7h12v-7h-2v-2h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z";
 
-/** An `action` as a button: its icon alone where `narrow`, else with its label. */
-function ActionButton({ action, theme, narrow, onPress }: {
+/**
+ * An `action` as a button: its icon alone where `narrow`, else with its label. A `main` one always
+ * has its label, and stands out by the theme's accent.
+ */
+function ActionButton({ action, theme, narrow, main = false, onPress }: {
   action: Pick<ViewerAction, "label" | "icon">;
   theme: Theme;
   narrow: boolean;
+  main?: boolean;
   onPress: () => void;
 }) {
   const { label, icon } = action;
+  const { accent } = theme.text;
+  const standingOut: CSSProperties = { borderColor: accent, boxShadow: `inset 0 0 0 1px ${accent}`, fontWeight: 600 };
   return (
     <button
       type="button"
       title={label}
       aria-label={label}
       onClick={onPress}
-      style={{ ...buttonStyle(theme), display: "inline-flex", alignItems: "center", gap: "0.4em" }}
+      style={{
+        ...buttonStyle(theme),
+        ...(main && standingOut),
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "0.4em",
+      }}
     >
       {icon && (
-        <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" aria-hidden fill="currentColor">
+        <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" aria-hidden fill={main ? accent : "currentColor"}>
           <path d={icon} />
         </svg>
       )}
-      {(!icon || !narrow) && label}
+      {(main || !icon || !narrow) && label}
     </button>
   );
 }
@@ -744,7 +754,8 @@ function LoadedRun({
               >
                 {controls.video && (moving || link) && (
                   <ActionButton
-                    action={SHARE_BUTTON}
+                    action={{ label: moving ? "share video" : "share link", icon: SHARE_ICON }}
+                    main
                     theme={theme}
                     narrow={narrow}
                     onPress={() => setSharing(true)}
