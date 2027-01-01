@@ -481,10 +481,14 @@ describe("the viewer's view", () => {
     expect(trailSegments()).toBe(40);
   });
 
-  it("draws a trail of the seconds the settings give, through a seek", async () => {
+  it("draws a trail of the seconds the settings give, through a seek, a step and a turn", async () => {
     const settings = { theme: { scene: { trail: { seconds: 1 } } } };
     await show({ data: v3, settings, initialView: { playing: false } });
     await scrubTo(40);
+    expect(trailSegments()).toBe(20);
+    await press("ArrowLeft");
+    expect(trailSegments()).toBe(20);
+    await click(find('[aria-label="play backwards"]'));
     expect(trailSegments()).toBe(20);
   });
 
