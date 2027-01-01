@@ -839,6 +839,37 @@ describe("the body view", () => {
     expect(lens.x).toBeCloseTo(-1);
   });
 
+  it("goes back to where it opened on its reset button, once moved", async () => {
+    await show({ data: v3 });
+    await click(bodyFrameButton());
+    const reset = () => find<HTMLButtonElement>('[aria-label="reset body view"]')!;
+    const { camera, controls } = drawn.canvases[1].state!;
+    const opened = camera.position.clone();
+    await act(async () => {
+      camera.position.y += 5;
+      (controls as unknown as THREE.EventDispatcher<{ change: object }>).dispatchEvent({
+        type: "change",
+      });
+    });
+    await settle();
+    expect(camera.position.distanceTo(opened)).toBeGreaterThan(1);
+    expect(reset().disabled).toBe(false);
+    await click(reset());
+    expect(camera.position.distanceTo(opened)).toBeLessThan(1e-9);
+    expect(reset().disabled).toBe(true);
+  });
+
+  it("makes room in a narrow view as the world view does, by its lens", async () => {
+    await show({ data: v3 });
+    await click(bodyFrameButton());
+    const { state } = drawn.canvases[1];
+    const opened = state!.camera.position.clone();
+    await act(async () => state!.setSize(300, 600));
+    await settle();
+    expect(state!.camera.position.distanceTo(opened)).toBeLessThan(1e-9);
+    expect((state!.camera as THREE.PerspectiveCamera).fov).toBeCloseTo(fieldOfView(0.5));
+  });
+
   it("is left out when the settings turn it off", async () => {
     await show({ data: v3, settings: { controls: { body_view: false } } });
     expect(drawn.canvases).toHaveLength(1);

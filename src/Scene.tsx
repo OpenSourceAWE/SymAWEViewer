@@ -270,10 +270,10 @@ export function PathLine({ path, color, width }: {
 const LOWEST_ORBIT = Math.PI * 0.95;
 
 /** The controls `ViewControls` mounts, as its `ref` holds them. */
-export type Controls = ComponentRef<typeof OrbitControls>;
+type Controls = ComponentRef<typeof OrbitControls>;
 
 /** Stands the camera of `controls` at `position`, looking at `target`, and ends its glide. */
-export function standAt(controls: Controls, position: THREE.Vector3, target: THREE.Vector3) {
+function standAt(controls: Controls, position: THREE.Vector3, target: THREE.Vector3) {
   controls.enableDamping = false;
   controls.update();
   controls.enableDamping = true;
@@ -286,7 +286,7 @@ export function standAt(controls: Controls, position: THREE.Vector3, target: THR
  * Orbit controls zooming towards the pointer. On a touch screen a sideways drag turns the
  * view and a pinch zooms it, while a vertical swipe scrolls the page and leaves the view be.
  */
-export function ViewControls(props: ComponentProps<typeof OrbitControls>) {
+function ViewControls(props: ComponentProps<typeof OrbitControls>) {
   const surface = useThree(({ events, gl }) => (events.connected || gl.domElement) as HTMLElement);
   const controls = useThree((state) => state.controls) as Controls | null;
   useEffect(() => {
