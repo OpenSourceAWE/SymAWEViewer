@@ -95,7 +95,7 @@ export class GridMaterial extends THREE.ShaderMaterial {
         varying vec2 vOnPlane;
         varying vec3 vSeen;
 
-        // How much of this pixel, pixel long on the plane, lines size apart cover.
+        // The share of a pixel, covering pixel [m] of the plane, under lines size [m] apart.
         float covered(float size, vec2 pixel) {
           vec2 toLine = abs(vOnPlane - size * round(vOnPlane / size)) / pixel;
           return max(1.0 - min(toLine.x, toLine.y), 0.0);

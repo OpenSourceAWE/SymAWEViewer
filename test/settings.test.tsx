@@ -102,6 +102,12 @@ describe("settings a host gives", () => {
     ]);
   });
 
+  it("may space the grid's fine and bold lines in any two ways", () => {
+    for (const grid of [{ section_size: 110 }, { cell_size: 0.01 }, { cell_size: 1000 }]) {
+      expect(settingsProblems({ theme: { scene: { grid } } })).toEqual([]);
+    }
+  });
+
   it("refuse every field that is wrong at once", () => {
     expect(settingsProblems({ theme: { text: { ink: 1, muted: "x" } } })).toHaveLength(2);
   });

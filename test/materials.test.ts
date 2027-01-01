@@ -45,6 +45,14 @@ describe("GridMaterial", () => {
     expect(values(new GridMaterial({ ...grid, fade: null })).fade).toBe(0);
   });
 
+  it("fades the lines out with distance from the camera, unless fade is 0", () => {
+    const { vertexShader, fragmentShader } = new GridMaterial(grid);
+    expect(vertexShader).toContain("vSeen = mvPosition.xyz;");
+    expect(fragmentShader).toContain(
+      "if (fade > 0.0) gl_FragColor.a *= 1.0 - smoothstep(0.0, fade, length(vSeen));",
+    );
+  });
+
   it("is seen from both sides in one pass, and hides nothing behind it", () => {
     expect(new GridMaterial(grid)).toMatchObject({
       side: THREE.DoubleSide,
