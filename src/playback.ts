@@ -27,21 +27,17 @@ export function advanceTime(
 
 /**
  * The far end of the trail drawn behind `frame`: `seconds` [s] before it, or after it when
- * playing `backwards`, but never beyond `cleared`, the frame of the last seek, unless the
- * cursor has since passed back over it; where `seconds` is null, the run's first frame, or
- * its last when playing backwards.
+ * playing `backwards`; where `seconds` is null, the run's first frame, or its last when
+ * playing backwards.
  */
 export function trailStart(
   times: Float64Array,
-  cleared: number,
   frame: number,
   seconds: number | null,
   backwards = false,
 ): number {
   if (seconds === null) return backwards ? times.length - 1 : 0;
-  const reach = nearestFrame(times, times[frame] + (backwards ? seconds : -seconds));
-  if (backwards) return cleared >= frame ? Math.min(cleared, reach) : frame;
-  return cleared <= frame ? Math.max(cleared, reach) : frame;
+  return nearestFrame(times, times[frame] + (backwards ? seconds : -seconds));
 }
 
 /**
@@ -74,8 +70,8 @@ interface PlaybackOptions {
   still: boolean;
   /** Multiple of real time; negative plays backwards. */
   speed: number;
-  /** Called with the frame playback moved the cursor to; `wrapped` when it looped. */
-  onFrame: (frame: number, wrapped: boolean) => void;
+  /** Called with the frame playback moved the cursor to. */
+  onFrame: (frame: number) => void;
 }
 
 /**
@@ -112,7 +108,7 @@ export function usePlayback(options: PlaybackOptions) {
           : advanceTime(times, before.time, step, complete);
       const next = nearestFrame(times, time);
       clock.current = { time, frame: next, newest: next === newest };
-      if (next !== before.frame) onFrame(next, (time - before.time) * step < 0);
+      if (next !== before.frame) onFrame(next);
     };
     request = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(request);

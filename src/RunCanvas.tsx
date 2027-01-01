@@ -40,8 +40,6 @@ export interface RunPicture {
   frame: number;
   /** Whether the kite's trail is drawn. */
   trail: boolean;
-  /** The frame the trail was last cleared at, by a seek. */
-  cleared: number;
   /** Whether the run plays backwards, so the trail lies ahead of the cursor in time. */
   backwards: boolean;
   /** What the structure highlights and colours, and what a click on it does. */
@@ -150,11 +148,11 @@ export function canvasProps({ theme, now }: RunPicture, projection: Controls["pr
  * structure, force arrows, trail and references.
  */
 export function RunScene({ picture, place }: { picture: RunPicture; place?: Place }) {
-  const { now, theme, frame, trail, cleared, backwards, marks, shownForces, references } = picture;
+  const { now, theme, frame, trail, backwards, marks, shownForces, references } = picture;
   const { scene } = theme;
   const { run, span, kiteSpan, times, path } = now;
   const { seconds } = scene.trail;
-  const trailFrom = trailStart(times, cleared, frame, seconds, backwards);
+  const trailFrom = trailStart(times, frame, seconds, backwards);
   const trailUntil = seconds === null ? (backwards ? 0 : times.length - 1) : frame;
   return (
     <>

@@ -481,11 +481,11 @@ describe("the viewer's view", () => {
     expect(trailSegments()).toBe(40);
   });
 
-  it("starts a trail of the seconds the settings give again at a seek", async () => {
+  it("draws a trail of the seconds the settings give, through a seek", async () => {
     const settings = { theme: { scene: { trail: { seconds: 1 } } } };
     await show({ data: v3, settings, initialView: { playing: false } });
     await scrubTo(40);
-    expect(trailSegments()).toBe(0);
+    expect(trailSegments()).toBe(20);
   });
 
   /** The V3 kite of the first frame, flown along `eights` lying eights at 20 frames a second. */

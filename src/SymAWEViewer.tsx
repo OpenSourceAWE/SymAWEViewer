@@ -386,7 +386,6 @@ function filmPicture(picture: RunPicture, lines: LineGrade | null) {
     ...picture,
     frame,
     trail: look.trail,
-    cleared: 0,
     backwards: false,
     shownForces: { aero: look.aero, drag: look.drag },
     marks: {
@@ -481,14 +480,9 @@ function LoadedRun({
   const [highlight, setHighlight] = useState<PointGroup | null>(null);
   const [hovered, setHovered] = useState<Part | null>(null);
   const current = nearestFrame(times, view.time);
-  const [cleared, setCleared] = useState(current);
-  const moveTo = (next: number, clear: boolean) => {
-    if (clear) setCleared(next);
-    change({ time: times[next] });
-  };
+  const moveTo = (next: number) => change({ time: times[next] });
   const [sharing, setSharing] = useState(false);
   const backwards = view.speed < 0;
-  useEffect(() => setCleared(current), [backwards]);
   usePlayback({
     times,
     complete: run.complete,
@@ -499,7 +493,7 @@ function LoadedRun({
     onFrame: moveTo,
   });
   const step = (direction: 1 | -1) => {
-    moveTo(stepFrame(times, nearestFrame(times, latest.current.time), direction), true);
+    moveTo(stepFrame(times, nearestFrame(times, latest.current.time), direction));
   };
   const faster = (direction: 1 | -1) => {
     change({ speed: nextSpeed(latest.current.speed, direction) });
@@ -621,7 +615,6 @@ function LoadedRun({
     theme,
     frame: current,
     trail: true,
-    cleared,
     backwards,
     marks,
     shownForces: view.forces,
@@ -782,7 +775,7 @@ function LoadedRun({
         marks={now.cycleMarks}
         frame={current}
         backwards={backwards}
-        onSeek={(next) => moveTo(next, true)}
+        onSeek={moveTo}
         panels={panels}
         partPanels={selectedPanels}
         onPanelsChange={setPanels}
