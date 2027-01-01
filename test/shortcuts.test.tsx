@@ -48,6 +48,17 @@ it("works the camera and the arrows by the letters printed on them, where the se
   field.remove();
 });
 
+it("leaves a letter typed in a focused list to the list", async () => {
+  const seen: ViewerView[] = [];
+  await viewer.show({
+    run: growingV3Run(5, true),
+    settings: { controls: { shortcuts: true } },
+    onViewChange: (view) => seen.push(view),
+  });
+  await press("x", viewer.find("select")!);
+  expect(seen).toEqual([]);
+});
+
 it("goes back to where the host put the camera when the whole flight is asked for", async () => {
   const camera = { mode: "free", position: [-100, 0, 40], target: [0, 0, 40] } as const;
   const seen: ViewerView[] = [];

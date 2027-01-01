@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties, type RefObject } from "react";
 
 /** The key of each control that has one, as printed on it. */
 export const SHORTCUTS = {
@@ -11,33 +11,78 @@ export const SHORTCUTS = {
   lines: "L",
 } as const;
 
-/** The controls that keep the focus after a click but take no text. */
-const NOT_TYPED_IN = "input:is([type=checkbox], [type=radio], [type=button], [type=range])";
+/** The box of a viewer on the page. */
+type ViewerBox = RefObject<HTMLElement | null>;
 
-/** Whether the key is pressed on its own and not in a field that is typed in. */
-function isFree({ target, ctrlKey, metaKey, altKey, shiftKey, repeat }: KeyboardEvent): boolean {
-  const typing =
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-      (target.matches("input, textarea") && !target.matches(NOT_TYPED_IN)));
-  return !(typing || ctrlKey || metaKey || altKey || shiftKey || repeat);
+/** What each key does, by its name: `F`, `Space`, `Shift+ArrowLeft`. */
+export type KeyActions = Partial<Record<string, () => void>>;
+
+/** The fields that keep every key pressed in them. */
+const TYPED_IN =
+  "select, textarea, input:not([type=checkbox], [type=radio], [type=button], [type=range])";
+
+/** The keys that go on acting while held. */
+const ARROWS = ["ArrowLeft", "ArrowRight"];
+
+/** Whether the element that has the focus keeps the key of `event` for itself. */
+function isKept({ target, code }: KeyboardEvent): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target.matches(TYPED_IN)) return true;
+  if (code === "Space") return target.matches("input, button");
+  return ARROWS.includes(code) && target.matches("input");
 }
 
-/** Calls what `actions` has for a letter pressed anywhere on the page, where `on`. */
-export function useShortcuts(on: boolean, actions: Partial<Record<string, () => void>>) {
+/** The action of `actions` that `event` asks for, if any. */
+function actionOf(event: KeyboardEvent, actions: KeyActions) {
+  const { code, key, shiftKey, ctrlKey, metaKey, altKey, repeat } = event;
+  if (ctrlKey || metaKey || altKey || isKept(event)) return undefined;
+  if (repeat && !ARROWS.includes(code)) return undefined;
+  const shift = shiftKey ? "Shift+" : "";
+  return actions[shift + code] ?? actions[shift + key?.toUpperCase()];
+}
+
+/** The boxes of the viewers on the page. */
+const viewers = new Set<ViewerBox>();
+
+/** The box of the viewer the user last pressed or focused, if any. */
+let chosen: ViewerBox | null = null;
+
+/** Whether the viewer in `box` takes the keys: it was chosen, or it is alone and none was. */
+function takesKeys(box: ViewerBox): boolean {
+  return chosen === box || (chosen === null && viewers.size === 1);
+}
+
+/**
+ * Runs what `actions` has for each key pressed on the page, while the viewer in `box` is the
+ * one last pressed or focused, or the only one on the page with none chosen. A viewer calls
+ * it once.
+ */
+export function useKeys(box: ViewerBox, actions: KeyActions) {
   const latest = useRef(actions);
   latest.current = actions;
   useEffect(() => {
-    if (!on) return;
+    viewers.add(box);
+    const choose = (event: Event) => {
+      if (box.current?.contains(event.target as Node)) chosen = box;
+      else if (chosen === box) chosen = null;
+    };
     const press = (event: KeyboardEvent) => {
-      const action = latest.current[event.key?.toUpperCase()];
-      if (!action || !isFree(event)) return;
+      const action = takesKeys(box) && actionOf(event, latest.current);
+      if (!action) return;
       event.preventDefault();
       action();
     };
+    window.addEventListener("pointerdown", choose, true);
+    window.addEventListener("focusin", choose, true);
     window.addEventListener("keydown", press);
-    return () => window.removeEventListener("keydown", press);
-  }, [on]);
+    return () => {
+      viewers.delete(box);
+      if (chosen === box) chosen = null;
+      window.removeEventListener("pointerdown", choose, true);
+      window.removeEventListener("focusin", choose, true);
+      window.removeEventListener("keydown", press);
+    };
+  }, [box]);
 }
 
 const keyStyle: CSSProperties = {

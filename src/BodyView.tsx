@@ -1,10 +1,10 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import * as THREE from "three";
 import { buttonStyle, labelStyle } from "./chrome";
 import { kitePoints } from "./parts";
 import { quaternionAt } from "./quantities";
 import { RunCanvas, type Place, type RunPicture } from "./RunCanvas";
-import { KeyCap, SHORTCUTS, useShortcuts } from "./shortcuts";
+import { KeyCap, SHORTCUTS } from "./shortcuts";
 import { CameraRig } from "./Scene";
 import { boxFraming } from "./Structure";
 import type { Run } from "./run";
@@ -70,6 +70,22 @@ const titleStyle: CSSProperties = {
 
 const resetStyle: CSSProperties = { position: "absolute", top: "0.8rem", right: "1rem" };
 
+/**
+ * The world view's camera, standing at `opening` and back there on each new `reset`;
+ * `onMoved` hears whether it stands anywhere else.
+ */
+function BodyCamera({ opening, reset, onMoved }: {
+  opening: CameraView;
+  reset: number;
+  onMoved: (moved: boolean) => void;
+}) {
+  const [camera, setCamera] = useState(opening);
+  const moved = JSON.stringify(camera) !== JSON.stringify(opening);
+  useEffect(() => setCamera(opening), [reset]);
+  useEffect(() => onMoved(moved), [moved]);
+  return <CameraRig camera={camera} kite={null} onCamera={setCamera} />;
+}
+
 /** What the body view draws, and what a click on it does. */
 export interface BodyViewProps {
   /** What the world view draws. */
@@ -78,44 +94,41 @@ export interface BodyViewProps {
   places: (frame: number) => Place;
   /** How the view's card is drawn. */
   card: CSSProperties;
-  /** Whether a button and a double-click put the camera back where it started. */
-  resettable: boolean;
-  /** Whether a key does the same. */
-  shortcuts: boolean;
-  /** Whether that key is printed on the button. */
+  /** Counts the times the camera was put back where it started; each new count does so. */
+  reset: number;
+  /** Called by a button and a double-click to put the camera back; neither without it. */
+  onReset?: () => void;
+  /** Whether the key that does the same is printed on the button. */
   keys: boolean;
   /** Drawn over the view, such as a legend. */
   children?: ReactNode;
 }
 
 /** The world view's `picture` with the kite held still in its own frame, seen from ahead. */
-export function BodyView({ picture, places, card, resettable, shortcuts, keys, children }: BodyViewProps) {
+export function BodyView({ picture, places, card, reset, onReset, keys, children }: BodyViewProps) {
   const { now, theme, frame } = picture;
   const { run } = now;
   const opening = useMemo(() => cameraAhead(run, places(0)), [run, places]);
-  const [camera, setCamera] = useState(opening);
-  const moved = JSON.stringify(camera) !== JSON.stringify(opening);
-  const resetView = () => setCamera(opening);
-  useShortcuts(shortcuts && resettable, { [SHORTCUTS.resetBody]: resetView });
+  const [moved, setMoved] = useState(false);
   const place = useMemo(() => places(frame), [places, frame]);
   return (
     <div style={{ ...placeStyle, ...card }}>
       <RunCanvas
         picture={picture}
         place={place}
-        onDoubleClick={resettable ? resetView : undefined}
+        onDoubleClick={onReset}
       >
-        <CameraRig camera={camera} kite={null} onCamera={setCamera} />
+        <BodyCamera opening={opening} reset={reset} onMoved={setMoved} />
       </RunCanvas>
       <div style={{ ...labelStyle(theme), ...titleStyle }}>body frame</div>
       {children}
-      {resettable && (
+      {onReset && (
         <button
           type="button"
           aria-label="reset body view"
           disabled={!moved}
           style={{ ...buttonStyle(theme, false, moved), ...resetStyle }}
-          onClick={resetView}
+          onClick={onReset}
         >
           reset view
           <KeyCap name={keys ? SHORTCUTS.resetBody : undefined} />
