@@ -938,6 +938,22 @@ describe("the scene on a phone", () => {
     expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
   });
 
+  it("puts the body view back where it started by its letter", async () => {
+    await show({ data: v3, settings: { controls: { shortcuts: true } } });
+    await click(bodyFrameButton());
+    const { camera, controls } = drawn.canvases[1].state!;
+    const start = camera.position.clone();
+    const reset = find<HTMLButtonElement>('[aria-label="reset body view"]')!;
+    await act(async () => {
+      camera.position.multiplyScalar(2);
+      (controls as unknown as THREE.EventDispatcher<{ change: object }>).dispatchEvent({ type: "change" });
+    });
+    expect(reset.disabled).toBe(false);
+    await act(async () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true })));
+    await settle();
+    expect(camera.position.distanceTo(start)).toBeCloseTo(0, 6);
+  });
+
   it("offers no resetting of the body view where the settings switch it off", async () => {
     await show({ data: v3, settings: { controls: { reset_view: false } } });
     await click(bodyFrameButton());

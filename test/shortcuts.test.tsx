@@ -6,6 +6,7 @@ import TestRenderer from "@react-three/test-renderer";
 import { useThree, type RootState } from "@react-three/fiber";
 import type { Guide } from "../src/guides";
 import { CameraRig } from "../src/Scene";
+import { SymAWEViewer } from "../src/SymAWEViewer";
 import { orthographicZoom, type CameraView, type ViewerView } from "../src/view";
 import { mountedViewer } from "./mounted";
 import { growingV3Run } from "./fixtures";
@@ -46,6 +47,46 @@ it("works the camera and the arrows by the letters printed on them, where the se
   await press("x", field);
   expect(seen.at(-1)!.forces.aero).toBe(true);
   field.remove();
+});
+
+it("leaves a letter typed in a focused list to the list", async () => {
+  const seen: ViewerView[] = [];
+  await viewer.show({
+    run: growingV3Run(5, true),
+    settings: { controls: { shortcuts: true } },
+    onViewChange: (view) => seen.push(view),
+  });
+  await press("x", viewer.find("select")!);
+  expect(seen).toEqual([]);
+});
+
+it("leaves Space to a focused checkbox, which takes no letters", async () => {
+  const seen: ViewerView[] = [];
+  await viewer.show({ run: growingV3Run(5, true), onViewChange: (view) => seen.push(view) });
+  const space = () => new KeyboardEvent("keydown", { code: "Space", bubbles: true });
+  await act(async () => viewer.find("input[type=checkbox]")!.dispatchEvent(space()));
+  expect(seen).toEqual([]);
+  await act(async () => document.body.dispatchEvent(space()));
+  expect(seen).toHaveLength(1);
+});
+
+it("sends the letters only to the viewer last pressed on a page with two", async () => {
+  const seen: string[] = [];
+  const settings = { controls: { shortcuts: true } };
+  const run = growingV3Run(5, true);
+  await viewer.render(
+    ["first", "second"].map((id) => (
+      <div id={id} key={id}>
+        <SymAWEViewer run={run} settings={settings} onViewChange={() => seen.push(id)} />
+      </div>
+    )),
+  );
+  await press("x");
+  expect(seen).toEqual([]);
+  const down = new PointerEvent("pointerdown", { bubbles: true });
+  await act(async () => viewer.find('#second [aria-label="time"]')!.dispatchEvent(down));
+  await press("x");
+  expect(seen).toEqual(["second"]);
 });
 
 it("goes back to where the host put the camera when the whole flight is asked for", async () => {
