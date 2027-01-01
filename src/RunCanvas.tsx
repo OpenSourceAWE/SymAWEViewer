@@ -38,6 +38,8 @@ export interface DrawnRun {
 export interface RunPicture {
   now: DrawnRun;
   theme: Theme;
+  /** Whether the kite's trail is drawn. */
+  trail: boolean;
   /** The frame the trail was last cleared at, by a seek. */
   cleared: number;
   /** Whether the run plays backwards, so the trail lies ahead of the cursor in time. */
@@ -152,7 +154,7 @@ export function RunScene({ picture, frame, place }: {
   frame: number;
   place?: Place;
 }) {
-  const { now, theme, cleared, backwards, marks, shownForces, references } = picture;
+  const { now, theme, trail, cleared, backwards, marks, shownForces, references } = picture;
   const { scene } = theme;
   const { run, span, kiteSpan, times, path } = now;
   const { seconds } = scene.trail;
@@ -172,7 +174,7 @@ export function RunScene({ picture, frame, place }: {
           .map((force) => (
             <RunArrows key={force.key} run={run} force={force} frame={frame} span={kiteSpan} theme={theme} />
           ))}
-        {path && (
+        {trail && path && (
           <Trail
             path={path}
             from={trailFrom}

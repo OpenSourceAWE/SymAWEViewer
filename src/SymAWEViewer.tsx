@@ -25,8 +25,8 @@ import { RunCanvas, type DrawnRun, type RunPicture } from "./RunCanvas";
 import { RunInfo } from "./RunInfo";
 import { SHORTCUTS, useShortcuts } from "./shortcuts";
 import { PlayButton, SpeedButtons } from "./Transport";
-import { RunPanels, useWidth } from "./TimePanel";
-import { VideoDialog } from "./VideoDialog";
+import { panelReferences, RunPanels, useWidth } from "./TimePanel";
+import { ShareDialog, type Look, type RunLink } from "./ShareDialog";
 import { referenceColour } from "./ReferenceView";
 import { useReferences, type LoadedReference, type Reference } from "./references";
 import { FlightReadout } from "./Readout";
@@ -41,10 +41,12 @@ import {
   candidateQuantities,
   informativeQuantities,
   pumpingPower,
+  findQuantity,
   nearestFrame,
   timeAt,
   partPanels,
   partQuantities,
+  quantityLabel,
   runForces,
   runTimes,
   type Quantity,
@@ -125,6 +127,12 @@ export interface SymAWEViewerProps {
    * each time [s] drawn.
    */
   guides?: GuideSource;
+  /**
+   * The address of the run, which the share dialog gives beside its video. Where the run has none
+   * before the host saves it, a function that saves it, given the video if one was made, and
+   * returns its address, or null where the visitor thought better of it.
+   */
+  link?: RunLink;
   className?: string;
   style?: CSSProperties;
   /** Called with each run as it opens, which with `src` or `run` may still be growing. */
@@ -221,10 +229,10 @@ function halfGap(theme: Theme): Theme {
   return { ...theme, surface: { ...theme.surface, gap: theme.surface.gap / 2 } };
 }
 
-/** A film camera. */
-const VIDEO_BUTTON = {
-  label: "video",
-  icon: "M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z",
+/** An arrow out of a tray. */
+const SHARE_BUTTON = {
+  label: "share",
+  icon: "M12 2 7 7l1.4 1.4L11 5.8V16h2V5.8l2.6 2.6L17 7zM5 11h3v2H6v7h12v-7h-2v-2h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z",
 };
 
 /** An `action` as a button: its icon alone where `narrow`, else with its label. */
@@ -371,18 +379,21 @@ function runNow(
 }
 
 /**
- * What a video shows of `picture`'s run at each frame: nothing selected or under the pointer,
- * the lines coloured by `lines` on its scale so far, and the trail as long as the theme sets it.
+ * What a video shows of `picture`'s run at each frame and in each look: nothing selected or under
+ * the pointer, the lines coloured by `lines` on its scale so far where the look colours them, and
+ * the trail as long as the theme sets it.
  */
 function filmPicture(picture: RunPicture, lines: LineGrade | null) {
   const { low = 0, high = 0 } = lines ?? {};
   const newest = picture.now.run.length - 1;
-  return (frame: number): RunPicture => ({
+  return (frame: number, look: Look): RunPicture => ({
     ...picture,
+    trail: look.trail,
     cleared: 0,
     backwards: false,
+    shownForces: { aero: look.aero, drag: look.drag },
     marks: {
-      segmentColors: lines
+      segmentColors: lines && look.lines
         ? lineColors(lines.row(frame, newest), { low, high }, picture.theme.forces)
         : undefined,
     },
@@ -391,7 +402,7 @@ function filmPicture(picture: RunPicture, lines: LineGrade | null) {
 
 type LoadedRunProps = Pick<
   SymAWEViewerProps,
-  "view" | "initialView" | "onViewChange" | "actions"
+  "view" | "initialView" | "onViewChange" | "actions" | "link"
 > & {
   guides: GuideSource;
   run: Run;
@@ -414,6 +425,7 @@ function LoadedRun({
   initialView,
   onViewChange,
   actions = [],
+  link,
   guides,
   settings,
   box,
@@ -473,7 +485,7 @@ function LoadedRun({
   const [hovered, setHovered] = useState<Part | null>(null);
   const current = nearestFrame(times, view.time);
   const [cleared, setCleared] = useState(current);
-  const [filming, setFilming] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const moveTo = (next: number, clear: boolean) => {
     if (clear) setCleared(next);
     change({ time: times[next] });
@@ -484,7 +496,7 @@ function LoadedRun({
     times,
     complete: run.complete,
     live: !controls.timeline,
-    still: filming,
+    still: sharing,
     frame: current,
     playing: view.playing && moving,
     speed: view.speed,
@@ -611,6 +623,7 @@ function LoadedRun({
   const picture: RunPicture = {
     now,
     theme,
+    trail: true,
     cleared,
     backwards,
     marks,
@@ -684,7 +697,7 @@ function LoadedRun({
     minHeight: narrow ? 0 : VIEWS_SHARE,
   };
 
-  const [column, still] = useStillOffScreen<HTMLDivElement>(filming);
+  const [column, still] = useStillOffScreen<HTMLDivElement>(sharing);
   const drawnRun = still(
     <div ref={column} style={{ ...columnStyle, gap }}>
       <div ref={viewsBox} style={views}>
@@ -730,10 +743,10 @@ function LoadedRun({
               >
                 {controls.video && moving && (
                   <ActionButton
-                    action={VIDEO_BUTTON}
+                    action={SHARE_BUTTON}
                     theme={theme}
                     narrow={narrow}
-                    onPress={() => setFilming(true)}
+                    onPress={() => setSharing(true)}
                   />
                 )}
                 {narrow && forceControls}
@@ -825,21 +838,41 @@ function LoadedRun({
   return (
     <>
       {drawnRun}
-      {filming && (
-        <VideoDialog
-          scene={{
-            pictureAt: filmPicture(picture, lines),
+      {sharing && (
+        <ShareDialog
+          flight={{
+            pictureAt: filmPicture(picture, lines ?? (grades.length > 0 ? derived.lines.get(grades[0])! : null)),
+            look: {
+              trail: path !== undefined,
+              ...view.forces,
+              lines: lines !== null,
+              numbers: controls.readout,
+              caption: controls.video_caption !== null,
+            },
+            arrows,
+            path,
+            gradable: grades.length > 0,
             camera: view.camera,
             projection: controls.projection,
             guides,
+            quantities,
+            times,
+            timed,
+            marks: now.cycleMarks,
+            panels: panels.flatMap((panel) => {
+              const found = panel.flatMap((id) => findQuantity(run, quantities, id) ?? []);
+              if (found.length === 0) return [];
+              const label = found.map(quantityLabel).join(", ");
+              return [{ label, quantities: found, references: panelReferences(panel, shownReferences) }];
+            }),
             caption: controls.video_caption,
+            name: run.topology.metadata.name,
           }}
-          times={times}
           time={times[current]}
-          name={run.topology.metadata.name}
           opensOn={narrow ? "upright" : "wide"}
+          link={link}
           theme={theme}
-          onClose={() => setFilming(false)}
+          onClose={() => setSharing(false)}
         />
       )}
     </>

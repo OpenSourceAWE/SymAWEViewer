@@ -32,6 +32,26 @@ export function readoutValues(quantities: Quantity[], frame: number) {
   });
 }
 
+/** What a readout is taken from. */
+export interface ReadoutSource {
+  quantities: Quantity[];
+  times: Float64Array;
+  /** Whether `times` are seconds rather than frame numbers. */
+  timed: boolean;
+}
+
+/**
+ * Kite speed, height, the force of all winches together, pumping power, the average power of
+ * the cycle `frame` is in, and the time since the run's first frame at `frame`, those the run
+ * carries, the time marked ◀ while the run plays `backwards`.
+ */
+export function readoutLines({ quantities, times, timed }: ReadoutSource, frame: number, backwards = false) {
+  const lines = readoutValues(quantities, frame);
+  if (!timed) return lines;
+  const elapsed = clock(times[frame] - times[0], times[times.length - 1] - times[0]);
+  return [...lines, { label: "time", unit: "", value: `${backwards ? "◀ " : ""}${elapsed}` }];
+}
+
 const readoutStyle: CSSProperties = {
   display: "grid",
   gridTemplateColumns: "max-content max-content",
@@ -40,27 +60,14 @@ const readoutStyle: CSSProperties = {
   fontVariantNumeric: "tabular-nums",
 };
 
-/**
- * Kite speed, height, the force of all winches together, pumping power, the average power of
- * the cycle `frame` is in, and the time since the run's first frame at `frame`, those the run
- * carries, the time marked ◀ while the run plays `backwards`.
- */
-export function FlightReadout({ quantities, times, timed, backwards = false, frame, theme }: {
-  quantities: Quantity[];
-  times: Float64Array;
-  /** Whether `times` are seconds rather than frame numbers. */
-  timed: boolean;
+/** The `readoutLines` of a run at `frame`, over the scene. */
+export function FlightReadout({ backwards, frame, theme, ...source }: ReadoutSource & {
   backwards?: boolean;
   frame: number;
   theme: Theme;
 }) {
   const { ink, muted } = theme.text;
-  const lines = readoutValues(quantities, frame);
-  if (timed) {
-    const elapsed = clock(times[frame] - times[0], times[times.length - 1] - times[0]);
-    const value = `${backwards ? "◀ " : ""}${elapsed}`;
-    lines.push({ label: "time", unit: "", value });
-  }
+  const lines = readoutLines(source, frame, backwards);
   return (
     <dl style={{ ...readoutStyle, color: muted, font: themeFont(theme, 1, 1.7) }}>
       {lines.map(({ label, unit, value }) => (

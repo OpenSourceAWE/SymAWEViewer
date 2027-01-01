@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { flightParts, flightShots, FRAME_RATE, LONGEST_VIDEO, spedUp } from "../src/flightVideo";
+import { flightParts, flightShots, FRAME_RATE, LONGEST_VIDEO, spedUp, VIDEO_SHAPES } from "../src/flightVideo";
+import { PADDING, panelBoxes, PANEL_SCALE } from "../src/overlay";
+import { RunScene, type RunPicture } from "../src/RunCanvas";
+import { MARGIN } from "../src/TimePanel";
 import { growingV3Run, growTo } from "./fixtures";
 import { mountedViewer } from "./mounted";
 import { drawn } from "./stubCanvas";
@@ -67,22 +70,43 @@ describe("what a video shows of a flight", () => {
   });
 });
 
-describe("the video button", () => {
+describe("the panels of a video", () => {
+  it.each(Object.entries(VIDEO_SHAPES))("fill the foot of a %s one and leave the scene room", (_, size) => {
+    for (let count = 1; count <= 9; count++) {
+      const boxes = panelBoxes(count, size);
+      const top = boxes[0].y;
+      expect(top).toBeGreaterThanOrEqual(0.44 * size.height);
+      const area = boxes.reduce((sum, { width, height }) => sum + width * height, 0);
+      expect(Math.abs(area / (size.width * (size.height - top)) - 1)).toBeLessThan(0.01);
+      for (const { x, y, width, height } of boxes) {
+        expect(x + width).toBeLessThanOrEqual(size.width + 1);
+        expect(y + height).toBeLessThanOrEqual(size.height + 1);
+      }
+    }
+  });
+});
+
+describe("the share button", () => {
   const viewer = mountedViewer();
   /** A live page's viewer, with no player. */
   const settings = { controls: { timeline: false, video_caption: "example.org" } };
   let written: string[];
+  /** Where the time cursor of a panel was drawn [panel px]. */
+  let cursors: number[];
 
   beforeEach(() => {
     vi.stubGlobal("isSecureContext", true);
     Object.assign(encoder, { codec: "avc", times: [], cancelled: false });
     written = [];
-    const context = {
-      clearRect: () => {},
-      drawImage: () => {},
+    cursors = [];
+    const told: Record<string, unknown> = {
       fillText: (text: string) => written.push(text),
+      fillRect: (left: number, _: number, width: number) => width === 2 && cursors.push(left + 1),
+      measureText: () => ({ width: 10 }),
       isContextLost: () => false,
     };
+    const context = new Proxy(told, { get: (given, name: string) => given[name] ?? (() => {}) });
+    vi.stubGlobal("Path2D", class {});
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
   });
 
@@ -90,7 +114,19 @@ describe("the video button", () => {
     [...viewer.container().querySelectorAll("dialog button")].find(
       ({ textContent }) => textContent === label,
     ) ?? null;
-  const open = () => viewer.click(viewer.find('[aria-label="video"]'));
+  const open = () => viewer.click(viewer.find('[aria-label="share"]'));
+
+  const toggle = (label: string) => viewer.click(button(label));
+  /** What the picture in the dialog draws of the run. */
+  const filmed = (): RunPicture => {
+    const nodes: ReactNode[] = [drawn.canvases[1].content];
+    for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
+      if (!isValidElement(node)) continue;
+      if (node.type === RunScene) return (node as ReactElement<{ picture: RunPicture }>).props.picture;
+      nodes.push(...Children.toArray((node.props as { children?: ReactNode }).children));
+    }
+    throw new Error("no run is filmed");
+  };
 
   /** Lets the video be drawn until the dialog holds `selector`. */
   async function until(selector: string) {
@@ -112,6 +148,76 @@ describe("the video button", () => {
     expect(encoder.size).toEqual([1080, 1920]);
     expect(written.filter((text) => text === "example.org").length).toBeGreaterThanOrEqual(5);
     expect(viewer.find("dialog a[download]")!.getAttribute("download")).toMatch(/\.mp4$/);
+  });
+
+  it("shows in the video what is switched on, and opens on what the scene shows", async () => {
+    const initialView = { forces: { aero: true, drag: false } };
+    await viewer.show({ run: growingV3Run(5, true), settings, initialView });
+    await open();
+    expect(filmed()).toMatchObject({ trail: true, shownForces: { aero: true, drag: false } });
+    expect(filmed().marks.segmentColors).toBeUndefined();
+    await toggle("trail");
+    await toggle("aero force arrows");
+    await toggle("line colours");
+    expect(filmed()).toMatchObject({ trail: false, shownForces: { aero: false, drag: false } });
+    expect(filmed().marks.segmentColors).toBeDefined();
+  });
+
+  it("writes the flight's numbers and the caption where they are switched on", async () => {
+    await viewer.show({ run: growingV3Run(5, true), settings });
+    await open();
+    expect(written).toContain("example.org");
+    expect(written).not.toContain("height");
+    written = [];
+    await toggle("caption");
+    await toggle("flight numbers");
+    expect(written).toContain("height");
+    written = [];
+    await viewer.click(button("make video"));
+    await until("dialog video");
+    expect(written.filter((text) => text === "time").length).toBeGreaterThanOrEqual(5);
+    expect(written).not.toContain("example.org");
+  });
+
+  it("draws the panels switched on, their cursor crossing them once as the video plays", async () => {
+    await viewer.show({ run: growingV3Run(9, true), settings });
+    await open();
+    expect(cursors).toHaveLength(0);
+    await toggle("height");
+    expect(written.some((text) => /^height \[m\]$/i.test(text))).toBe(true);
+    cursors = [];
+    await viewer.click(button("make video"));
+    await until("dialog video");
+    expect(Math.min(...cursors)).toBeCloseTo(MARGIN.left, 6);
+    expect(Math.max(...cursors)).toBeCloseTo(VIDEO_SHAPES.upright.width / PANEL_SCALE - 2 * PADDING - MARGIN.right, 6);
+    expect(new Set(cursors).size).toBe(9);
+  });
+
+  it("gives the run's link to copy, and none where the page has none", async () => {
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await viewer.show({ run: growingV3Run(3, true), settings, link: "https://example.org/run/7" });
+    await open();
+    await viewer.click(button("copy link"));
+    expect(writeText).toHaveBeenCalledWith("https://example.org/run/7");
+    expect(button("copied")).not.toBeNull();
+    await viewer.remount();
+    await viewer.show({ run: growingV3Run(3, true), settings });
+    await open();
+    expect(button("copy link")).toBeNull();
+  });
+
+  it("asks the page for a link where the run has none yet, handing it the video made", async () => {
+    const link = vi.fn(async (_: File | null): Promise<string | null> => null);
+    await viewer.show({ run: growingV3Run(3, true), settings, link });
+    await open();
+    await viewer.click(button("get a link to this run"));
+    expect(link).toHaveBeenLastCalledWith(null);
+    link.mockResolvedValue("https://example.org/run/8");
+    await viewer.click(button("make video"));
+    await until("dialog video");
+    await viewer.click(button("get a link to this run"));
+    expect(link.mock.lastCall![0]!.type).toBe("video/mp4");
+    expect(viewer.find<HTMLInputElement>('[aria-label="link to this run"]')!.value).toBe("https://example.org/run/8");
   });
 
   it("hands the file to the phone's share menu where the browser has one", async () => {
@@ -186,6 +292,6 @@ describe("the video button", () => {
 
   it("is left out where the settings say so", async () => {
     await viewer.show({ run: growingV3Run(3, true), settings: { controls: { video: false } } });
-    expect(viewer.find('[aria-label="video"]')).toBeNull();
+    expect(viewer.find('[aria-label="share"]')).toBeNull();
   });
 });
