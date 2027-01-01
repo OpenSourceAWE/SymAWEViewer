@@ -99,7 +99,8 @@ export interface SharedFlight extends Omit<FilmScene, "pictureAt">, ReadoutSourc
 export type RunLink = string | ((video: File | null) => string | null | Promise<string | null>);
 
 export interface ShareDialogProps {
-  flight: SharedFlight;
+  /** The flight to make a video of; null for a run at rest. */
+  flight: SharedFlight | null;
   /** The time at the cursor, where the video starts if enough of the flight is left. */
   time: number;
   /** The shape chosen at first. */
@@ -241,13 +242,20 @@ function Finished({ video, theme, onAgain, onProblem }: {
   );
 }
 
+interface VideoMakerProps extends Pick<ShareDialogProps, "time" | "opensOn" | "theme"> {
+  flight: SharedFlight;
+  /** The video made last; null while there is none. */
+  video: FlightVideo | null;
+  onVideo: (video: FlightVideo | null) => void;
+  onMaking: (making: boolean) => void;
+  onProblem: (problem: string | null) => void;
+}
+
 /**
- * A dialog sharing a flight: a video of it, with what it shows, its shape and which part of the
- * flight chosen as they are seen, and the run's `link`. A flight that goes on growing leaves it as
- * it was when it opened.
+ * Makes a video of `flight`, with what it shows, its shape and which part of the flight chosen as
+ * they are seen, and then shows the `video`.
  */
-export function ShareDialog({ onClose, theme, link, ...given }: ShareDialogProps) {
-  const [{ flight, time, opensOn }] = useState(given);
+function VideoMaker({ flight, time, opensOn, theme, video, onVideo, onMaking, onProblem }: VideoMakerProps) {
   const { times } = flight;
   const start = times[0];
   const duration = times[times.length - 1] - start;
@@ -278,13 +286,12 @@ export function ShareDialog({ onClose, theme, link, ...given }: ShareDialogProps
   }, [flight, theme, look.caption, look.numbers, panels, frame, last, size]);
   const still = useMemo<Take>(() => ({ frame }), [frame]);
   const [making, setMaking] = useState<{ take: Take; share: number } | null>(null);
-  const [video, setVideo] = useState<FlightVideo | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
   const stop = useRef<() => void>(undefined);
   useEffect(() => () => stop.current?.(), []);
 
   const make = async () => {
-    setProblem(null);
+    onProblem(null);
+    onMaking(true);
     setMaking({ take: still, share: 0 });
     const stopping = new AbortController();
     stop.current = () => stopping.abort();
@@ -307,17 +314,112 @@ export function ShareDialog({ onClose, theme, link, ...given }: ShareDialogProps
         setMaking({ take: { frame: shot.frame, onDrawn }, share: taken++ / shots.length });
       });
     try {
-      setVideo(await encodeVideo({ name: flight.name, size, shots, draw, signal: stopping.signal }));
+      onVideo(await encodeVideo({ name: flight.name, size, shots, draw, signal: stopping.signal }));
     } catch (error) {
-      if (!stopping.signal.aborted) setProblem((error as Error).message);
+      if (!stopping.signal.aborted) onProblem((error as Error).message);
     } finally {
       setMaking(null);
+      onMaking(false);
     }
   };
 
   const at = (seconds: number) => clock(seconds - start, duration);
   const speed = spedUp(part.speed);
   const lasts = Math.round(part.seconds / part.speed);
+  if (video) {
+    return <Finished video={video} theme={theme} onAgain={() => onVideo(null)} onProblem={onProblem} />;
+  }
+  return (
+    <div style={besideStyle}>
+      <Film scene={scene} overlay={overlay} take={making?.take ?? still} scale={scale} />
+      {making ? (
+        <label style={rowStyle}>
+          making the video, {Math.floor(making.share * 100)} %
+          <progress value={making.share} style={{ accentColor: theme.text.accent }} />
+        </label>
+      ) : (
+        <div style={choicesStyle}>
+          <Toggles
+            label="show"
+            theme={theme}
+            toggles={looks.map(([key, label]) => ({
+              label,
+              pressed: look[key],
+              onClick: () => setLook({ ...look, [key]: !look[key] }),
+            }))}
+          />
+          {flight.panels.length > 0 && (
+            <Toggles
+              label="panels"
+              theme={theme}
+              toggles={flight.panels.map((panel) => ({
+                label: panel.label,
+                pressed: panels.includes(panel),
+                onClick: () =>
+                  setPanels(
+                    panels.includes(panel)
+                      ? panels.filter((other) => other !== panel)
+                      : [...panels, panel],
+                  ),
+              }))}
+            />
+          )}
+          <ButtonGroup
+            label="shape"
+            theme={theme}
+            compact
+            buttons={(Object.keys(VIDEO_SHAPES) as VideoShape[]).map((label) => ({
+              label,
+              pressed: label === shape,
+              onClick: () => setShape(label),
+            }))}
+          />
+          {parts.length > 1 && (
+            <ButtonGroup
+              label="length"
+              theme={theme}
+              compact
+              buttons={parts.map((each) => ({
+                label: each.label,
+                pressed: each === part,
+                onClick: () => setPart(each),
+              }))}
+            />
+          )}
+          {part.seconds < duration && (
+            <input
+              type="range"
+              aria-label="start of the video"
+              min={start}
+              max={start + duration - part.seconds}
+              step="any"
+              value={from}
+              onChange={(event) => setAsked(Number(event.target.value))}
+              style={{ width: "100%", accentColor: theme.text.accent }}
+            />
+          )}
+          <div>
+            {at(from)} to {at(from + part.seconds)} of the flight
+            {speed && `, ${speed} speed in ${lasts} s`}
+          </div>
+          <button type="button" onClick={make} style={buttonStyle(theme, true)}>
+            make video
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A dialog sharing a run: a video of its `flight`, if it has one, and its `link`. A flight that
+ * goes on growing leaves it as it was when it opened.
+ */
+export function ShareDialog({ onClose, theme, link, ...given }: ShareDialogProps) {
+  const [{ flight, time, opensOn }] = useState(given);
+  const [making, setMaking] = useState(false);
+  const [video, setVideo] = useState<FlightVideo | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   return (
     <dialog
       ref={(dialog) => {
@@ -335,87 +437,17 @@ export function ShareDialog({ onClose, theme, link, ...given }: ShareDialogProps
             {making ? "cancel" : "close"}
           </button>
         </div>
-        {video ? (
-          <Finished video={video} theme={theme} onAgain={() => setVideo(null)} onProblem={setProblem} />
-        ) : (
-          <div style={besideStyle}>
-            <Film scene={scene} overlay={overlay} take={making?.take ?? still} scale={scale} />
-            {making ? (
-              <label style={rowStyle}>
-                making the video, {Math.floor(making.share * 100)} %
-                <progress value={making.share} style={{ accentColor: theme.text.accent }} />
-              </label>
-            ) : (
-              <div style={choicesStyle}>
-                <Toggles
-                  label="show"
-                  theme={theme}
-                  toggles={looks.map(([key, label]) => ({
-                    label,
-                    pressed: look[key],
-                    onClick: () => setLook({ ...look, [key]: !look[key] }),
-                  }))}
-                />
-                {flight.panels.length > 0 && (
-                  <Toggles
-                    label="panels"
-                    theme={theme}
-                    toggles={flight.panels.map((panel) => ({
-                      label: panel.label,
-                      pressed: panels.includes(panel),
-                      onClick: () =>
-                        setPanels(
-                          panels.includes(panel)
-                            ? panels.filter((other) => other !== panel)
-                            : [...panels, panel],
-                        ),
-                    }))}
-                  />
-                )}
-                <ButtonGroup
-                  label="shape"
-                  theme={theme}
-                  compact
-                  buttons={(Object.keys(VIDEO_SHAPES) as VideoShape[]).map((label) => ({
-                    label,
-                    pressed: label === shape,
-                    onClick: () => setShape(label),
-                  }))}
-                />
-                {parts.length > 1 && (
-                  <ButtonGroup
-                    label="length"
-                    theme={theme}
-                    compact
-                    buttons={parts.map((each) => ({
-                      label: each.label,
-                      pressed: each === part,
-                      onClick: () => setPart(each),
-                    }))}
-                  />
-                )}
-                {part.seconds < duration && (
-                  <input
-                    type="range"
-                    aria-label="start of the video"
-                    min={start}
-                    max={start + duration - part.seconds}
-                    step="any"
-                    value={from}
-                    onChange={(event) => setAsked(Number(event.target.value))}
-                    style={{ width: "100%", accentColor: theme.text.accent }}
-                  />
-                )}
-                <div>
-                  {at(from)} to {at(from + part.seconds)} of the flight
-                  {speed && `, ${speed} speed in ${lasts} s`}
-                </div>
-                <button type="button" onClick={make} style={buttonStyle(theme, true)}>
-                  make video
-                </button>
-              </div>
-            )}
-          </div>
+        {flight && (
+          <VideoMaker
+            flight={flight}
+            time={time}
+            opensOn={opensOn}
+            theme={theme}
+            video={video}
+            onVideo={setVideo}
+            onMaking={setMaking}
+            onProblem={setProblem}
+          />
         )}
         {link && !making && (
           <LinkRow link={link} video={video?.file ?? null} theme={theme} onProblem={setProblem} />
