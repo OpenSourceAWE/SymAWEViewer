@@ -380,7 +380,7 @@ definitions:
         description: The inspector's pin, adding one of a part's quantities as a 2D panel.
         type: boolean
       video:
-        description: The button making a video of the flight to share or save, for a run of more than one frame.
+        description: The button sharing the run as a video and, where the host gives one, by its link, for a run of more than one frame.
         type: boolean
       video_caption:
         description: A line written at the top left of each video, such as the site's address; null for none.

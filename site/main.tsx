@@ -33,7 +33,7 @@ const DOCS = readmeSections(
   "Comparing runs",
   "Inspecting a part",
   "Playing a run",
-  "Videos",
+  "Sharing a run",
 );
 
 function runFromLocation(): string {
@@ -88,7 +88,7 @@ function Page() {
         </label>
       </header>
       <div className="viewer">
-        <SymAWEViewer src={`runs/${run}.arrow`} initialView={view} />
+        <SymAWEViewer src={`runs/${run}.arrow`} initialView={view} link={location.href} />
       </div>
       <article dangerouslySetInnerHTML={{ __html: DOCS }} />
     </main>

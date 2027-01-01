@@ -1,10 +1,10 @@
 import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
-import type { VideoSize } from "./flightVideo";
 import { Guides, type Guide } from "./guides";
+import type { Overlay } from "./overlay";
 import { canvasLens, RunScene, type RunPicture } from "./RunCanvas";
 import { CameraRig } from "./Scene";
-import type { Controls, Theme } from "./settings";
+import type { Controls } from "./settings";
 import { kiteAt, threePoint, type CameraView } from "./view";
 
 /** How many pixels of a video a pixel of the theme takes. */
@@ -24,35 +24,19 @@ export interface FilmScene {
   camera: CameraView;
   projection: Controls["projection"];
   guides: Guide[];
-  /** The line at the top; null for none. */
-  caption: string | null;
 }
 
-/** Where a caption stands and the most room it takes, over a video's width and height, and its size over the shorter. */
-const CAPTION = { left: 0.05, down: 0.1, widest: 0.9, size: 0.036 };
-
-/** Writes `caption` at the top left of a picture of `size`, in the theme's font. */
-export function drawCaption(
-  picture: CanvasRenderingContext2D,
-  caption: string,
-  { width, height }: VideoSize,
-  { font, text }: Theme,
-) {
-  picture.font = `600 ${Math.min(width, height) * CAPTION.size}px ${font.family}`;
-  picture.fillStyle = text.ink;
-  picture.fillText(caption, width * CAPTION.left, height * CAPTION.down, width * CAPTION.widest);
-}
-
-/** The caption as it stands over a film of `size`. */
-function Caption({ text, size, theme }: { text: string; size: VideoSize; theme: Theme }) {
+/** The `overlay` as it stands over a film at `frame`. */
+function OverlayView({ overlay, frame }: { overlay: Overlay; frame: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const { size } = overlay;
   useLayoutEffect(() => {
     const picture = canvas.current!.getContext("2d");
     if (!picture) return;
     picture.clearRect(0, 0, size.width, size.height);
-    drawCaption(picture, text, size, theme);
-  }, [text, size, theme]);
-  return <canvas ref={canvas} {...size} aria-label={text} style={{ position: "absolute", inset: 0, width: "100%" }} />;
+    overlay.draw(picture, frame);
+  }, [overlay, size, frame]);
+  return <canvas ref={canvas} {...size} style={{ position: "absolute", inset: 0, width: "100%" }} />;
 }
 
 /** Draws what stands before it as soon as it is committed, and hands it to `take`. */
@@ -67,16 +51,17 @@ function Taken({ take }: { take: Take }) {
 }
 
 /**
- * The 3D picture a video of `size` is made of, scaled to `scale` of it on the page and drawn
- * whether or not it is on the screen.
+ * The picture a video is made of, the 3D `scene` under its `overlay`, scaled to `scale` of its
+ * size on the page and drawn whether or not it is on the screen.
  */
-export const Film = memo(function Film({ scene, take, size, scale }: {
+export const Film = memo(function Film({ scene, overlay, take, scale }: {
   scene: FilmScene;
+  overlay: Overlay;
   take: Take;
-  size: VideoSize;
   scale: number;
 }) {
-  const { pictureAt, camera, projection, guides, caption } = scene;
+  const { pictureAt, camera, projection, guides } = scene;
+  const { size } = overlay;
   const picture = pictureAt(take.frame);
   const { path } = picture.now;
   const laidOut: CSSProperties = {
@@ -92,6 +77,7 @@ export const Film = memo(function Film({ scene, take, size, scale }: {
       <div style={laidOut}>
         <Canvas
           flat
+          style={{ height: overlay.scene.height / PIXEL_RATIO }}
           frameloop={take.onDrawn ? "never" : "demand"}
           dpr={PIXEL_RATIO}
           resize={{ offsetSize: true }}
@@ -106,7 +92,7 @@ export const Film = memo(function Film({ scene, take, size, scale }: {
           <Guides guides={guides} />
           <Taken take={take} />
         </Canvas>
-        {caption && <Caption text={caption} size={size} theme={picture.theme} />}
+        <OverlayView overlay={overlay} frame={take.frame} />
       </div>
     </div>
   );
