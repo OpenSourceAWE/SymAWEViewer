@@ -261,7 +261,7 @@ The same data is yours to draw in your own layout:
 | `quantitiesCsv(times, header, quantities)` | quantities over time as CSV, in the units the run logged |
 | `Inspector` | the side panel on one part |
 | `new LineGrades(run)`, `LINE_GRADES`, `gradeLabel(id)` | what a run's lines can be coloured by so far, every such grade, and its label |
-| `lineGrades.get(id)` | one grade of every segment in each frame, with its scale so far |
+| `lineGrades.get(id)` | one grade of every segment in each frame, with its scale so far; `row(frame, until)` gives a share of the peak up to frame `until` |
 | `lineColors(values, scale, colours)` | one frame of a grade as segment colours, for `Structure`'s `segmentColors` |
 | `runForces(run)` | the force arrows a run's columns can draw |
 | `arrowScale(force, span)` | the metres per newton of one force's arrows, for `arrowEnds`, from the kite's `span` |
@@ -310,6 +310,41 @@ The settings' `controls.panels` sets how the 2D panels start: `open`, `collapsed
 A run that is still growing plays from its first frame and holds at its newest rather than looping; while it plays there, it moves on with each frame that arrives. Its whole flight is not known yet, so it opens following the kite, or on its first frame where it has no kite, and "whole flight" frames what has arrived so far. Once the run ends it loops like any other. A live simulation has nothing to play back: the settings' `controls.timeline: false` leaves out the clock, the scrubber, the play and speed controls, their keys and seeking on a panel, and keeps the cursor on the newest frame.
 
 `kitePath(run)` gives the kite's mean position per frame and `kitePoints(run)` the points it averages. `advanceTime`, `trailStart`, `stepFrame`, `nextSpeed`, `SPEEDS` and `STEP_SECONDS` are the playback rules, for a host driving its own clock through the view's `time`.
+
+## Sharing a run
+
+The "share" button over the scene opens one dialog to share the run on screen: a video of it to post on social media and, where the page around the viewer gives one, a link to it. On a live simulation the video shows the last seconds flown, without having pressed record. A run at rest has no flight to film, so its dialog holds the link alone, and it has no button where the page gives none.
+
+The video opens on what the scene shows, with the same camera, following the kite or standing still, and without what is selected. Toggles choose what is in it, seen at once in the picture beside them:
+
+| Toggle | In the video |
+| --- | --- |
+| trail | the kite's path behind it |
+| aero and drag force arrows | those the run logs |
+| line colours | the lines coloured as in the scene, or by the first of `controls.line_colours` the run has where the scene shows their roles |
+| flight numbers | speed, height, force, power, cycle average and time, at the top left |
+| caption | the line of `controls.video_caption` |
+| panels | each 2D panel of the page, under the scene; none at first |
+
+A panel spans the part of the flight that the video shows, so its time cursor crosses it once as the video plays. The panels share at most 55 % of the picture's height, and the scene fills the rest.
+
+The video comes wide (1920 × 1080), square (1080 × 1080) or upright (1080 × 1920), and shows 15, 30 or 60 seconds from the time cursor on, or the whole flight. A slider moves the start. No video lasts longer than a minute: a longer flight plays faster to fit. It is drawn frame by frame rather than recorded, so it plays evenly however slow the device is, at 60 pictures a second. The page has to stay open while it is made, and the flight behind the dialog stands still until it closes: a recorded one plays on from there, a live one from its newest frame.
+
+The result is an MP4 without sound. "share" opens the device's own share menu where the browser has one that takes files, as on most phones, and "save" downloads it. The video is made in the browser and sent nowhere. It is in H.264, which every app takes, or in VP9 or AV1 where the browser cannot make that, and the dialog then says that some apps may refuse it. Browsers make videos only on a page served over HTTPS or from `localhost`.
+
+`link` gives the address to copy. Where a run has no address before the host saves it, `link` is a function that saves it and returns its address. It is called when the visitor asks for a link, with the video as a `File`, or null while none was made, and returns null where the visitor changed their mind. A modal `<dialog>` the host opens meanwhile stands over the viewer's own.
+
+```tsx
+<SymAWEViewer src={src} link={location.href} />
+<SymAWEViewer run={run} link={async (video) => (await saveRun(run, video)).url} />
+```
+
+The settings' `controls.video_caption` writes a line at the top left of every video, such as the site's address, and `controls.video: false` leaves the button out:
+
+```yaml
+controls:
+  video_caption: symawe.com
+```
 
 ## Sweeps
 

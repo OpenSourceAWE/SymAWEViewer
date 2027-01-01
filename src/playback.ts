@@ -70,6 +70,8 @@ interface PlaybackOptions {
   complete: boolean;
   frame: number;
   playing: boolean;
+  /** Whether the time cursor stands still, playing or not. */
+  still: boolean;
   /** Multiple of real time; negative plays backwards. */
   speed: number;
   /** Called with the frame playback moved the cursor to; `wrapped` when it looped. */
@@ -79,15 +81,17 @@ interface PlaybackOptions {
 /**
  * Moves the time cursor through `times` at `speed` times real time while `playing`,
  * backwards where `speed` is negative. Playing on at the newest frame of a run still
- * growing, it stays at the newest frame as more arrive.
+ * growing, it stays at the newest frame as more arrive, those that came while it stood `still`
+ * included.
  */
-export function usePlayback({ times, complete, frame, playing, speed, onFrame }: PlaybackOptions) {
+export function usePlayback(options: PlaybackOptions) {
+  const { times, frame, playing } = options;
   const clock = useRef({ time: times[frame], frame, newest: frame === times.length - 1 });
   if (clock.current.frame !== frame) {
     clock.current = { time: times[frame], frame, newest: frame === times.length - 1 };
   }
-  const latest = useRef({ times, complete, speed, onFrame });
-  latest.current = { times, complete, speed, onFrame };
+  const latest = useRef(options);
+  latest.current = options;
 
   useEffect(() => {
     if (!playing) return;
@@ -95,9 +99,11 @@ export function usePlayback({ times, complete, frame, playing, speed, onFrame }:
     let request = 0;
     let last = performance.now();
     const tick = (now: number) => {
-      const { times, complete, speed, onFrame } = latest.current;
+      request = requestAnimationFrame(tick);
+      const { times, complete, still, speed, onFrame } = latest.current;
       const step = ((now - last) / 1000) * speed;
       last = now;
+      if (still) return;
       const before = clock.current;
       const newest = times.length - 1;
       const time =
@@ -107,7 +113,6 @@ export function usePlayback({ times, complete, frame, playing, speed, onFrame }:
       const next = nearestFrame(times, time);
       clock.current = { time, frame: next, newest: next === newest };
       if (next !== before.frame) onFrame(next, (time - before.time) * step < 0);
-      request = requestAnimationFrame(tick);
     };
     request = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(request);

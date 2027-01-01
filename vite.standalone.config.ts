@@ -16,5 +16,6 @@ export default defineConfig({
       formats: ["es"],
       fileName: () => "standalone.js",
     },
+    rollupOptions: { output: { inlineDynamicImports: true } },
   },
 });

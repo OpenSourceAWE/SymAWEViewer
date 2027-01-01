@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, Children, type PropsWithChildren, type ReactElement, type ReactNode } from "react";
+import { act, Children, type PropsWithChildren, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
@@ -7,15 +7,10 @@ import { bodyPlaces } from "../src/BodyView";
 import { kitePath, kitePoints, pointPick } from "../src/parts";
 import { quaternionAt, runTimes } from "../src/quantities";
 import { referenceColour } from "../src/ReferenceView";
+import { RunScene, type RunPicture } from "../src/RunCanvas";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { DEFAULT_THEME } from "../src/settings";
-import {
-  framing,
-  pixelSize,
-  segmentPickThreshold,
-  Structure,
-  type StructureMarks,
-} from "../src/Structure";
+import { framing, pixelSize, segmentPickThreshold } from "../src/Structure";
 import { decodeRun, openRun, Run, RunColumn } from "../src/run";
 import { columnValues } from "../src/topology";
 import {
@@ -39,7 +34,7 @@ import {
   V3_RUN,
   withoutRows,
 } from "./fixtures";
-import { mountedViewer, stubScreen } from "./mounted";
+import { animationFrames, mountedViewer, stubScreen } from "./mounted";
 import { drawn, type StubCanvas } from "./stubCanvas";
 
 vi.mock("@react-three/fiber", async (original) =>
@@ -474,26 +469,6 @@ describe("fieldOfView", () => {
   });
 });
 
-/** A clock the test moves: runs the animation frames the viewer asked for, at `now` [ms]. */
-function animationFrames() {
-  let clock = 0;
-  let requests = 0;
-  const queued = new Map<number, FrameRequestCallback>();
-  vi.spyOn(performance, "now").mockImplementation(() => clock);
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-    queued.set(++requests, callback);
-    return requests;
-  });
-  vi.stubGlobal("cancelAnimationFrame", (request: number) => queued.delete(request));
-  return async (now: number) => {
-    clock = now;
-    const due = [...queued.values()];
-    queued.clear();
-    await act(async () => due.forEach((callback) => callback(now)));
-    await settle();
-  };
-}
-
 /** Presses `code` on `target`, with shift where `shift` says. */
 async function press(code: string, { shift = false, target = document.body as Element } = {}) {
   await act(async () =>
@@ -823,13 +798,10 @@ describe("the selected part", () => {
     await show({ data: v3 });
     /** The marks and clicks of the structure as the viewer last drew it. */
     const structure = () => {
-      const find = (node: ReactNode): ReactElement<StructureMarks> | undefined => {
-        for (const part of Children.toArray(node) as ReactElement<PropsWithChildren>[]) {
-          const found = part.type === Structure ? part : find(part.props?.children);
-          if (found) return found as ReactElement<StructureMarks>;
-        }
-      };
-      return find(drawn.canvases[0].content)!.props;
+      const parts = Children.toArray(
+        (drawn.canvases[0].content as ReactElement<PropsWithChildren>).props.children,
+      ).flat() as ReactElement<{ picture: RunPicture }>[];
+      return parts.find(({ type }) => type === RunScene)!.props.picture.marks;
     };
     const run = decodeRun(v3);
     const point = kitePoints(run)[0];

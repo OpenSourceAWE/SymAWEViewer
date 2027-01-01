@@ -132,14 +132,18 @@ export function timeAtX(px: number, width: number, start: number, end: number): 
   return start + fraction * (end - start);
 }
 
-/** Pixel positions in a panel `width` wide of an x in `left..right` and a value in `min..max`. */
+/**
+ * Pixel positions in a plot `width` wide and `height` high of an x in `left..right` and a value
+ * in `min..max`.
+ */
 export function plotScales(
   width: number,
   [left, right]: [number, number],
   [min, max]: [number, number],
+  height = PLOT_HEIGHT,
 ) {
   const plotWidth = width - MARGIN.left - MARGIN.right;
-  const plotHeight = PLOT_HEIGHT - MARGIN.bottom - MARGIN.top;
+  const plotHeight = height - MARGIN.bottom - MARGIN.top;
   return {
     x: (along: number) => MARGIN.left + ((along - left) / (right - left)) * plotWidth,
     y: (value: number) => MARGIN.top + ((max - value) / (max - min)) * plotHeight,
@@ -171,6 +175,16 @@ function paddedRange(ranges: ([number, number] | undefined)[]): [number, number]
 /** The finite range of `series`, widened where they are flat. */
 export function valueRange(series: ArrayLike<number>[]): [number, number] {
   return paddedRange(series.map((values) => Series.of(values).range));
+}
+
+/**
+ * The range of the axis that `quantities` share, whose lines and references span `ranges`, and
+ * its ticks.
+ */
+export function valueAxis(quantities: Quantity[], ranges: ([number, number] | undefined)[]) {
+  if (quantities.every(({ periodic }) => periodic)) return { range: ONE_TURN, ticks: QUARTER_TURNS };
+  const range = paddedRange(ranges);
+  return { range, ticks: niceTicks(...range, 4) };
 }
 
 interface LinePieceProps {
@@ -380,12 +394,12 @@ function PanelReadout({ quantities, read, theme, onRemove }: {
 }
 
 /** The space between the value labels and the plot [px]. */
-const LABEL_GAP = 4;
+export const LABEL_GAP = 4;
 /** The width of a digit, as a share of its font's size. */
-const DIGIT_WIDTH = 0.6;
+export const DIGIT_WIDTH = 0.6;
 
 /** The font size [px], at most `size`, at which `label` fits beside the plot. */
-function fittingSize(label: string, size: number): number {
+export function fittingSize(label: string, size: number): number {
   return Math.min(size, (MARGIN.left - LABEL_GAP) / (label.length * DIGIT_WIDTH));
 }
 
@@ -488,15 +502,36 @@ export interface ColouredReference {
 
 const NO_REFERENCES: PanelReference[] = [];
 
-/** The part of a panel's references that its time axis spans, in the panel's unit. */
-interface OverlaidReference extends PanelReference {
+/** Lines of a panel and the frames of them that its time axis spans. */
+interface SpannedLines {
+  quantities: Quantity[];
   /** The first and last frame on the axis. */
   frames: [number, number];
 }
 
+/** The part of a panel's references that its time axis spans, in the panel's unit. */
+type OverlaidReference = PanelReference & SpannedLines;
+
+/** Those of `references` with frames in `start..end` [s], each quantity as `shown` gives it. */
+export function overlaidWithin(
+  references: PanelReference[],
+  start: number,
+  end: number,
+  shown: (quantity: Quantity) => Quantity,
+): OverlaidReference[] {
+  return references.flatMap((reference) => {
+    const [first, past] = framesWithin(reference.times, start, end);
+    if (past <= first) return [];
+    return [{ ...reference, quantities: reference.quantities.map(shown), frames: [first, past - 1] }];
+  });
+}
+
 /** The finite range of each of `quantities` over `frames`. */
-const rangesWithin = ({ quantities, frames: [first, last] }: OverlaidReference) =>
+export const rangesWithin = ({ quantities, frames: [first, last] }: SpannedLines) =>
   quantities.map(({ values }) => Series.of(values.subarray(first, last + 1)).range);
+
+/** What a panel's time axis is labelled, `timed` in seconds or else in frame numbers. */
+export const timeLabel = (timed: boolean) => (timed ? "t [s]" : "frame");
 
 export interface TimePanelProps {
   /** The lines to draw on one axis, all in the first one's unit, shown prefixed where large. */
@@ -542,20 +577,14 @@ export function TimePanel({
   const bottom = PLOT_HEIGHT - MARGIN.bottom;
   // `unit` stands for `shown`, which is made afresh each time but changes only with it.
   const overlaid = useMemo(
-    () =>
-      references.flatMap((reference): OverlaidReference[] => {
-        const [first, past] = framesWithin(reference.times, start, end);
-        if (past <= first) return [];
-        const lines = reference.quantities.map(shown);
-        return [{ ...reference, quantities: lines, frames: [first, past - 1] }];
-      }),
+    () => overlaidWithin(references, start, end, shown),
     [given, references, start, end, unit],
   );
   const overlaidRanges = useMemo(() => overlaid.flatMap(rangesWithin), [overlaid]);
-  const turn = quantities.every(({ periodic }) => periodic);
-  const [min, max] = turn
-    ? ONE_TURN
-    : paddedRange([...quantities.map(({ range }) => range), ...overlaidRanges]);
+  const {
+    range: [min, max],
+    ticks: valueTicks,
+  } = valueAxis(quantities, [...quantities.map(({ range }) => range), ...overlaidRanges]);
   const { x, y } = useMemo(
     () => plotScales(width, [start, end], [min, max]),
     [width, start, end, min, max],
@@ -563,16 +592,16 @@ export function TimePanel({
   const axes = useMemo(
     () => (
       <PanelAxes
-        valueTicks={turn ? QUARTER_TURNS : niceTicks(min, max, 4)}
+        valueTicks={valueTicks}
         xTicks={niceTicks(start, end, 4)}
-        xLabel={timed ? "t [s]" : "frame"}
+        xLabel={timeLabel(timed)}
         x={x}
         y={y}
         right={width - MARGIN.right}
         theme={theme}
       />
     ),
-    [x, y, turn, timed, theme],
+    [x, y, timed, theme],
   );
 
   const frameUnder = (event: PointerEvent<SVGSVGElement>) => {
@@ -731,7 +760,7 @@ export interface RunPanelsProps {
 const NO_PANELS: string[][] = [];
 
 /** The lines of each run reference holding a quantity of `panel`'s ids, those that hold one. */
-function panelReferences(panel: string[], references: ColouredReference[]): PanelReference[] {
+export function panelReferences(panel: string[], references: ColouredReference[]): PanelReference[] {
   return references.flatMap(({ reference: { name, run, times, quantities }, colour }) => {
     if (!run) return [];
     const found = panel.flatMap((id) => findQuantity(run, quantities, id) ?? []);

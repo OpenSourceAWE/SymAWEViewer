@@ -379,6 +379,12 @@ definitions:
       pin:
         description: The inspector's pin, adding one of a part's quantities as a 2D panel.
         type: boolean
+      video:
+        description: The button sharing the run as a video, where it has more than one frame, and by its link, where the host gives one.
+        type: boolean
+      video_caption:
+        description: A line written at the top left of each video, such as the site's address; null for none.
+        type: [string, "null"]
       csv:
         description: The button saving the panels' quantities as CSV.
         type: boolean

@@ -121,6 +121,15 @@ describe("the grades of the V3 run", () => {
 describe("the grades of a run still growing", () => {
   const scaleOf = ({ low, high, min, max }: LineGrade) => ({ low, high, min, max });
 
+  it("keep the shares of the peaks up to a frame as they were when asked for up to it", () => {
+    const growing = growingV3Run(10);
+    const peak = new LineGrades(growing).get("peak")!;
+    const before = Array.from(peak.row(4));
+    growTo(growing, run.length);
+    expect(Array.from(peak.row(4))).not.toEqual(before);
+    expect(Array.from(peak.row(4, 9))).toEqual(before);
+  });
+
   it("match the run loaded whole once every frame is in, read part way through", () => {
     const growing = growingV3Run(10);
     const grown = new LineGrades(growing);
