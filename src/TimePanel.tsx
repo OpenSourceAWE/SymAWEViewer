@@ -38,7 +38,7 @@ export function seriesColor(theme: Theme, line: number): string {
   return series[line % series.length];
 }
 
-export const PLOT_HEIGHT = 108;
+const PLOT_HEIGHT = 108;
 export const MARGIN = { left: 44, right: 8, top: 6, bottom: 18 };
 const DEFAULT_WIDTH = 400;
 /** The value axis [deg] of a panel of angles held within one turn, and its inner gridlines. */
@@ -46,7 +46,7 @@ const ONE_TURN: [number, number] = [-180, 180];
 const QUARTER_TURNS = [-90, 0, 90];
 
 /** The strip under the scene holding the scrubber and the panels, in `theme`. */
-export function stripStyle(theme: Theme): CSSProperties {
+function stripStyle(theme: Theme): CSSProperties {
   return {
     flex: "0 1 auto",
     maxHeight: "45%",
@@ -58,7 +58,7 @@ export function stripStyle(theme: Theme): CSSProperties {
 }
 
 /** The grid the panels lie in, in `theme`. */
-export function gridStyle(theme: Theme): CSSProperties {
+function gridStyle(theme: Theme): CSSProperties {
   return {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 330px), 1fr))",
@@ -76,7 +76,7 @@ function panelStyle(theme: Theme): CSSProperties {
   };
 }
 
-export const barStyle: CSSProperties = {
+const barStyle: CSSProperties = {
   display: "flex",
   flexWrap: "wrap",
   alignItems: "center",
@@ -170,11 +170,6 @@ function paddedRange(ranges: ([number, number] | undefined)[]): [number, number]
   const extent = max - min > FLAT * magnitude ? max - min : magnitude;
   const margin = extent * 0.05 || 1;
   return [min - margin, max + margin];
-}
-
-/** The finite range of `series`, widened where they are flat. */
-export function valueRange(series: ArrayLike<number>[]): [number, number] {
-  return paddedRange(series.map((values) => Series.of(values).range));
 }
 
 /**
@@ -407,10 +402,10 @@ export function fittingSize(label: string, size: number): number {
  * The axes of a panel, gridlines at the ticks of both with their values, and `xLabel`, what
  * `x` is and its unit, in the corner below the values.
  */
-export function PanelAxes({ valueTicks, xTicks, xLabel, x, y, right, theme }: {
+function PanelAxes({ valueTicks, xTicks, xLabel, x, y, right, theme }: {
   valueTicks: number[];
   xTicks: number[];
-  xLabel?: string;
+  xLabel: string;
   x: (time: number) => number;
   y: (value: number) => number;
   right: number;
