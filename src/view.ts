@@ -103,6 +103,9 @@ const FOLLOW_DISTANCE = 4;
 /** The camera's vertical field of view [deg] in a view at least as wide as it is tall. */
 export const FIELD_OF_VIEW = 45;
 
+/** Half of what that view sees across, over the distance [-]. */
+const SLOPE = Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2));
+
 /**
  * The vertical field of view [deg] in a view `aspect` [-] times as wide as it is tall:
  * `FIELD_OF_VIEW`, widened in a view narrower than square to see as far across as a
@@ -110,8 +113,7 @@ export const FIELD_OF_VIEW = 45;
  */
 export function fieldOfView(aspect: number): number {
   if (!(aspect < 1)) return FIELD_OF_VIEW;
-  const across = Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2)) / aspect;
-  return THREE.MathUtils.radToDeg(2 * Math.atan(across));
+  return THREE.MathUtils.radToDeg(2 * Math.atan(SLOPE / aspect));
 }
 
 /**
@@ -119,8 +121,7 @@ export function fieldOfView(aspect: number): number {
  * perspective one does around what it looks at from `distance` [m], and the other way round.
  */
 export function orthographicZoom(size: { width: number; height: number }, distance: number): number {
-  const slope = Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2));
-  return Math.min(size.width, size.height) / (2 * slope * distance);
+  return Math.min(size.width, size.height) / (2 * SLOPE * distance);
 }
 
 /** The share of half the view [-] that reaches the far edge of a flight looked at along +x. */
@@ -131,8 +132,18 @@ function standBehind(flight: THREE.Box3, target: THREE.Vector3): THREE.Vector3 {
   const below = target.clone().sub(flight.min);
   const above = flight.max.clone().sub(target);
   const reach = Math.max(below.y, below.z, above.y, above.z);
-  const slope = FILLED * Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2));
-  return target.clone().setX(flight.min.x - Math.max(reach, 1) / slope);
+  return target.clone().setX(flight.min.x - Math.max(reach, 1) / (FILLED * SLOPE));
+}
+
+/** The share of the view's height [-] left free above a whole flight, for the buttons there. */
+const HEADROOM = 0.15;
+
+/** The free camera that sees all that one at `position` looking at `target` does, below `HEADROOM`. */
+function belowButtons(position: THREE.Vector3, target: THREE.Vector3): CameraView {
+  const back = position.clone().sub(target).divideScalar(1 - HEADROOM);
+  const up = new THREE.Vector3(0, 1, 0).projectOnPlane(back.clone().normalize());
+  const raised = target.clone().add(up.setLength(HEADROOM * SLOPE * back.length()));
+  return { mode: "free", position: viewPoint(back.add(raised)), target: viewPoint(raised) };
 }
 
 /**
@@ -166,11 +177,11 @@ export function openingCamera(
   const flight = frameBox(first).union(kite);
   if (wholeFlight === "along_x") {
     const target = (path ? kite : flight).getCenter(new THREE.Vector3());
-    return { mode, position: viewPoint(standBehind(flight, target)), target: viewPoint(target) };
+    return belowButtons(standBehind(flight, target), target);
   }
   const { centre, span } = boxFraming(flight);
   const position = centre.clone().add(new THREE.Vector3(-span, span * 0.4, span));
-  return { mode, position: viewPoint(position), target: viewPoint(centre) };
+  return belowButtons(position, centre);
 }
 
 /** `camera`, following the kite now at `kite`, let go of it to stand free where it is. */

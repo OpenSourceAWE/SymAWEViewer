@@ -134,16 +134,36 @@ const target = () =>
 /** The camera's position and what it looks at, as drawn. */
 const lensView = () => ({ position: drawn.state!.camera.position.clone(), target: target() });
 
-/** Whether every place the kite flies through is inside the camera's view. */
-function seesWholeFlight(): boolean {
+/** The highest place in the view [-1 to 1] that no button over it covers. */
+const BELOW_BUTTONS = 0.7;
+
+/** Where the camera sees `point`, across and up the view [-1 to 1]. */
+function seenAt(point: THREE.Vector3): THREE.Vector3 {
   const { camera } = drawn.state!;
   camera.updateMatrixWorld();
+  return point.clone().project(camera);
+}
+
+/** Whether every place the kite flies through is in the camera's view, below the buttons. */
+function seesWholeFlight(): boolean {
   const path = kitePath(decodeRun(v3))!.values;
   for (let frame = 0; frame * 3 < path.length; frame++) {
-    const { x, y } = threePoint(kiteAt(path, frame)).project(camera);
-    if (Math.abs(x) > 1 || Math.abs(y) > 1) return false;
+    const { x, y } = seenAt(threePoint(kiteAt(path, frame)));
+    if (Math.abs(x) > 1 || y < -1 || y > BELOW_BUTTONS) return false;
   }
   return true;
+}
+
+/** Expects the first frame of `data` in the middle of the view below the buttons, and none of it under them. */
+function expectFramed(data: ArrayBuffer | Uint8Array) {
+  const { frames } = decodeRun(data);
+  const { x, y } = seenAt(framing(frames[0]).centre);
+  expect(x).toBeCloseTo(0, 4);
+  expect(y).toBeCloseTo((BELOW_BUTTONS - 1) / 2, 2);
+  const places = Array.from({ length: frames[0].x.length }, (_, i) =>
+    seenAt(threePoint([frames[0].x[i], frames[0].y[i], frames[0].z[i]])),
+  );
+  expect(Math.max(...places.map((place) => place.y))).toBeLessThan(BELOW_BUTTONS);
 }
 
 const button = (label: string) =>
@@ -262,8 +282,7 @@ describe("the viewer's view", () => {
       data: kiteless,
       initialView: { camera: { mode: "follow", position: [5, 0, 1], target: [0, 0, 0] } },
     });
-    const { centre } = framing(decodeRun(kiteless).frames[0]);
-    expect(target().distanceTo(centre)).toBeLessThan(1e-3);
+    expectFramed(kiteless);
     expect(warn.mock.calls.map(String)).toContainEqual(expect.stringMatching(/dropped .*: camera/));
   });
 
@@ -383,7 +402,7 @@ describe("the viewer's view", () => {
     await show({ run, settings, initialView: { camera: { mode: "free" } } });
     const opening = lensView();
     const kite = threePoint(kiteAt(kitePath(run)!.values, 0));
-    expect(opening.target.distanceTo(kite)).toBeLessThan(1e-3);
+    expect(seenAt(kite).x).toBeCloseTo(0, 4);
     const looks = opening.target.clone().sub(opening.position).normalize();
     expect(looks.x).toBeCloseTo(1, 9);
     expect(seesWholeFlight()).toBe(true);
@@ -700,8 +719,7 @@ describe("the viewer on a one-frame structure", () => {
     expect(panelSeries()).toEqual([]);
     expect(find('[aria-pressed]')).toBeNull();
     expect(views).toEqual([]);
-    const { centre } = framing(decodeRun(structure).frames[0]);
-    expect(target().distanceTo(centre)).toBeLessThan(1e-3);
+    expectFramed(structure);
   });
 
   it("has no body view, logging no orientation", async () => {
