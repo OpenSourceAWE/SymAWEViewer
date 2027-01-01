@@ -94,10 +94,15 @@ async function checkUnscrolled(page) {
   if (scrolled) throw new Error(`${page.url()}: the panels scroll inside the viewer`);
 }
 
-/** Throws unless the flight `page` shows can be made into an upright H.264 video as long as it is. */
+/**
+ * Throws unless the flight `page` shows can be made into an upright H.264 video as long as it is,
+ * with its numbers and a panel in it.
+ */
 async function checkVideo(page) {
-  await page.locator('.viewer [aria-label="video"]').click();
+  await page.locator('.viewer [aria-label="share"]').click();
   await page.locator("dialog").getByRole("button", { name: "upright" }).click();
+  await page.locator("dialog").getByRole("button", { name: "height" }).click();
+  await page.locator("dialog").getByRole("button", { name: "flight numbers" }).click();
   await page.locator("dialog").getByRole("button", { name: "make video" }).click();
   const video = page.locator("dialog video, dialog [role=alert]");
   await video.waitFor();

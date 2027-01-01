@@ -27,7 +27,7 @@ function joint({ surface }: Theme, index: number, count: number): CSSProperties 
 }
 
 /** The padding and letter spacing of a button where there is little room. */
-const compactStyle: CSSProperties = { padding: "0.25rem 0.4rem", letterSpacing: 0 };
+export const compactStyle: CSSProperties = { padding: "0.25rem 0.4rem", letterSpacing: 0 };
 
 /** Buttons joined in one outline, announced as `label`. */
 export function ButtonGroup({ label, buttons, theme, compact = false }: {
