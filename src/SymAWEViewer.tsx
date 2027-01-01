@@ -741,7 +741,7 @@ function LoadedRun({
                 theme={theme}
                 narrow={narrow}
               >
-                {controls.video && moving && (
+                {controls.video && (moving || link) && (
                   <ActionButton
                     action={SHARE_BUTTON}
                     theme={theme}
@@ -840,7 +840,7 @@ function LoadedRun({
       {drawnRun}
       {sharing && (
         <ShareDialog
-          flight={{
+          flight={moving ? {
             pictureAt: filmPicture(picture, lines ?? (grades.length > 0 ? derived.lines.get(grades[0])! : null)),
             look: {
               trail: path !== undefined,
@@ -867,7 +867,7 @@ function LoadedRun({
             }),
             caption: controls.video_caption,
             name: run.topology.metadata.name,
-          }}
+          } : null}
           time={times[current]}
           opensOn={narrow ? "upright" : "wide"}
           link={link}

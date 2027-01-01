@@ -6,7 +6,7 @@ import { PADDING, panelBoxes, PANEL_SCALE } from "../src/overlay";
 import { RunScene, type RunPicture } from "../src/RunCanvas";
 import { MARGIN } from "../src/TimePanel";
 import { growingV3Run, growTo } from "./fixtures";
-import { mountedViewer } from "./mounted";
+import { animationFrames, mountedViewer } from "./mounted";
 import { drawn } from "./stubCanvas";
 
 vi.mock("@react-three/fiber", async (original) =>
@@ -206,6 +206,16 @@ describe("the share button", () => {
     expect(button("copy link")).toBeNull();
   });
 
+  it("gives the link alone for a run at rest, and is left out where that has none", async () => {
+    await viewer.show({ run: growingV3Run(1, true), settings, link: "https://example.org/run/9" });
+    await open();
+    expect(viewer.find<HTMLInputElement>('[aria-label="link to this run"]')!.value).toBe("https://example.org/run/9");
+    expect(button("make video")).toBeNull();
+    await viewer.remount();
+    await viewer.show({ run: growingV3Run(1, true), settings });
+    expect(viewer.find('[aria-label="share"]')).toBeNull();
+  });
+
   it("asks the page for a link where the run has none yet, handing it the video made", async () => {
     const link = vi.fn(async (_: File | null): Promise<string | null> => null);
     await viewer.show({ run: growingV3Run(3, true), settings, link });
@@ -263,6 +273,37 @@ describe("the share button", () => {
     expect(drawn.canvases[0].content).toBe(content);
     await viewer.click(button("close"));
     expect(drawn.canvases[0].content).not.toBe(content);
+  });
+
+  it("holds playback while its dialog is open, and plays on from there once it closes", async () => {
+    const tick = animationFrames();
+    const seen = vi.fn();
+    const initialView = { playing: true, time: 0 };
+    await viewer.show({ run: growingV3Run(61, true), initialView, onViewChange: seen });
+    await tick(500);
+    expect(viewer.scrubberFrame()).toBe(10);
+    await open();
+    seen.mockClear();
+    await tick(1500);
+    expect(seen).not.toHaveBeenCalled();
+    await viewer.click(button("close"));
+    await tick(2000);
+    expect(viewer.scrubberFrame()).toBe(20);
+  });
+
+  it("is at the newest frame of a live flight again once its dialog closes", async () => {
+    const tick = animationFrames();
+    const run = growingV3Run(1);
+    await viewer.show({ run, initialView: { playing: true } });
+    await tick(0);
+    await act(async () => growTo(run, 5));
+    await tick(50);
+    await open();
+    await act(async () => growTo(run, 12));
+    await tick(100);
+    await viewer.click(button("close"));
+    await tick(200);
+    expect(viewer.scrubberFrame()).toBe(11);
   });
 
   it("stops the video when it is cancelled", async () => {

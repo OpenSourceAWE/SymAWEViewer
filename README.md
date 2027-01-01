@@ -315,7 +315,7 @@ A run that is still growing plays from its first frame and holds at its newest r
 
 ## Sharing a run
 
-The "share" button over the scene opens one dialog to share the run on screen: a video of it to post on social media and, where the page around the viewer gives one, a link to it. On a live simulation the video shows the last seconds flown, without having pressed record.
+The "share" button over the scene opens one dialog to share the run on screen: a video of it to post on social media and, where the page around the viewer gives one, a link to it. On a live simulation the video shows the last seconds flown, without having pressed record. A run at rest has no flight to film, so its dialog holds the link alone, and it has no button where the page gives none.
 
 The video opens on what the scene shows, with the same camera, following the kite or standing still, and without what is selected. Toggles choose what is in it, seen at once in the picture beside them:
 
@@ -330,7 +330,7 @@ The video opens on what the scene shows, with the same camera, following the kit
 
 A panel spans the part of the flight that the video shows, so its time cursor crosses it once as the video plays. The panels share at most 55 % of the picture's height, and the scene fills the rest.
 
-The video comes wide (1920 × 1080), square (1080 × 1080) or upright (1080 × 1920), and shows 15, 30 or 60 seconds from the time cursor on, or the whole flight. A slider moves the start. No video lasts longer than a minute: a longer flight plays faster to fit. It is drawn frame by frame rather than recorded, so it plays evenly however slow the device is, at 60 pictures a second. The page has to stay open while it is made, and the views behind the dialog stand still until it closes.
+The video comes wide (1920 × 1080), square (1080 × 1080) or upright (1080 × 1920), and shows 15, 30 or 60 seconds from the time cursor on, or the whole flight. A slider moves the start. No video lasts longer than a minute: a longer flight plays faster to fit. It is drawn frame by frame rather than recorded, so it plays evenly however slow the device is, at 60 pictures a second. The page has to stay open while it is made, and the flight behind the dialog stands still until it closes: a recorded one plays on from there, a live one from its newest frame.
 
 The result is an MP4 without sound. "share" opens the device's own share menu where the browser has one that takes files, as on most phones, and "save" downloads it. The video is made in the browser and sent nowhere. It is in H.264, which every app takes, or in VP9 or AV1 where the browser cannot make that, and the dialog then says that some apps may refuse it. Browsers make videos only on a page served over HTTPS or from `localhost`.
 

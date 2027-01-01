@@ -37,7 +37,7 @@ import {
   V3_RUN,
   withoutRows,
 } from "./fixtures";
-import { mountedViewer, stubScreen } from "./mounted";
+import { animationFrames, mountedViewer, stubScreen } from "./mounted";
 import { drawn, type StubCanvas } from "./stubCanvas";
 
 vi.mock("@react-three/fiber", async (original) =>
@@ -525,26 +525,6 @@ describe("fieldOfView", () => {
     expect(across(0.25)).toBeCloseTo(across(1), 9);
   });
 });
-
-/** A clock the test moves: runs the animation frames the viewer asked for, at `now` [ms]. */
-function animationFrames() {
-  let clock = 0;
-  let requests = 0;
-  const queued = new Map<number, FrameRequestCallback>();
-  vi.spyOn(performance, "now").mockImplementation(() => clock);
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-    queued.set(++requests, callback);
-    return requests;
-  });
-  vi.stubGlobal("cancelAnimationFrame", (request: number) => queued.delete(request));
-  return async (now: number) => {
-    clock = now;
-    const due = [...queued.values()];
-    queued.clear();
-    await act(async () => due.forEach((callback) => callback(now)));
-    await settle();
-  };
-}
 
 /** Presses `code` on `target`, with shift where `shift` says. */
 async function press(code: string, { shift = false, target = document.body as Element } = {}) {
