@@ -520,7 +520,7 @@ function LoadedRun({
     [run, controls.body_view],
   );
   const [bodyAsked, setBodyAsked] = useState(false);
-  const bodyDrawn = !narrow || bodyAsked;
+  const bodyDrawn = !narrow || bodyAsked || !controls.body_button;
   const [bodyReset, setBodyReset] = useState(0);
   const resetBody = controls.reset_view ? () => setBodyReset((count) => count + 1) : undefined;
 
@@ -829,7 +829,7 @@ function LoadedRun({
                 compact={narrow}
               />
             )}
-            {body && narrow && (
+            {body && narrow && controls.body_button && (
               <button
                 type="button"
                 aria-pressed={bodyAsked}

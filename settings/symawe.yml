@@ -94,6 +94,7 @@ controls:
   legend: true # what each line colour of the structure is
   readout: false # kite speed, height, total winch force, pumping power and time over the scene
   body_view: true # second view of the kite in its own frame, where the run logs its orientation
+  body_button: true # on a narrow viewer that view shows only once a button asks for it
   panels: open # open, collapsed or hidden
   open_panels: # each a list of column names on one axis; a column the run lacks is skipped
     - [v_app]

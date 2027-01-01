@@ -877,6 +877,12 @@ describe("the body view", () => {
     expect(drawn.canvases).toHaveLength(1);
     expect(bodyFrameButton()).toBeNull();
   });
+
+  it("is there from the start on a narrow viewer that has no button for it", async () => {
+    await show({ data: v3, settings: { controls: { body_button: false } } });
+    expect(drawn.canvases).toHaveLength(2);
+    expect(bodyFrameButton()).toBeNull();
+  });
 });
 
 describe("the selected part", () => {
