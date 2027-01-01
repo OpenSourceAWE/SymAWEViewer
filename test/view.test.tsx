@@ -859,7 +859,7 @@ describe("the body view", () => {
     expect(reset().disabled).toBe(true);
   });
 
-  it("makes room in a narrow view as the world view does, by its lens", async () => {
+  it("makes room in a narrow view by its lens, as the world view does, and stays at its start", async () => {
     await show({ data: v3 });
     await click(bodyFrameButton());
     const { state } = drawn.canvases[1];
@@ -868,6 +868,7 @@ describe("the body view", () => {
     await settle();
     expect(state!.camera.position.distanceTo(opened)).toBeLessThan(1e-9);
     expect((state!.camera as THREE.PerspectiveCamera).fov).toBeCloseTo(fieldOfView(0.5));
+    expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
   });
 
   it("is left out when the settings turn it off", async () => {
@@ -958,14 +959,6 @@ describe("the scene on a phone", () => {
       const { domElement } = state!.controls as unknown as { domElement: HTMLElement };
       expect(domElement.style.touchAction).toBe("pan-y");
     }
-    expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
-  });
-
-  it("keeps the body view at its start through a change of its shape", async () => {
-    await show({ data: v3 });
-    await click(bodyFrameButton());
-    await act(async () => drawn.canvases[1].state!.setSize(300, 600));
-    await settle();
     expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
   });
 

@@ -3,8 +3,8 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  type ComponentProps,
   type ComponentRef,
+  type Ref,
 } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
@@ -286,7 +286,7 @@ function standAt(controls: Controls, position: THREE.Vector3, target: THREE.Vect
  * Orbit controls zooming towards the pointer. On a touch screen a sideways drag turns the
  * view and a pinch zooms it, while a vertical swipe scrolls the page and leaves the view be.
  */
-function ViewControls(props: ComponentProps<typeof OrbitControls>) {
+function ViewControls({ ref }: { ref: Ref<Controls> }) {
   const surface = useThree(({ events, gl }) => (events.connected || gl.domElement) as HTMLElement);
   const controls = useThree((state) => state.controls) as Controls | null;
   useEffect(() => {
@@ -309,7 +309,15 @@ function ViewControls(props: ComponentProps<typeof OrbitControls>) {
       surface.removeEventListener("pointercancel", giveBack);
     };
   }, [controls, surface]);
-  return <OrbitControls makeDefault zoomToCursor domElement={surface} {...props} />;
+  return (
+    <OrbitControls
+      ref={ref}
+      makeDefault
+      zoomToCursor
+      domElement={surface}
+      maxPolarAngle={LOWEST_ORBIT}
+    />
+  );
 }
 
 /** Where the rig has put the lens, and by what. */
@@ -412,5 +420,5 @@ export function CameraRig({ camera, kite, onCamera }: {
     return () => orbiting.removeEventListener("change", report);
   }, [lens]);
 
-  return <ViewControls ref={controls} maxPolarAngle={LOWEST_ORBIT} />;
+  return <ViewControls ref={controls} />;
 }
