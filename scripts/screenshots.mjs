@@ -187,7 +187,8 @@ try {
   }
   await open(page, site, "?run=v3_psm_sim", ".viewer canvas");
   await checkVideo(page);
-  await open(page, site, `?${new URLSearchParams({ run: "v3_psm_sim", view: JSON.stringify(ON_GRID) })}`, ".viewer canvas");
+  const onGrid = new URLSearchParams({ run: "v3_psm_sim", view: JSON.stringify(ON_GRID) });
+  await open(page, site, `?${onGrid}`, ".viewer canvas");
   await checkGrid(page);
 } finally {
   await browser.close();
