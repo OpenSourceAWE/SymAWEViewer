@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type * as THREE from "three";
+import * as THREE from "three";
+import { GridMaterial } from "../src/materials";
 import type { ViewerView } from "../src/view";
 import { fixture, V3_RUN } from "./fixtures";
 import { mountedViewer } from "./mounted";
@@ -22,6 +23,16 @@ const poses = () =>
     const points = scene!.getObjectByProperty("type", "Points") as THREE.Points;
     return Array.from(points.geometry.getAttribute("position").array);
   });
+
+/** The ground's grid in the main view. */
+const gridDrawn = () => {
+  const grids: THREE.Mesh<THREE.PlaneGeometry, GridMaterial>[] = [];
+  drawn.scene!.traverse((object) => {
+    if (object instanceof THREE.Mesh && object.material instanceof GridMaterial) grids.push(object);
+  });
+  expect(grids).toHaveLength(1);
+  return grids[0];
+};
 
 /** Tells the observers of each element `selector` finds whether it is on the screen. */
 let moveOnScreen: (selector: string, isIntersecting: boolean) => Promise<void>;
@@ -66,14 +77,19 @@ describe("the viewer's drawing", () => {
 
   it("puts the ground's grid behind the see-through canopy, never over it", async () => {
     await show({ data: v3 });
-    const grids: THREE.Object3D[] = [];
-    drawn.scene!.traverse((object) => {
-      const { material } = object as THREE.LineSegments;
-      if (object.type === "LineSegments" && (material as THREE.Material).transparent)
-        grids.push(object);
+    const grid = gridDrawn();
+    expect(grid.material.transparent).toBe(true);
+    expect(grid.renderOrder).toBeLessThan(0);
+  });
+
+  it("lays the grid flat at zero height, out to the last bold line around the fog's end", async () => {
+    await show({
+      data: v3,
+      settings: { theme: { scene: { fog: { near: 100, far: 250 }, grid: { section_size: 100 } } } },
     });
-    expect(grids).not.toHaveLength(0);
-    for (const grid of grids) expect(grid.renderOrder).toBeLessThan(0);
+    const { min, max } = new THREE.Box3().setFromObject(gridDrawn());
+    const corners = [...min.toArray(), ...max.toArray()];
+    [-300, 0, -300, 300, 0, 300].forEach((along, i) => expect(corners[i]).toBeCloseTo(along));
   });
 
   it("stands still in a view off the screen, which catches up once back on it", async () => {

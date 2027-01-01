@@ -8,7 +8,7 @@ import { kitePath, kitePoints, pointPick } from "../src/parts";
 import { quaternionAt, runTimes } from "../src/quantities";
 import { referenceColour } from "../src/ReferenceView";
 import { RunScene, type RunPicture } from "../src/RunCanvas";
-import { TrailMaterial } from "../src/materials";
+import { GridMaterial, TrailMaterial } from "../src/materials";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { DEFAULT_THEME } from "../src/settings";
 import { framing, pixelSize, segmentPickThreshold } from "../src/Structure";
@@ -797,8 +797,12 @@ function look({ type, geometry, material }: THREE.Mesh) {
     place instanceof THREE.InterleavedBufferAttribute
       ? place.data
       : (place as THREE.BufferAttribute);
-  const { color } = material as THREE.MeshBasicMaterial;
-  return { type, points: Array.from(array), colour: color.getHexString() };
+  const colours =
+    material instanceof GridMaterial
+      ? [material.uniforms.cellColour.value, material.uniforms.sectionColour.value]
+      : [(material as THREE.MeshBasicMaterial).color];
+  const colour = colours.map((one) => one.getHexString()).join();
+  return { type, points: Array.from(array), colour };
 }
 
 /** The farthest any of the kite's points moved between `from` and `to`. */

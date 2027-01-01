@@ -169,7 +169,7 @@ definitions:
                 description: Colour of the fine lines.
                 $ref: "#/definitions/colour"
               section_size:
-                description: Spacing of the bold lines [m], a multiple of cell_size.
+                description: Spacing of the bold lines [m].
                 type: number
                 exclusiveMinimum: 0
               section_colour:

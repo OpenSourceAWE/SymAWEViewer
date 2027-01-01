@@ -6,12 +6,12 @@ import {
   type ComponentProps,
   type ComponentRef,
 } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
-import { fadingLines, TrailMaterial, type TrailFade } from "./materials";
+import { GridMaterial, TrailMaterial, type TrailFade } from "./materials";
 import { framePieces } from "./series";
 import type { SceneTheme } from "./settings";
 import { Z_UP_TO_Y_UP } from "./Structure";
@@ -22,155 +22,28 @@ export function sceneDepth(scene: SceneTheme, span: number): number {
   return Math.max(span * 40, (scene.fog?.far ?? 0) * 2);
 }
 
-/** How far the grid reaches from the origin [m]: to the fog, or a few spans without one. */
-export function gridReach(scene: SceneTheme, span: number): number {
-  return scene.fog?.far ?? span * 3;
-}
-
-/** The most grid lines drawn either side of the origin, each way. */
-const MOST_LINES = 5000;
-
-/** The most pieces a grid line is cut into. */
-const MOST_PIECES = 64;
-
 /**
- * Flat `[x, y, z, ...]` ends of the grid's lines on the ground, in three.js axes, out to
- * `reach` [m] from the origin or `MOST_LINES` lines: the fine lines every `cell_size` and the
- * bold lines every `section_size` apart, each cut into pieces a section or more long.
+ * Ground and grid at zero height, `span` the size of the system [m]. The grid reaches to the
+ * fog, or a few spans without one, and is drawn before anything else see-through.
  */
-export function gridLines(
-  scene: SceneTheme,
-  reach: number,
-): { cells: Float32Array; sections: Float32Array } {
-  const { cell_size, section_size } = scene.grid;
-  const cellsPerSection = Math.round(section_size / cell_size);
-  const sectionsOut = Math.ceil(Math.min(reach / section_size, MOST_LINES / cellsPerSection));
-  const count = sectionsOut * cellsPerSection;
-  const end = sectionsOut * section_size;
-  const pieces = Math.min(2 * sectionsOut, MOST_PIECES);
-  // A software renderer drops a line that runs on behind the camera, so each is cut up.
-  const cuts = Array.from({ length: pieces + 1 }, (_, i) => end * ((2 * i) / pieces - 1));
-  const cells: number[] = [];
-  const sections: number[] = [];
-  for (let i = -count; i <= count; i++) {
-    const at = i * cell_size;
-    const lines = i % cellsPerSection === 0 ? sections : cells;
-    for (let piece = 0; piece < pieces; piece++) {
-      const [from, to] = [cuts[piece], cuts[piece + 1]];
-      lines.push(at, 0, from, at, 0, to, from, 0, at, to, 0, at);
-    }
-  }
-  return { cells: Float32Array.from(cells), sections: Float32Array.from(sections) };
-}
-
-/** How many tiles the grid is cut into along each side. */
-const TILES = 8;
-
-/** Lines of the grid that lie together: their flat ends, and the sphere around them. */
-export interface GridTile {
-  ends: Float32Array;
-  bounds: THREE.Sphere;
-}
-
-/** The lines between each pair of points in flat `ends`, in tiles, each line in one. */
-export function gridTiles(ends: Float32Array): GridTile[] {
-  const reach = ends.reduce((most, along) => Math.max(most, Math.abs(along)), 0);
-  const tileAt = (along: number) =>
-    Math.min(Math.floor(((along / reach + 1) / 2) * TILES), TILES - 1);
-  const tiles = new Map<number, number[]>();
-  for (let i = 0; i < ends.length; i += 6) {
-    const line = ends.subarray(i, i + 6);
-    const [x, z] = [(line[0] + line[3]) / 2, (line[2] + line[5]) / 2];
-    const tile = tileAt(x) * TILES + tileAt(z);
-    if (!tiles.has(tile)) tiles.set(tile, []);
-    tiles.get(tile)!.push(...line);
-  }
-  return [...tiles.values()].map((lines) => {
-    const box = new THREE.Box3().setFromArray(lines);
-    return { ends: Float32Array.from(lines), bounds: box.getBoundingSphere(new THREE.Sphere()) };
-  });
-}
-
-/** Those of `tiles`, moved by `place`, in the view of `camera` and nearer to it than `fade` [m]. */
-export function tilesInView(
-  tiles: GridTile[],
-  place: THREE.Matrix4,
-  camera: THREE.Camera,
-  fade: number | null,
-): GridTile[] {
-  const { projectionMatrix, matrixWorldInverse, matrixWorld } = camera;
-  const view = new THREE.Frustum().setFromProjectionMatrix(
-    new THREE.Matrix4().multiplyMatrices(projectionMatrix, matrixWorldInverse),
-  );
-  const eye = new THREE.Vector3().setFromMatrixPosition(matrixWorld);
-  return tiles.filter((tile) => {
-    const bounds = tile.bounds.clone().applyMatrix4(place);
-    return view.intersectsSphere(bounds) && (fade === null || bounds.distanceToPoint(eye) < fade);
-  });
-}
-
-/**
- * Lines between each pair of points in flat `ends`, faded out `fade` m from the camera, of
- * which only the tiles it sees are drawn, before anything see-through.
- */
-function GridLines({ ends, color, opacity, fade }: {
-  ends: Float32Array;
-  color: string;
-  opacity: number;
-  fade: number | null;
-}) {
-  const material = useMemo(() => fadingLines(color, opacity, fade), [color, opacity, fade]);
-  useEffect(() => () => material.dispose(), [material]);
-  const tiles = useMemo(() => gridTiles(ends), [ends]);
-  const seen = useMemo(() => new THREE.BufferAttribute(new Float32Array(ends.length), 3), [ends]);
-  const lines = useRef<THREE.LineSegments>(null);
-  const held = useRef<GridTile[]>(null);
-  useFrame(({ camera }) => {
-    camera.updateMatrixWorld();
-    const { geometry, matrixWorld } = lines.current!;
-    const inView = tilesInView(tiles, matrixWorld, camera, fade);
-    const { current } = held;
-    if (current?.length === inView.length && inView.every((tile, i) => tile === current[i])) return;
-    held.current = inView;
-    let filled = 0;
-    for (const tile of inView) {
-      seen.array.set(tile.ends, filled);
-      filled += tile.ends.length;
-    }
-    seen.addUpdateRange(0, filled);
-    seen.needsUpdate = true;
-    geometry.setDrawRange(0, filled / 3);
-  });
-  return (
-    <lineSegments ref={lines} material={material} frustumCulled={false} renderOrder={-1}>
-      <bufferGeometry>
-        <primitive attach="attributes-position" object={seen} />
-      </bufferGeometry>
-    </lineSegments>
-  );
-}
-
-/** Ground and grid at zero height, `span` the size of the system [m]. */
 export function Ground({ scene, span }: { scene: SceneTheme; span: number }) {
-  const reach = gridReach(scene, span);
-  const { cells, sections } = useMemo(() => gridLines(scene, reach), [scene, reach]);
   const { grid } = scene;
+  const material = useMemo(() => new GridMaterial(grid), [grid]);
+  useEffect(() => () => material.dispose(), [material]);
+  const reach = scene.fog?.far ?? span * 3;
+  const side = 2 * Math.ceil(reach / grid.section_size) * grid.section_size;
   return (
-    <>
+    <group rotation={[-Math.PI / 2, 0, 0]}>
       {scene.ground && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -span * 1e-3, 0]}>
+        <mesh position={[0, 0, -span * 1e-3]}>
           <circleGeometry args={[sceneDepth(scene, span) / 2, 64]} />
           <meshBasicMaterial color={scene.ground} />
         </mesh>
       )}
-      <GridLines ends={cells} color={grid.cell_colour} opacity={1} fade={grid.fade} />
-      <GridLines
-        ends={sections}
-        color={grid.section_colour}
-        opacity={grid.section_opacity}
-        fade={grid.fade}
-      />
-    </>
+      <mesh material={material} renderOrder={-1}>
+        <planeGeometry args={[side, side]} />
+      </mesh>
+    </group>
   );
 }
 

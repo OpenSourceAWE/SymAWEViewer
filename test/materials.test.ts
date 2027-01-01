@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { fadingLines, roundPoints, TrailMaterial } from "../src/materials";
+import { GridMaterial, roundPoints, TrailMaterial } from "../src/materials";
+import { DEFAULT_SETTINGS } from "../src/settings";
 
-/** The shaders three.js compiles for `material`, whose own sources are `name`'s. */
-function compiled(material: THREE.Material, name: "points" | "basic") {
-  const { vertexShader, fragmentShader } = THREE.ShaderLib[name];
+/** The shaders three.js compiles for a `material` of points. */
+function compiled(material: THREE.PointsMaterial) {
+  const { vertexShader, fragmentShader } = THREE.ShaderLib.points;
   const shader = { vertexShader, fragmentShader };
   material.onBeforeCompile(shader as never, null as never);
   return shader;
@@ -12,8 +13,8 @@ function compiled(material: THREE.Material, name: "points" | "basic") {
 
 describe("roundPoints", () => {
   it("cuts each point to a disc, its size limited in metres only where asked", () => {
-    const limited = compiled(roundPoints({ color: "#505880", size: 4, largest: 0.2 }), "points");
-    const free = compiled(roundPoints({ color: "#505880", size: 4 }), "points");
+    const limited = compiled(roundPoints({ color: "#505880", size: 4, largest: 0.2 }));
+    const free = compiled(roundPoints({ color: "#505880", size: 4 }));
     for (const { vertexShader, fragmentShader } of [limited, free]) {
       expect(vertexShader).toContain("vAcross = gl_PointSize;");
       expect(fragmentShader).toContain("length(gl_PointCoord - 0.5)");
@@ -27,14 +28,38 @@ describe("roundPoints", () => {
   });
 });
 
-describe("fadingLines", () => {
-  it("fades the lines out with distance, or leaves them as they are", () => {
-    const faded = compiled(fadingLines("#505880", 1, 900), "basic");
-    expect(faded.vertexShader).toContain("vSeen = mvPosition.xyz;");
-    expect(faded.fragmentShader).toContain("smoothstep(0.0, 900.0, length(vSeen))");
-    expect(compiled(fadingLines("#505880", 1, null), "basic").fragmentShader).toBe(
-      THREE.ShaderLib.basic.fragmentShader,
+describe("GridMaterial", () => {
+  const { grid } = DEFAULT_SETTINGS.theme.scene;
+  const values = (material: THREE.ShaderMaterial) =>
+    Object.fromEntries(Object.entries(material.uniforms).map(([name, { value }]) => [name, value]));
+
+  it("takes both spacings, colours and the fade from the theme, whatever the spacings are", () => {
+    expect(values(new GridMaterial({ ...grid, cell_size: 30, section_size: 100 }))).toMatchObject({
+      cellSize: 30,
+      cellColour: new THREE.Color(grid.cell_colour).convertLinearToSRGB(),
+      sectionSize: 100,
+      sectionColour: new THREE.Color(grid.section_colour).convertLinearToSRGB(),
+      sectionOpacity: grid.section_opacity,
+      fade: grid.fade,
+    });
+    expect(values(new GridMaterial({ ...grid, fade: null })).fade).toBe(0);
+  });
+
+  it("fades the lines out with distance from the camera, unless fade is 0", () => {
+    const { vertexShader, fragmentShader } = new GridMaterial(grid);
+    expect(vertexShader).toContain("vSeen = mvPosition.xyz;");
+    expect(fragmentShader).toContain(
+      "if (fade > 0.0) gl_FragColor.a *= 1.0 - smoothstep(0.0, fade, length(vSeen));",
     );
+  });
+
+  it("is seen from both sides in one pass, and hides nothing behind it", () => {
+    expect(new GridMaterial(grid)).toMatchObject({
+      side: THREE.DoubleSide,
+      forceSinglePass: true,
+      transparent: true,
+      depthWrite: false,
+    });
   });
 });
 
