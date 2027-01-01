@@ -8,6 +8,7 @@ import { kitePath, kitePoints, pointPick } from "../src/parts";
 import { quaternionAt, runTimes } from "../src/quantities";
 import { referenceColour } from "../src/ReferenceView";
 import { RunScene, type RunPicture } from "../src/RunCanvas";
+import { TrailMaterial } from "../src/materials";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { DEFAULT_THEME } from "../src/settings";
 import { framing, pixelSize, segmentPickThreshold } from "../src/Structure";
@@ -23,8 +24,10 @@ import {
   type ViewerView,
 } from "../src/view";
 import {
+  eightAt,
   example,
   fixture,
+  FRAMES_PER_EIGHT,
   growingV3Run,
   growTo,
   oneCycle,
@@ -96,20 +99,33 @@ function segmentColours(): number[] {
   return Array.from((colours as THREE.InterleavedBufferAttribute).data.array);
 }
 
-/** The geometry of each piece of the trail drawn. */
-function trailPieces() {
-  const pieces: LineSegments2["geometry"][] = [];
+/** Each piece of the trail, with the material that says how much of it is drawn. */
+function trailLines() {
+  const lines: (LineSegments2 & { material: TrailMaterial })[] = [];
   drawn.scene!.traverse((object) => {
-    if (object.type === "Line2") pieces.push((object as LineSegments2).geometry);
+    const line = object as (typeof lines)[number];
+    if (line.material instanceof TrailMaterial) lines.push(line);
   });
-  return pieces;
+  return lines;
+}
+
+/** The geometry of each piece of the trail. */
+const trailPieces = () => trailLines().map(({ geometry }) => geometry);
+
+/** How far behind the kite the trail is at full strength and has faded, in frames, and to what. */
+function trailFade() {
+  const { full, faint, faded } = trailLines()[0].material.uniforms;
+  return { full: full.value, faint: faint.value, faded: faded.value };
 }
 
 /** How many segments of the kite's path the trail draws, or 0 where it draws none. */
 function trailSegments(): number {
-  const drawnOf = (piece: LineSegments2["geometry"]) =>
-    Math.min(piece.instanceCount, piece.getAttribute("instanceStart").count);
-  return trailPieces().reduce((segments, piece) => segments + drawnOf(piece), 0);
+  return trailLines()
+    .filter(({ visible }) => visible)
+    .reduce((segments, { geometry, material }) => {
+      const ahead = Math.max(-material.uniforms.behind.value, 0);
+      return segments + geometry.getAttribute("instanceStart").count - ahead;
+    }, 0);
 }
 
 const target = () =>
@@ -451,6 +467,47 @@ describe("the viewer's view", () => {
     await show({ data: v3, settings, initialView: { playing: false } });
     await scrubTo(40);
     expect(trailSegments()).toBe(0);
+  });
+
+  /** The V3 kite of the first frame, flown along `eights` lying eights at 20 frames a second. */
+  function eightsRun(eights: number): Run {
+    const { x, y, z } = decodeRun(v3).frames[0];
+    const run = new Run(example("v3_psm_structure"));
+    const middle = eightAt(10);
+    for (let frame = 0; frame < eights * FRAMES_PER_EIGHT + 20; frame++) {
+      const [X, Y, Z] = eightAt(frame).map((along, axis) =>
+        [x, y, z][axis].map((point) => point + along - middle[axis]),
+      );
+      run.append({ time: frame / 20, X, Y, Z });
+    }
+    run.end();
+    return run;
+  }
+
+  it("draws the last eight at full strength and what came before it faintly", async () => {
+    const run = eightsRun(4);
+    await show({ run, initialView: { playing: false, time: 10 } });
+    expect(trailFade().full).toBe(200);
+    await scrubTo(3.5 * FRAMES_PER_EIGHT);
+    const { full, faint, faded } = trailFade();
+    expect(Math.abs(full - FRAMES_PER_EIGHT)).toBeLessThan(10);
+    expect(faint).toBeGreaterThan(full);
+    expect(faint).toBeLessThan(2 * FRAMES_PER_EIGHT);
+    expect(faded).toBe(DEFAULT_THEME.scene.trail.faded);
+    expect(trailSegments()).toBe(3.5 * FRAMES_PER_EIGHT);
+  });
+
+  it("draws the eight ahead at full strength while the run plays backwards", async () => {
+    const settings = { theme: { scene: { trail: { faded: 0.5 } } } };
+    const time = (0.5 * FRAMES_PER_EIGHT) / 20;
+    await show({
+      run: eightsRun(4),
+      settings,
+      initialView: { playing: false, speed: -1, time },
+    });
+    const { full, faded } = trailFade();
+    expect(Math.abs(full - FRAMES_PER_EIGHT)).toBeLessThan(10);
+    expect(faded).toBe(0.5);
   });
 });
 

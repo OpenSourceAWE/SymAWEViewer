@@ -87,6 +87,9 @@ describe("settings a host gives", () => {
     expect(settingsProblems({ theme: { surface: { opacity: 2 } } })).toEqual([
       "theme.surface.opacity is 2, but must be <= 1",
     ]);
+    expect(settingsProblems({ theme: { scene: { trail: { faded: 0 } } } })).toEqual([
+      "theme.scene.trail.faded is 0, but must be > 0",
+    ]);
     expect(settingsProblems({ controls: { play: "yes" } })).toEqual([
       'controls.play is "yes", but must be boolean',
     ]);

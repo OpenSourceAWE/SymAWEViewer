@@ -16,6 +16,7 @@ import { ForceControls } from "./ForceControls";
 import { framing, lineColors, type StructureMarks } from "./Structure";
 import { LineGrades, type LineGrade, type LineGradeId } from "./lines";
 import { buttonStyle, cardStyle, labelStyle, themeFont } from "./chrome";
+import { Loops } from "./eights";
 import { Guides, type Guide } from "./guides";
 import { Inspector } from "./Inspector";
 import { Legend } from "./Legend";
@@ -50,6 +51,7 @@ import {
   type Quantity,
 } from "./quantities";
 import {
+  groundStation,
   kitePath,
   kitePoints,
   nextGroup,
@@ -308,6 +310,7 @@ function helpLines(controls: Controls, fine: boolean, seekable: boolean): string
  * first frame, and what is derived from its frames, which extends as they arrive.
  */
 function derivedOf(run: Run) {
+  const path = kitePath(run);
   return {
     run,
     complete: run.complete,
@@ -317,7 +320,8 @@ function derivedOf(run: Run) {
     lines: new LineGrades(run),
     candidates: candidateQuantities(run),
     times: runTimes(run),
-    path: kitePath(run),
+    path,
+    loops: path && new Loops(path, groundStation(run)),
     cycleMarks: run.complete ? cycleMarks(run) : [],
   };
 }
@@ -365,6 +369,7 @@ function runNow(
     references,
     times: derived.times.values,
     path: derived.path?.values,
+    loops: derived.loops?.all ?? [],
     wholeFlight: controls.whole_flight,
   };
 }

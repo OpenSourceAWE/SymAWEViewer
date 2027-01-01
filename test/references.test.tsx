@@ -57,7 +57,7 @@ const structures = () => segmentStarts().length;
 
 /** The number of points of each whole path drawn, the trail behind the kite among them. */
 const pathLengths = () =>
-  drawnObjects((object) => object.type === "Line2").map(
+  drawnObjects((object) => object.type === "Line2" && object.visible).map(
     (line) => (line as THREE.Mesh).geometry.getAttribute("instanceStart").count + 1,
   );
 

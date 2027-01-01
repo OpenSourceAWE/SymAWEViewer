@@ -210,6 +210,11 @@ definitions:
                 description: How far back the trail reaches behind the time cursor [s]; null for the whole flight so far.
                 type: [number, "null"]
                 exclusiveMinimum: 0
+              faded:
+                description: The share of its strength the trail keeps before the last figure of eight; 1 for no fade.
+                type: number
+                exclusiveMinimum: 0
+                maximum: 1
 
       structure:
         title: StructureColours

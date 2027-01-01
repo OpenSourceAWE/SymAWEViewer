@@ -3,6 +3,8 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import type * as THREE from "three";
 import type { ForcesShown } from "./ForceControls";
 import { useStillOffScreen } from "./onScreen";
+import { eightBehind, reversedLoops, type Loop } from "./eights";
+import type { TrailFade } from "./materials";
 import { trailStart } from "./playback";
 import { kitePoints } from "./parts";
 import { arrowEnds, arrowScale, LONGEST_ARROW_SHARE, type ForceArrows } from "./quantities";
@@ -27,6 +29,8 @@ export interface DrawnRun {
   times: Float64Array;
   /** The kite's position in each frame so far; none without a kite. */
   path?: Float64Array;
+  /** The loops the kite has flown so far, two to an eight. */
+  loops: Loop[];
 }
 
 /** What every view of a run draws at `frame`, and how. */
@@ -112,12 +116,33 @@ export function RunArrows({ run, force, frame, span, theme }: {
   );
 }
 
-/** The `Canvas` props of the lens that draws `picture` in `projection`. */
-export function canvasLens({ theme, now }: RunPicture, projection: Controls["projection"]) {
+/**
+ * How the trail of a kite in `frame` fades: full strength over the last eight, or the one
+ * ahead playing `backwards`, then over half as much again down to `faded` of it.
+ */
+function trailFade(
+  { loops, times }: DrawnRun,
+  frame: number,
+  backwards: boolean,
+  faded: number,
+): TrailFade {
+  const full = backwards
+    ? eightBehind(reversedLoops(loops), 1 - times.length, -frame)
+    : eightBehind(loops, 0, frame);
+  return { full, faint: 1.5 * full + 1, faded };
+}
+
+/** The `Canvas` props drawing `picture` in `projection`: its lens, and a stencil for the trail. */
+export function canvasProps({ theme, now }: RunPicture, projection: Controls["projection"]) {
   const depth = sceneDepth(theme.scene, now.span);
-  return projection === "orthographic"
-    ? { orthographic: true, camera: { near: -depth, far: depth } }
-    : { orthographic: false, camera: { fov: FIELD_OF_VIEW, near: 0.1, far: depth } };
+  const orthographic = projection === "orthographic";
+  return {
+    gl: { stencil: true },
+    orthographic,
+    camera: orthographic
+      ? { near: -depth, far: depth }
+      : { fov: FIELD_OF_VIEW, near: 0.1, far: depth },
+  };
 }
 
 /**
@@ -149,6 +174,7 @@ export function RunScene({ picture, place }: { picture: RunPicture; place?: Plac
             from={trailFrom}
             until={trailUntil}
             to={frame}
+            fade={trailFade(now, frame, backwards, scene.trail.faded)}
             color={scene.trail.colour}
             width={scene.trail.width}
           />
@@ -189,7 +215,7 @@ export function RunCanvas({ picture, place, projection = "perspective", onDouble
       ref={canvas}
       flat
       frameloop="demand"
-      {...canvasLens(picture, projection)}
+      {...canvasProps(picture, projection)}
       onDoubleClick={onDoubleClick}
     >
       <RunScene picture={picture} place={place} />
