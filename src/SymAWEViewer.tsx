@@ -23,7 +23,7 @@ import { Legend } from "./Legend";
 import { useStillOffScreen } from "./onScreen";
 import { RunCanvas, type DrawnRun, type RunPicture } from "./RunCanvas";
 import { RunInfo } from "./RunInfo";
-import { SHORTCUTS, useShortcuts } from "./shortcuts";
+import { SHORTCUTS, useKeys, type KeyActions } from "./shortcuts";
 import { PlayButton, SpeedButtons } from "./Transport";
 import { panelReferences, RunPanels, useWidth } from "./TimePanel";
 import { ShareDialog, type Look, type RunLink } from "./ShareDialog";
@@ -35,7 +35,6 @@ import {
   nextSpeed,
   stepFrame,
   usePlayback,
-  useTransportKeys,
 } from "./playback";
 import {
   candidateQuantities,
@@ -404,7 +403,7 @@ type LoadedRunProps = Pick<
   guides: Guide[];
   run: Run;
   settings: ViewerSettings;
-  /** The viewer's box, where a press or focus gives it the playback keys. */
+  /** The viewer's box, where a press or focus gives it the keys. */
   box: RefObject<HTMLDivElement | null>;
   /** The names of the references the host gives, which a view may hide. */
   referenceNames: string[];
@@ -505,11 +504,6 @@ function LoadedRun({
     change({ speed: nextSpeed(latest.current.speed, direction) });
   };
   const toggle = () => change({ playing: !latest.current.playing });
-  useTransportKeys({
-    toggle: controls.play && seekable ? toggle : undefined,
-    step: seekable ? step : undefined,
-    speed: controls.speed && seekable ? faster : undefined,
-  }, box);
   const [fine] = useState(finePointer);
   const body = useMemo(
     () => (controls.body_view ? bodyPlaces(run) : undefined),
@@ -517,6 +511,8 @@ function LoadedRun({
   );
   const [bodyAsked, setBodyAsked] = useState(false);
   const bodyDrawn = !narrow || bodyAsked;
+  const [bodyReset, setBodyReset] = useState(0);
+  const resetBody = controls.reset_view ? () => setBodyReset((count) => count + 1) : undefined;
 
   const { panels } = view;
   const setPanels = (next: string[][]) => change({ panels: next });
@@ -636,14 +632,27 @@ function LoadedRun({
   const stands = initialCamera.mode === "free" && opensOn?.camera?.position !== undefined;
   const showWhole = () => change({ camera: stands ? initialCamera : openingCamera(now, "free") });
   const canFollow = controls.follow && path !== undefined && moving;
-  useShortcuts(controls.shortcuts, {
+  const playbackKeys: KeyActions = seekable
+    ? {
+        ArrowLeft: () => step(-1),
+        ArrowRight: () => step(1),
+        ...(controls.play && { Space: toggle, "Shift+Space": toggle }),
+        ...(controls.speed && {
+          "Shift+ArrowLeft": () => faster(-1),
+          "Shift+ArrowRight": () => faster(1),
+        }),
+      }
+    : {};
+  const letterKeys: KeyActions = {
     ...(canFollow && { [SHORTCUTS.follow]: followKite, [SHORTCUTS.whole]: showWhole }),
     ...(controls.reset_view && { [SHORTCUTS.reset]: resetCamera }),
+    ...(body && bodyDrawn && { [SHORTCUTS.resetBody]: resetBody }),
     ...(controls.forces && {
       ...(grades.length > 0 && { [SHORTCUTS.lines]: cycleLines }),
       ...Object.fromEntries(arrows.map(({ key }) => [SHORTCUTS[key], () => toggleForce(key)])),
     }),
-  });
+  };
+  useKeys(box, { ...playbackKeys, ...(controls.shortcuts && letterKeys) });
   const cameraButtons: GroupedButton[] = [
     ...(canFollow
       ? [
@@ -766,8 +775,8 @@ function LoadedRun({
             picture={picture}
             places={body}
             card={card}
-            resettable={controls.reset_view}
-            shortcuts={controls.shortcuts}
+            reset={bodyReset}
+            onReset={resetBody}
             keys={keys}
           >
             {!narrow && legend(false)}

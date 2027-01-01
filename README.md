@@ -67,7 +67,7 @@ theme:
   scene:
     grid:
       cell_size: 50 # [m] spacing of the fine lines
-      section_size: 250 # [m] spacing of the bold lines, a multiple of cell_size
+      section_size: 250 # [m] spacing of the bold lines
 controls:
   csv: false # button saving the panels' quantities as CSV
 ```
@@ -301,7 +301,7 @@ The settings' `controls.projection: orthographic` draws the world view without p
 
 Points are in metres in the run's world frame, `width` is in pixels and `dash`, for a dashed line, is in metres.
 
-With the settings' `controls.shortcuts` on, F follows the kite, G shows the whole flight, V and B reset the two views, L goes to the next line colour, and X and C switch the aero and drag force arrows. Each letter is printed on its control where the page has a mouse. They work anywhere on the page, but not in a text field. The CSS variable `--symawe-views-height` on an element around the viewer sets the height of the 3D views, for a page with a bar fixed over them.
+With the settings' `controls.shortcuts` on, F follows the kite, G shows the whole flight, V and B reset the two views, L goes to the next line colour, and X and C switch the aero and drag force arrows. Each letter is printed on its control where the page has a mouse. They follow the same rule as the playback keys. The CSS variable `--symawe-views-height` on an element around the viewer sets the height of the 3D views, for a page with a bar fixed over them.
 
 With the settings' `controls.readout` on, a readout in the corner gives kite speed [m/s], height [m], the force of all winches together [kN], pumping power [kW], the average power of the cycle the cursor is in [kW] and time at the cursor, each only where the run carries it. Height, the run's `height` column or else the kite's mean z, is also a quantity the panels can show.
 

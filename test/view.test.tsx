@@ -8,7 +8,7 @@ import { kitePath, kitePoints, pointPick } from "../src/parts";
 import { quaternionAt, runTimes } from "../src/quantities";
 import { referenceColour } from "../src/ReferenceView";
 import { RunScene, type RunPicture } from "../src/RunCanvas";
-import { TrailMaterial } from "../src/materials";
+import { GridMaterial, TrailMaterial } from "../src/materials";
 import { SymAWEViewer } from "../src/SymAWEViewer";
 import { DEFAULT_THEME } from "../src/settings";
 import { framing, pixelSize, segmentPickThreshold } from "../src/Structure";
@@ -545,11 +545,13 @@ describe("fieldOfView", () => {
   });
 });
 
-/** Presses `code` on `target`, with shift where `shift` says. */
-async function press(code: string, { shift = false, target = document.body as Element } = {}) {
-  await act(async () =>
-    target.dispatchEvent(new KeyboardEvent("keydown", { code, shiftKey: shift, bubbles: true })),
-  );
+/** Presses `key` on `target`, with shift where `shift` says and as a held key where `repeat` does. */
+async function press(
+  key: string,
+  { shift = false, repeat = false, target = document.body as Element } = {},
+) {
+  const init = { key, code: key, shiftKey: shift, repeat, bubbles: true };
+  await act(async () => target.dispatchEvent(new KeyboardEvent("keydown", init)));
   await settle();
 }
 
@@ -609,30 +611,61 @@ describe("the viewer's playback keys and reverse play", () => {
     expect(views).toEqual([]);
   });
 
+  it("leaves Space to a focused checkbox", async () => {
+    const views: ViewerView[] = [];
+    await show({ data: v3, onViewChange: (view) => views.push(view) });
+    await press("Space", { target: find("input[type=checkbox]")! });
+    expect(views).toEqual([]);
+  });
+
+  it("plays and pauses with Space, with shift held too", async () => {
+    const views: ViewerView[] = [];
+    await show({ data: v3, initialView: { playing: false }, onViewChange: (view) => views.push(view) });
+    await press("Space");
+    await press("Space", { shift: true });
+    expect(views.map(({ playing }) => playing)).toEqual([true, false]);
+  });
+
+  it("acts once for a held Space or letter, and goes on for a held arrow", async () => {
+    const views: ViewerView[] = [];
+    const settings = { controls: { shortcuts: true } };
+    await show({ data: v3, settings, onViewChange: (view) => views.push(view) });
+    for (const key of ["Space", "f"]) {
+      await press(key);
+      await press(key, { repeat: true });
+    }
+    expect(views).toHaveLength(2);
+    await press("ArrowRight", { repeat: true });
+    expect(scrubberFrame()).toBe(20);
+  });
+
   it("sends the keys only to the viewer last pressed on a page with two", async () => {
     const first: ViewerView[] = [];
     const second: ViewerView[] = [];
+    const settings = { controls: { shortcuts: true } };
     await render(
       <>
         <div id="first">
-          <SymAWEViewer data={v3} onViewChange={(view) => first.push(view)} />
+          <SymAWEViewer data={v3} settings={settings} onViewChange={(view) => first.push(view)} />
         </div>
         <div id="second">
-          <SymAWEViewer data={v3} onViewChange={(view) => second.push(view)} />
+          <SymAWEViewer data={v3} settings={settings} onViewChange={(view) => second.push(view)} />
         </div>
       </>,
     );
     await press("ArrowRight");
+    await press("f");
     expect([first.length, second.length]).toEqual([0, 0]);
     await pressOn(find('#second [aria-label="time"]')!);
     await press("ArrowRight");
-    expect([first.length, second.length]).toEqual([0, 1]);
+    await press("f");
+    expect([first.length, second.length]).toEqual([0, 2]);
     await pressOn(find('#first [aria-label="time"]')!);
     await press("ArrowLeft", { shift: true });
-    expect([first.length, second.length]).toEqual([1, 1]);
+    expect([first.length, second.length]).toEqual([1, 2]);
     await pressOn(document.body);
     await press("Space");
-    expect([first.length, second.length]).toEqual([1, 1]);
+    expect([first.length, second.length]).toEqual([1, 2]);
   });
 
   it("plays backwards at a negative speed, looping from the start to the end", async () => {
@@ -764,8 +797,12 @@ function look({ type, geometry, material }: THREE.Mesh) {
     place instanceof THREE.InterleavedBufferAttribute
       ? place.data
       : (place as THREE.BufferAttribute);
-  const { color } = material as THREE.MeshBasicMaterial;
-  return { type, points: Array.from(array), colour: color.getHexString() };
+  const colours =
+    material instanceof GridMaterial
+      ? [material.uniforms.cellColour.value, material.uniforms.sectionColour.value]
+      : [(material as THREE.MeshBasicMaterial).color];
+  const colour = colours.map((one) => one.getHexString()).join();
+  return { type, points: Array.from(array), colour };
 }
 
 /** The farthest any of the kite's points moved between `from` and `to`. */
@@ -936,6 +973,21 @@ describe("the scene on a phone", () => {
     await act(async () => drawn.canvases[1].state!.setSize(300, 600));
     await settle();
     expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
+  });
+
+  it("puts the body view back where it started by its letter", async () => {
+    await show({ data: v3, settings: { controls: { shortcuts: true } } });
+    await click(bodyFrameButton());
+    const { camera, controls } = drawn.canvases[1].state!;
+    const start = camera.position.clone();
+    const reset = find<HTMLButtonElement>('[aria-label="reset body view"]')!;
+    await act(async () => {
+      camera.position.multiplyScalar(2);
+      (controls as unknown as THREE.EventDispatcher<{ change: object }>).dispatchEvent({ type: "change" });
+    });
+    expect(reset.disabled).toBe(false);
+    await press("b");
+    expect(camera.position.distanceTo(start)).toBeCloseTo(0, 6);
   });
 
   it("offers no resetting of the body view where the settings switch it off", async () => {

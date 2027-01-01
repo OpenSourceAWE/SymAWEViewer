@@ -169,7 +169,7 @@ definitions:
                 description: Colour of the fine lines.
                 $ref: "#/definitions/colour"
               section_size:
-                description: Spacing of the bold lines [m], a multiple of cell_size.
+                description: Spacing of the bold lines [m].
                 type: number
                 exclusiveMinimum: 0
               section_colour:
@@ -362,7 +362,7 @@ definitions:
         description: "How the scene is drawn. perspective: smaller the further away; orthographic: to one scale at any distance."
         enum: [perspective, orthographic]
       shortcuts:
-        description: Letters that work the camera's buttons, the force arrows and the list colouring the lines from anywhere on the page, each printed on its control where there is a mouse.
+        description: Letters that work the camera's buttons, the force arrows and the list colouring the lines, each printed on its control where there is a mouse. On a page with several viewers they go to the one last clicked or focused.
         type: boolean
       reset_view:
         description: The button returning the camera to where it started, greyed while it is there, and double-click doing the same.

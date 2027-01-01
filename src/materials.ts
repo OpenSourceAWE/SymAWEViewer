@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import type { GridTheme } from "./settings";
 
 /** How a structure's points look. */
 export interface PointLook {
@@ -51,28 +52,74 @@ export function roundPoints({ color, size, largest, hidden = true }: PointLook) 
   return material;
 }
 
-/** One pixel wide lines of `color` at `opacity`, faded out `fade` m from the camera if given. */
-export function fadingLines(color: string, opacity: number, fade: number | null) {
-  const material = new THREE.LineBasicMaterial({
-    color,
-    opacity,
-    transparent: opacity < 1 || fade !== null,
-  });
-  if (fade === null) return material;
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vSeen;")
-      .replace("#include <fog_vertex>", "#include <fog_vertex>\nvSeen = mvPosition.xyz;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vSeen;")
-      .replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
-        diffuseColor.a *= 1.0 - smoothstep(0.0, ${fade.toFixed(1)}, length(vSeen));`,
-      );
-  };
-  material.customProgramCacheKey = () => `lines faded at ${fade}`;
-  return material;
+/** `color` as a shader writes it to the canvas, which takes sRGB. */
+const onCanvas = (color: string) => new THREE.Color(color).convertLinearToSRGB();
+
+/**
+ * The lines of `grid` on a flat plane, through the multiples of its two spacings along the
+ * plane's own x and y [m]: one pixel wide, seen from both sides, a bold line in place of a fine one.
+ */
+export class GridMaterial extends THREE.ShaderMaterial {
+  constructor(grid: GridTheme) {
+    super({
+      uniforms: {
+        ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+        cellSize: { value: grid.cell_size },
+        cellColour: { value: onCanvas(grid.cell_colour) },
+        sectionSize: { value: grid.section_size },
+        sectionColour: { value: onCanvas(grid.section_colour) },
+        sectionOpacity: { value: grid.section_opacity },
+        fade: { value: grid.fade ?? 0 },
+      },
+      vertexShader: `
+        #include <common>
+        #include <fog_pars_vertex>
+        varying vec2 vOnPlane;
+        varying vec3 vSeen;
+        void main() {
+          #include <begin_vertex>
+          #include <project_vertex>
+          #include <fog_vertex>
+          vOnPlane = position.xy;
+          vSeen = mvPosition.xyz;
+        }`,
+      fragmentShader: `
+        #include <common>
+        #include <fog_pars_fragment>
+        uniform float cellSize;
+        uniform vec3 cellColour;
+        uniform float sectionSize;
+        uniform vec3 sectionColour;
+        uniform float sectionOpacity;
+        uniform float fade;
+        varying vec2 vOnPlane;
+        varying vec3 vSeen;
+
+        // The share of a pixel, covering pixel [m] of the plane, under lines size [m] apart.
+        float covered(float size, vec2 pixel) {
+          vec2 toLine = abs(vOnPlane - size * round(vOnPlane / size)) / pixel;
+          return max(1.0 - min(toLine.x, toLine.y), 0.0);
+        }
+
+        void main() {
+          vec2 along = dFdx(vOnPlane);
+          vec2 up = dFdy(vOnPlane);
+          vec2 pixel = vec2(length(vec2(along.x, up.x)), length(vec2(along.y, up.y)));
+          float section = covered(sectionSize, pixel);
+          float cell = max(covered(cellSize, pixel) - section, 0.0);
+          section *= sectionOpacity;
+          float alpha = mix(cell, 1.0, section);
+          if (alpha == 0.0) discard;
+          gl_FragColor = vec4(mix(cellColour, sectionColour, section / alpha), alpha);
+          if (fade > 0.0) gl_FragColor.a *= 1.0 - smoothstep(0.0, fade, length(vSeen));
+          #include <fog_fragment>
+        }`,
+      fog: true,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+  }
 }
 
 /** How strongly a trail is drawn along its length, counted in frames behind the kite. */
