@@ -76,7 +76,7 @@ A frame whose columns, or whose lists' lengths, differ from the first frame's is
 | `settings` | How the viewer looks and which of its controls show: a built-in's name, a settings file's URL, or the settings themselves. See below. |
 | `references` | Other runs or bare kite paths to compare against, drawn faded on the same time cursor: see Comparing runs, below. |
 | `actions` | Your own buttons, drawn in the viewer's toolbar in its theme. Each gets a `label`, an optional `icon` and an `onClick(view, run)` called with the view and the run: the React example's **mark** button is one. |
-| `link` | The run's address, which the "share" dialog gives beside its video, or a function that makes one when it is asked for: see [Sharing a run](./#sharing-a-run). |
+| `link` | The run's address, which the share dialog gives beside its video, or a function that makes one when it is asked for: see [Sharing a run](./#sharing-a-run). |
 | `className`, `style` | On the viewer's outer box. |
 
 The `Run` that `onLoad` gives you is the run the viewer shows. `decodeRun` and `loadRun` give you the same, whole, without a viewer, `streamRun` as it downloads, `run.subscribe` tells you when it grows, and `runQuantities` the quantities its panels draw, for a host that wants a run's numbers. The [README](https://github.com/OpenSourceAWE/SymAWEViewer#readme) explains each prop and lists every export.

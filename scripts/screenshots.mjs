@@ -103,7 +103,7 @@ async function checkUnscrolled(page) {
  * with its numbers and a panel in it.
  */
 async function checkVideo(page) {
-  await page.locator('.viewer [aria-label="share"]').click();
+  await page.locator('.viewer [aria-label="share video"]').click();
   await page.locator("dialog").getByRole("button", { name: "upright" }).click();
   await page.locator("dialog").getByRole("button", { name: "height" }).click();
   await page.locator("dialog").getByRole("button", { name: "flight numbers" }).click();

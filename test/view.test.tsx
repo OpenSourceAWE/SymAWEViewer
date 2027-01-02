@@ -623,6 +623,7 @@ describe("the viewer's playback keys and reverse play", () => {
   });
 
   it("plays and pauses with Space, with shift held too", async () => {
+    animationFrames();
     const views: ViewerView[] = [];
     await show({ data: v3, initialView: { playing: false }, onViewChange: (view) => views.push(view) });
     await press("Space");
@@ -631,6 +632,7 @@ describe("the viewer's playback keys and reverse play", () => {
   });
 
   it("acts once for a held Space or letter, and goes on for a held arrow", async () => {
+    animationFrames();
     const views: ViewerView[] = [];
     const settings = { controls: { shortcuts: true } };
     await show({ data: v3, settings, onViewChange: (view) => views.push(view) });
@@ -883,6 +885,12 @@ describe("the body view", () => {
   it("is left out when the settings turn it off", async () => {
     await show({ data: v3, settings: { controls: { body_view: false } } });
     expect(drawn.canvases).toHaveLength(1);
+    expect(bodyFrameButton()).toBeNull();
+  });
+
+  it("is there from the start on a narrow viewer that has no button for it", async () => {
+    await show({ data: v3, settings: { controls: { body_button: false } } });
+    expect(drawn.canvases).toHaveLength(2);
     expect(bodyFrameButton()).toBeNull();
   });
 });
