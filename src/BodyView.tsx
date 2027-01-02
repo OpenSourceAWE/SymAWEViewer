@@ -1,22 +1,14 @@
-import {
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
-import { useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import * as THREE from "three";
 import { buttonStyle, labelStyle } from "./chrome";
 import { kitePoints } from "./parts";
 import { quaternionAt } from "./quantities";
 import { RunCanvas, type Place, type RunPicture } from "./RunCanvas";
 import { KeyCap, SHORTCUTS } from "./shortcuts";
-import { standAt, ViewControls, type Controls } from "./Scene";
+import { CameraRig } from "./Scene";
 import { boxFraming } from "./Structure";
 import type { Run } from "./run";
-import { threePoint } from "./view";
+import { threePoint, viewPoint, type CameraView } from "./view";
 
 /**
  * Where each frame of `run` is drawn in its first wing's KA frame, where the run logs that
@@ -36,11 +28,8 @@ export function bodyPlaces(run: Run): ((frame: number) => Place) | undefined {
   };
 }
 
-/** How far ahead of the kite the camera stands, in kite spans, in a view as wide as tall. */
+/** How far ahead of the kite the camera stands, in kite spans. */
 const SPANS_AHEAD = 2;
-
-/** How far the camera stands from where it opened once moved, in kite spans. */
-const MOVED_SHARE = 1e-3;
 
 /** How far from the wing's origin a point is framed with the kite, in kite spans. */
 const BRIDLE_REACH = 1.5;
@@ -55,6 +44,13 @@ function kiteAndBridle(run: Run, { position, quaternion }: Place) {
     boxFraming(new THREE.Box3().setFromPoints(near.length > 0 ? near : points));
   const { span } = around(kitePoints(run).map((i) => points[i]));
   return around(points.filter((point) => point.length() < BRIDLE_REACH * span));
+}
+
+/** The camera ahead of the kite as `place` moves its first frame, looking back at it, z up. */
+function cameraAhead(run: Run, place: Place): CameraView {
+  const { centre, span } = kiteAndBridle(run, place);
+  const ahead = threePoint([-SPANS_AHEAD * span, 0, 0]).add(centre);
+  return { mode: "free", position: viewPoint(ahead), target: viewPoint(centre) };
 }
 
 const placeStyle: CSSProperties = {
@@ -75,29 +71,19 @@ const titleStyle: CSSProperties = {
 const resetStyle: CSSProperties = { position: "absolute", top: "0.8rem", right: "1rem" };
 
 /**
- * The camera ahead of the kite looking back at it, z up, placed again on each `reset`, with
- * the controls that move it; `onMoved` hears whether it stands anywhere else.
+ * The world view's camera, standing at `opening` and back there on each new `reset`;
+ * `onMoved` hears whether it stands anywhere else.
  */
-function FrontCamera({ centre, span, reset, onMoved }: {
-  centre: THREE.Vector3;
-  span: number;
+function BodyCamera({ opening, reset, onMoved }: {
+  opening: CameraView;
   reset: number;
   onMoved: (moved: boolean) => void;
 }) {
-  const controls = useRef<Controls>(null);
-  const aspect = useThree((state) => state.size.width / state.size.height);
-  const ahead = useMemo(() => {
-    const narrow = Math.max(1, 1 / aspect);
-    return threePoint([-SPANS_AHEAD * span * narrow, 0, 0]).add(centre);
-  }, [aspect, centre, span]);
-  const start = useRef(ahead);
-  useLayoutEffect(() => {
-    start.current = ahead;
-    standAt(controls.current!, ahead, centre);
-  }, [reset, ahead, centre]);
-  const tellMoved = () =>
-    onMoved(controls.current!.object.position.distanceTo(start.current) > span * MOVED_SHARE);
-  return <ViewControls ref={controls} onChange={tellMoved} />;
+  const [camera, setCamera] = useState(opening);
+  const moved = JSON.stringify(camera) !== JSON.stringify(opening);
+  useEffect(() => setCamera(opening), [reset]);
+  useEffect(() => onMoved(moved), [moved]);
+  return <CameraRig camera={camera} kite={null} onCamera={setCamera} />;
 }
 
 /** What the body view draws, and what a click on it does. */
@@ -122,8 +108,8 @@ export interface BodyViewProps {
 export function BodyView({ picture, places, card, reset, onReset, keys, children }: BodyViewProps) {
   const { now, theme, frame } = picture;
   const { run } = now;
+  const opening = useMemo(() => cameraAhead(run, places(0)), [run, places]);
   const [moved, setMoved] = useState(false);
-  const { centre, span } = useMemo(() => kiteAndBridle(run, places(0)), [run, places]);
   const place = useMemo(() => places(frame), [places, frame]);
   return (
     <div style={{ ...placeStyle, ...card }}>
@@ -132,7 +118,7 @@ export function BodyView({ picture, places, card, reset, onReset, keys, children
         place={place}
         onDoubleClick={onReset}
       >
-        <FrontCamera centre={centre} span={span} reset={reset} onMoved={setMoved} />
+        <BodyCamera opening={opening} reset={reset} onMoved={setMoved} />
       </RunCanvas>
       <div style={{ ...labelStyle(theme), ...titleStyle }}>body frame</div>
       {children}

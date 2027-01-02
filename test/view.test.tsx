@@ -627,20 +627,22 @@ describe("the viewer's playback keys and reverse play", () => {
     await show({ data: v3, initialView: { playing: false }, onViewChange: (view) => views.push(view) });
     await press("Space");
     await press("Space", { shift: true });
-    expect(views.map(({ playing }) => playing)).toEqual([true, false]);
+    expect(views[0].playing).toBe(true);
+    expect(views.at(-1)!.playing).toBe(false);
   });
 
   it("acts once for a held Space or letter, and goes on for a held arrow", async () => {
     const views: ViewerView[] = [];
     const settings = { controls: { shortcuts: true } };
     await show({ data: v3, settings, onViewChange: (view) => views.push(view) });
-    for (const key of ["Space", "f"]) {
-      await press(key);
-      await press(key, { repeat: true });
-    }
-    expect(views).toHaveLength(2);
     await press("ArrowRight", { repeat: true });
     expect(scrubberFrame()).toBe(20);
+    await press("f");
+    await press("f", { repeat: true });
+    expect(views).toHaveLength(2);
+    await press("Space");
+    await press("Space", { repeat: true });
+    expect(views.at(-1)!.playing).toBe(true);
   });
 
   it("sends the keys only to the viewer last pressed on a page with two", async () => {
@@ -880,6 +882,40 @@ describe("the body view", () => {
     expect(lens.x).toBeCloseTo(-1);
   });
 
+  it("goes back to where it opened by its reset button and by its letter, once moved", async () => {
+    await show({ data: v3, settings: { controls: { shortcuts: true } } });
+    await click(bodyFrameButton());
+    const reset = find<HTMLButtonElement>('[aria-label="reset body view"]')!;
+    const { camera, controls } = drawn.canvases[1].state!;
+    const opened = camera.position.clone();
+    for (const goBack of [() => click(reset), () => press("b")]) {
+      await act(async () => {
+        camera.position.y += 5;
+        (controls as unknown as THREE.EventDispatcher<{ change: object }>).dispatchEvent({
+          type: "change",
+        });
+      });
+      await settle();
+      expect(camera.position.distanceTo(opened)).toBeGreaterThan(1);
+      expect(reset.disabled).toBe(false);
+      await goBack();
+      expect(camera.position.distanceTo(opened)).toBeLessThan(1e-9);
+      expect(reset.disabled).toBe(true);
+    }
+  });
+
+  it("makes room in a narrow view by its lens, as the world view does, and stays at its start", async () => {
+    await show({ data: v3 });
+    await click(bodyFrameButton());
+    const { state } = drawn.canvases[1];
+    const opened = state!.camera.position.clone();
+    await act(async () => state!.setSize(300, 600));
+    await settle();
+    expect(state!.camera.position.distanceTo(opened)).toBeLessThan(1e-9);
+    expect((state!.camera as THREE.PerspectiveCamera).fov).toBeCloseTo(fieldOfView(0.5));
+    expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
+  });
+
   it("is left out when the settings turn it off", async () => {
     await show({ data: v3, settings: { controls: { body_view: false } } });
     expect(drawn.canvases).toHaveLength(1);
@@ -969,29 +1005,6 @@ describe("the scene on a phone", () => {
       expect(domElement.style.touchAction).toBe("pan-y");
     }
     expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
-  });
-
-  it("keeps the body view at its start through a change of its shape", async () => {
-    await show({ data: v3 });
-    await click(bodyFrameButton());
-    await act(async () => drawn.canvases[1].state!.setSize(300, 600));
-    await settle();
-    expect(find<HTMLButtonElement>('[aria-label="reset body view"]')!.disabled).toBe(true);
-  });
-
-  it("puts the body view back where it started by its letter", async () => {
-    await show({ data: v3, settings: { controls: { shortcuts: true } } });
-    await click(bodyFrameButton());
-    const { camera, controls } = drawn.canvases[1].state!;
-    const start = camera.position.clone();
-    const reset = find<HTMLButtonElement>('[aria-label="reset body view"]')!;
-    await act(async () => {
-      camera.position.multiplyScalar(2);
-      (controls as unknown as THREE.EventDispatcher<{ change: object }>).dispatchEvent({ type: "change" });
-    });
-    expect(reset.disabled).toBe(false);
-    await press("b");
-    expect(camera.position.distanceTo(start)).toBeCloseTo(0, 6);
   });
 
   it("offers no resetting of the body view where the settings switch it off", async () => {

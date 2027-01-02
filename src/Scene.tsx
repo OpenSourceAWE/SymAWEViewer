@@ -3,8 +3,8 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  type ComponentProps,
   type ComponentRef,
+  type Ref,
 } from "react";
 import { useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
@@ -143,10 +143,10 @@ export function PathLine({ path, color, width }: {
 const LOWEST_ORBIT = Math.PI * 0.95;
 
 /** The controls `ViewControls` mounts, as its `ref` holds them. */
-export type Controls = ComponentRef<typeof OrbitControls>;
+type Controls = ComponentRef<typeof OrbitControls>;
 
 /** Stands the camera of `controls` at `position`, looking at `target`, and ends its glide. */
-export function standAt(controls: Controls, position: THREE.Vector3, target: THREE.Vector3) {
+function standAt(controls: Controls, position: THREE.Vector3, target: THREE.Vector3) {
   controls.enableDamping = false;
   controls.update();
   controls.enableDamping = true;
@@ -159,7 +159,7 @@ export function standAt(controls: Controls, position: THREE.Vector3, target: THR
  * Orbit controls zooming towards the pointer. On a touch screen a sideways drag turns the
  * view and a pinch zooms it, while a vertical swipe scrolls the page and leaves the view be.
  */
-export function ViewControls(props: ComponentProps<typeof OrbitControls>) {
+function ViewControls({ ref }: { ref: Ref<Controls> }) {
   const surface = useThree(({ events, gl }) => (events.connected || gl.domElement) as HTMLElement);
   const controls = useThree((state) => state.controls) as Controls | null;
   useEffect(() => {
@@ -182,7 +182,15 @@ export function ViewControls(props: ComponentProps<typeof OrbitControls>) {
       surface.removeEventListener("pointercancel", giveBack);
     };
   }, [controls, surface]);
-  return <OrbitControls makeDefault zoomToCursor domElement={surface} {...props} />;
+  return (
+    <OrbitControls
+      ref={ref}
+      makeDefault
+      zoomToCursor
+      domElement={surface}
+      maxPolarAngle={LOWEST_ORBIT}
+    />
+  );
 }
 
 /** Where the rig has put the lens, and by what. */
@@ -285,5 +293,5 @@ export function CameraRig({ camera, kite, onCamera }: {
     return () => orbiting.removeEventListener("change", report);
   }, [lens]);
 
-  return <ViewControls ref={controls} maxPolarAngle={LOWEST_ORBIT} />;
+  return <ViewControls ref={controls} />;
 }
