@@ -88,31 +88,21 @@ describe("nextSpeed", () => {
 describe("trailStart", () => {
   const frameAt = (time: number) => times.findIndex((at) => at >= time - 1e-9);
 
-  it("reaches the trail's seconds behind the cursor", () => {
-    expect(trailStart(times, 0, 60, 2)).toBe(frameAt(1));
+  it("reaches the trail's seconds behind the cursor, to the run's start", () => {
+    expect(trailStart(times, 60, 2)).toBe(frameAt(1));
+    expect(trailStart(times, 10, 3)).toBe(0);
     const longRun = Float64Array.from({ length: 201 }, (_, i) => i * 0.05);
-    expect(longRun[trailStart(longRun, 0, 200, 3)]).toBeCloseTo(7);
+    expect(longRun[trailStart(longRun, 200, 3)]).toBeCloseTo(7);
   });
 
-  it("starts again at the frame of the last seek", () => {
-    expect(trailStart(times, 40, 50, 3)).toBe(40);
-    expect(trailStart(times, 40, 40, 3)).toBe(40);
+  it("reaches the trail's seconds ahead of the cursor playing backwards, to the run's end", () => {
+    expect(trailStart(times, 0, 2, true)).toBe(frameAt(2));
+    expect(trailStart(times, 30, 3, true)).toBe(times.length - 1);
   });
 
-  it("starts at the cursor once it is back before the last seek", () => {
-    expect(trailStart(times, 40, 10, 3)).toBe(10);
-  });
-
-  it("reaches the trail's seconds ahead of the cursor playing backwards, to the last seek", () => {
-    expect(trailStart(times, 60, 0, 2, true)).toBe(frameAt(2));
-    expect(trailStart(times, 40, 30, 3, true)).toBe(40);
-    expect(trailStart(times, 10, 30, 3, true)).toBe(30);
-  });
-
-  it("reaches over the whole flight played, through a seek, with no seconds set", () => {
-    expect(trailStart(times, 0, 60, null)).toBe(0);
-    expect(trailStart(times, 40, 50, null)).toBe(0);
-    expect(trailStart(times, 40, 30, null, true)).toBe(times.length - 1);
+  it("reaches over the whole flight played with no seconds set", () => {
+    expect(trailStart(times, 60, null)).toBe(0);
+    expect(trailStart(times, 30, null, true)).toBe(times.length - 1);
   });
 });
 
